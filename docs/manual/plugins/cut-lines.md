@@ -65,7 +65,10 @@ curve; it is in italics for a line that follows the view.
 
 Tick *Every layer* to repeat the selected line on every other visible layer
 of a mosaic, for example on each amplifier. Moving, widening or hiding the
-line does the same to its copies.
+line does the same to its copies. The box is greyed out when the image has
+only one visible layer, such as one HDU shown by itself; **Ctrl+M** shows
+all of a file's HDUs as a mosaic. Draw the line within one amplifier: it
+belongs to the one under its middle, and its curve stops at that one's edge.
 
 - **Colour:** the copies have the line's colour. Tick *Colour by layer* to
   give each layer a colour of its own.

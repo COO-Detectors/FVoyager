@@ -225,6 +225,10 @@ bool Model::setPlaces(int index, QString target, bool closed, QString layer, std
     return relisted;
 }
 
+void Model::setLayers(int index, std::size_t visible) {
+    if (line(index)) lines_[static_cast<std::size_t>(index)].layers = visible;
+}
+
 void Model::setCopyProfile(int index, const QString& key, std::optional<std::size_t> layer, fv::LineProfile profile, QString error) {
     if (!line(index)) return;
     for (Copy& c : lines_[static_cast<std::size_t>(index)].copies)
@@ -604,8 +608,6 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
                              "arrow points. Pixel: the image's x or y coordinate, whichever the line runs along most, "
                              "so it does not matter which way it was drawn"));
     everyLayer_ = new QCheckBox(tr("Every layer"));
-    everyLayer_->setToolTip(tr("Repeat the line on every other visible layer (amplifier or detector), at the same place "
-                               "counted from the first pixel read"));
     layerColors_ = new QCheckBox(tr("Colour by layer"));
     layerColors_->setToolTip(tr("Give each layer's copy of the line a colour of its own, instead of the line's"));
     targets_ = new fv::ui::TargetPicker;
@@ -820,7 +822,6 @@ void Panel::showSelected() {
     }
     width_->setEnabled(l);
     reduce_->setEnabled(l);
-    everyLayer_->setEnabled(l);
     targets_->setEnabled(l);
     targets_->setTargets(openTargets_, l ? l->targets : std::vector<QString>{});
     layerColors_->setEnabled(l && l->everyLayer);
@@ -906,6 +907,16 @@ void Panel::greyLines() {
     tool_->setStandOut(parts.empty() ? std::nullopt : std::optional(std::move(parts)));   // none selected: none greyed
 }
 
+void Panel::updateEveryLayer() {
+    const CutLine* l = model_->line(model_->selected());
+    const bool alone = l && l->layers == 1;
+    everyLayer_->setEnabled(l && (!alone || l->everyLayer));   // ticked, it can still be unticked
+    everyLayer_->setToolTip(alone ? tr("There is only one visible layer, so no other to repeat the line on. If the file has "
+                                       "more images, Image ▸ Show All HDUs as Mosaic (Ctrl+M) shows them together")
+                                  : tr("Repeat the line on every other visible layer (amplifier or detector), at the same "
+                                       "place counted from the first pixel read"));
+}
+
 void Panel::setAlong(Along along) {
     if (along == along_) return;
     along_ = along;
@@ -940,6 +951,7 @@ void Panel::updatePlot() {
     plot_->setAxisTitle(QwtAxis::XBottom, axes.join(QStringLiteral(", ")));
     plot_->setCurves(std::move(curves));
     greyLines();
+    updateEveryLayer();
     copy_->setEnabled(plotted);
     export_->setEnabled(plotted);
 
@@ -983,10 +995,11 @@ void Panel::updatePlot() {
     const auto repeated = std::count_if(l->copies.begin(), l->copies.end(), [&](const Copy& c) {
         return c.layer && (l->targets.empty() || c.target == l->target);
     });
-    if (l->everyLayer && !copy && !l->closed)
-        text += l->layer.isEmpty()     ? tr("; not on a layer, so not repeated")
-                : repeated == 0         ? tr("; no other layer to repeat it on")
-                                       : tr("; drawn on %1 and repeated on %2 more").arg(l->layer).arg(repeated);
+    if (l->everyLayer && !copy && !l->closed) {   // why nothing came of it, before the rest
+        if (repeated > 0) text += tr("; drawn on %1 and repeated on %2 more").arg(l->layer).arg(repeated);
+        else if (l->layers == 1) text = tr("Not repeated: there is no other layer (Ctrl+M shows all HDUs as a mosaic). ") + text;
+        else if (l->layer.isEmpty()) text = tr("Not repeated: the line is not on a layer. ") + text;
+    }
     info_->setText(text);
 }
 
@@ -1169,9 +1182,13 @@ void Plugin::placeCopies() {
         any = any || !l.targets.empty() || l.everyLayer || !l.copies.empty() || l.target != shown;
         std::vector<Copy> copies;
         QString onLayer;
+        std::size_t visible = 0;
         // Its copies on one target: the first's go with the line itself.
         const auto place = [&](const fv::Frame& frame, const QString& target, bool first, const QColor& color, std::size_t n) {
             const auto& layers = frame.layers();
+            visible = std::max(visible, static_cast<std::size_t>(std::count_if(layers.begin(), layers.end(), [](const fv::Layer& x) {
+                                   return x.visible && x.hasPixels();
+                               })));
             std::optional<std::size_t> drawnOn;
             if (l.everyLayer) drawnOn = layerUnder(frame, l);
             if (drawnOn) (first ? onLayer : copies.back().under) = layerName(layers[*drawnOn], *drawnOn);
@@ -1195,6 +1212,7 @@ void Plugin::placeCopies() {
         };
         if (l.targets.empty()) {
             place(host_->frame(), {}, true, l.color, 0);
+            model_.setLayers(i, visible);
             relisted = model_.setPlaces(i, shown, false, onLayer, std::move(copies)) || relisted;
             continue;
         }
@@ -1228,6 +1246,7 @@ void Plugin::placeCopies() {
                     copies.back().closed = true;
                 }
         }
+        model_.setLayers(i, visible);
         relisted = model_.setPlaces(i, l.targets.front(), closed, onLayer, std::move(copies)) || relisted;
     }
     if (any) emit model_.copiesChanged(relisted);

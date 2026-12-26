@@ -535,10 +535,31 @@ int main(int argc, char** argv) {
         f.view->setLayerVisible(1, false);
         settle();
         FV_CHECK(f.curves().size() == 1 && item->childCount() == 0 && f.host->seriesList().size() == 1);
-        FV_CHECK(f.infoHas("no other layer"));
+        // The panel says so first, and the box can only be unticked.
+        const auto infoStarts = [&](const QString& text) {
+            for (auto* l : f.panel->findChildren<QLabel*>())
+                if (l->text().startsWith(text)) return true;
+            return false;
+        };
+        FV_CHECK(infoStarts("Not repeated: there is no other layer") && every->isEnabled() && every->toolTip().contains("Ctrl+M"));
+        every->setChecked(false);
+        settle();
+        FV_CHECK(!every->isEnabled() && !f.infoHas("Not repeated"));
         f.view->setLayerVisible(1, true);
         settle();
+        FV_CHECK(every->isEnabled() && !every->toolTip().contains("Ctrl+M"));
+        every->setChecked(true);
+        settle();
         FV_CHECK(f.curves().size() == 2);
+
+        // One image in place of the mosaic.
+        Frame one = outputs();
+        one.layers().pop_back();
+        f.view->setFrame(one);
+        settle();
+        FV_CHECK(infoStarts("Not repeated: there is no other layer"));
+        f.view->setFrame(outputs());
+        settle();
 
         // On the image: a click on a copy selects its line.
         f.drag({50, 9}, {50, 9});
