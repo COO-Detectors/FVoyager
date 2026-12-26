@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 #include <cstdint>
@@ -339,6 +340,15 @@ void testRegistry() {
     FV_CHECK(p.method().name() == "test-first");
     FV_CHECK_NEAR(pixel(p, 1, 3, 5), 6.0 + 1000.0 * 10.0, 0.0);
 }
+
+/// The tile threads run on while the process exits, so the methods must
+/// outlive every static object. This one is made before the registry (on
+/// first use), so its destructor runs after the registry's would.
+struct AtExit {
+    ~AtExit() {
+        if (!findDownsampler("mean")) std::_Exit(EXIT_FAILURE);
+    }
+} atExit;
 
 } // namespace
 
