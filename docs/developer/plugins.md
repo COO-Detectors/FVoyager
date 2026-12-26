@@ -47,6 +47,22 @@ fv_add_plugin(myplugin SOURCES MyPlugin.h MyPlugin.cpp myplugin.json)
 Plugins must be built against the same FVoyager, Qt and compiler as the
 viewer.
 
+## Compatibility
+
+The aim, from version 1.0 on: a plugin's source written for one version
+compiles with every later version of the same major version. Things are added
+to the plugin API, but not removed or changed. Until 1.0 anything may change.
+
+- **What counts** as the plugin API is listed in `tools/plugin_surface.h`: the
+  plugin SDK, `SeriesPlot`, and the core types in the
+  [core API reference](core-api.md). Other headers may change at any time, and
+  so may the parts of `PluginHost` that only the viewer calls.
+- **A built plugin** still has to be rebuilt for each FVoyager version, even
+  when its source needs no change. Keeping built plugins working within a major
+  version is a later goal.
+- **CI reports** changes to either, but does not enforce anything yet (see
+  *API changes* in [Building](../BUILDING.md)).
+
 ## Where plugins are found
 
 `$FV_PLUGIN_PATH` (`:`-separated; `;` on Windows) first, then relative to

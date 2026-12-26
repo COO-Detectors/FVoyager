@@ -251,8 +251,8 @@ and point `FVOYAGER_TEST_SERVER` at `build/Release/bin/fvoyager-test-server`.
 
 ## Checks
 
-Beside the tests, CI's *Checks* job looks for mistakes in four ways. Each
-can be run here too.
+Beside the tests, CI's *Checks* job looks for mistakes in four ways, and
+reports API changes. Each can be run here too.
 
 **Sanitizers and coverage.** The `linux-checks` preset builds FVoyager's own
 code with AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++'s
@@ -299,6 +299,41 @@ run-clang-tidy -quiet -p build/linux-checks 'src/core/Trim[.]cpp$'
 
 ```bash
 .venv/bin/ruff check python
+```
+
+### API changes
+
+From version 1.0 on, everything of one major version is meant to work
+together. Until then the interfaces may change freely, so this check only
+reports. In the *Checks* job, `tools/api_report.sh` compares a pull request
+with the branch it goes to (and each commit on `main` with the one before) and
+lists the changes in the run's summary, with a warning for each interface that
+changed incompatibly:
+
+- **The protocol** between viewer, server and Python client:
+  [buf](https://buf.build/docs/breaking/) looks for messages and fields of
+  `fvoyager.proto` that were removed, renumbered or retyped (`buf.yaml`).
+- **The Python API:** [griffe](https://mkdocstrings.github.io/griffe/) looks
+  for public names and parameters of the `fvoyager` package that were removed
+  or changed.
+- **The plugin API:** `tools/plugin_api.py` compares the headers named in
+  `tools/plugin_surface.h`. *Breaking* changes are those a plugin's source has
+  to follow. *Binary only* changes leave the source as it is, but a plugin
+  has to be rebuilt.
+
+They compare declarations, not behaviour: a function that now does something
+else under the same name is not found.
+
+To run it here: it needs a configured `linux-checks` build (not a built one),
+buf, griffe, and libclang with its Python bindings (`dnf install python3-clang`
+on Fedora):
+
+```bash
+.venv/bin/pip install buf-bin griffe
+```
+
+```bash
+BUF=.venv/bin/buf GRIFFE=.venv/bin/griffe CLANG_PYTHON=/usr/bin/python3 tools/api_report.sh origin/main build/linux-checks
 ```
 
 ## Building the manual
