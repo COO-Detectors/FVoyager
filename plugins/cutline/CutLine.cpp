@@ -3,6 +3,7 @@
 #include "fv/core/FrameServer.h"
 #include "fv/ui/CanvasView.h"
 #include "fv/ui/CurveList.h"
+#include "fv/ui/ImageView.h"
 #include "fv/ui/PlotNavigator.h"
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/TargetPicker.h"
@@ -49,7 +50,7 @@ constexpr double kMinDragPixels = 3.0;   // shorter draws are clicks
 constexpr double kArrowPixels = 11.0;    // length of the arrowhead
 constexpr double kHandlePixels = 7.0;    // side of the handles at the ends
 
-const char* const kAlongKey = "cutLines/plotAgainstPixels";
+const char* const kAlongKey = "cutLines/plotAgainstImageAxis";
 
 /// Whether the line runs along x more than along y.
 bool alongX(QPointF p0, QPointF p1) { return std::abs(p1.x() - p0.x()) >= std::abs(p1.y() - p0.y()); }
@@ -206,6 +207,7 @@ bool Model::setPlaces(int index, QString target, bool closed, QString layer, std
         for (Copy& old : l.copies)
             if (!old.layer && old.target == target) {
                 l.profile = std::move(old.profile);
+                l.axes = old.axes;
                 l.error = std::move(old.error);
             }
     for (std::size_t i = 0; i < copies.size(); ++i) {
@@ -214,6 +216,7 @@ bool Model::setPlaces(int index, QString target, bool closed, QString layer, std
         for (Copy& old : l.copies)
             if (old.key == copies[i].key && old.layer == copies[i].layer) {
                 copies[i].profile = std::move(old.profile);
+                copies[i].axes = old.axes;
                 copies[i].error = std::move(old.error);
                 break;
             }
@@ -223,6 +226,20 @@ bool Model::setPlaces(int index, QString target, bool closed, QString layer, std
     l.layer = std::move(layer);
     l.copies = std::move(copies);
     return relisted;
+}
+
+void Model::setAxes(const QString& target, const ImageAxes& axes) {
+    bool moved = false;
+    const auto set = [&](ImageAxes& now, const fv::LineProfile& profile) {
+        moved = moved || (now != axes && !profile.value.empty());
+        now = axes;
+    };
+    for (CutLine& l : lines_) {
+        if (l.targets.empty() ? target.isEmpty() : l.targets.front() == target) set(l.axes, l.profile);
+        for (Copy& c : l.copies)
+            if (c.target == target) set(c.axes, c.profile);
+    }
+    if (moved) emit axesChanged();
 }
 
 void Model::setLayers(int index, std::size_t visible) {
@@ -566,17 +583,18 @@ fv::Series profileSeries(const CutLine& line, const Copy* copy, Along along) {
     if (distance.size() > 1)   // lineProfile's samples are equally spaced
         s.position = fv::Series::Steps{0.0, distance.back() / static_cast<double>(distance.size() - 1)};
     std::vector<double> values = profile.value;
-    if (along == Along::Pixel) {
+    if (along == Along::Image) {
         const QPointF p0 = copy ? copy->p0 : line.p0, p1 = copy ? copy->p1 : line.p1;
         const bool x = alongX(p0, p1);
-        double from = x ? p0.x() : p0.y(), to = x ? p1.x() : p1.y();
-        s.x = {x ? "x" : "y", "px"};
+        const ImageAxis& axis = x ? (copy ? copy->axes : line.axes).x : (copy ? copy->axes : line.axes).y;
+        double from = axis.at(x ? p0.x() : p0.y()), to = axis.at(x ? p1.x() : p1.y());
+        s.x = axis.quantity;
         if (to < from) {
             std::swap(from, to);
             std::reverse(values.begin(), values.end());
         }
         const double steps = static_cast<double>(std::max<std::size_t>(distance.size(), 2) - 1);
-        s.position = fv::Series::Steps{from, to > from ? (to - from) / steps : 1.0};
+        s.position = fv::Series::Steps{from, to > from ? (to - from) / steps : std::abs(axis.scale)};
     }
     s.values = std::move(values);
     return s;
@@ -603,9 +621,9 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
     reduce_->addItems({tr("Mean"), tr("Median")});
     reduce_->setToolTip(tr("How the pixels across the band are combined"));
     alongBox_ = new QComboBox;
-    alongBox_->addItems({tr("Distance"), tr("Pixel")});
+    alongBox_->addItems({tr("Distance"), tr("Image axis")});
     alongBox_->setToolTip(tr("What every profile is plotted against. Distance: from the start of the line, the way its "
-                             "arrow points. Pixel: the image's x or y coordinate, whichever the line runs along most, "
+                             "arrow points. Image axis: x or y as beside the image, whichever the line runs along most, "
                              "so it does not matter which way it was drawn"));
     everyLayer_ = new QCheckBox(tr("Every layer"));
     layerColors_ = new QCheckBox(tr("Colour by layer"));
@@ -711,7 +729,7 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
     connect(reduce_, &QComboBox::currentIndexChanged, this, [this](int r) {
         editSelected([r](CutLine& l) { l.reduce = r == 1 ? fv::ProfileReduce::Median : fv::ProfileReduce::Mean; });
     });
-    connect(alongBox_, &QComboBox::currentIndexChanged, this, [this](int i) { setAlong(i == 1 ? Along::Pixel : Along::Distance); });
+    connect(alongBox_, &QComboBox::currentIndexChanged, this, [this](int i) { setAlong(i == 1 ? Along::Image : Along::Distance); });
     connect(everyLayer_, &QCheckBox::toggled, this, [this](bool on) {
         editSelected([on](CutLine& l) { l.everyLayer = on; });
     });
@@ -732,6 +750,11 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
         if (relisted) rebuild();
     });
     connect(model_, &Model::profilesChanged, this, &Panel::updatePlot);
+    connect(model_, &Model::axesChanged, this, [this] {
+        if (along_ != Along::Image) return;
+        updatePlot();
+        plot_->navigator()->reset();   // a zoom was to positions on the old ones
+    });
     alongBox_->setCurrentIndex(QSettings().value(kAlongKey, false).toBool() ? 1 : 0);
     rebuild();
 }
@@ -920,7 +943,7 @@ void Panel::updateEveryLayer() {
 void Panel::setAlong(Along along) {
     if (along == along_) return;
     along_ = along;
-    QSettings().setValue(kAlongKey, along == Along::Pixel);
+    QSettings().setValue(kAlongKey, along == Along::Image);
     tool_->setArrows(along == Along::Distance);   // otherwise the way it runs says nothing
     tool_->setMarkers({});
     updatePlot();
@@ -947,7 +970,7 @@ void Panel::updatePlot() {
             add(profileSeries(l, &l.copies[c], along_), l.copies[c].color, l.inPlot && l.unplotted.count(l.copies[c].key) == 0,
                 static_cast<int>(c));
     }
-    if (axes.isEmpty()) axes << (along_ == Along::Pixel ? tr("x or y [px]") : tr("distance along line [px]"));
+    if (axes.isEmpty()) axes << (along_ == Along::Image ? tr("x or y [px]") : tr("distance along line [px]"));
     plot_->setAxisTitle(QwtAxis::XBottom, axes.join(QStringLiteral(", ")));
     plot_->setCurves(std::move(curves));
     greyLines();
@@ -1008,10 +1031,12 @@ bool Panel::eventFilter(QObject* watched, QEvent* event) {
         if (event->type() == QEvent::MouseMove && static_cast<QMouseEvent*>(event)->buttons() == Qt::NoButton) {
             // Mark the point under the plot cursor on every line plotted that reaches it.
             const double at = plot_->invTransform(QwtAxis::XBottom, static_cast<QMouseEvent*>(event)->position().x());
-            const auto along = [&](const Part& part, double len) {   // 0 at its start, 1 at its end
+            const auto along = [&](const CutLine& l, const Part& part, double len) {   // 0 at its start, 1 at its end
                 if (along_ == Along::Distance) return std::max(0.0, at) / len;
                 const bool x = alongX(part.p0, part.p1);
-                const double from = x ? part.p0.x() : part.p0.y(), to = x ? part.p1.x() : part.p1.y();
+                const ImageAxes& axes = part.copy < 0 ? l.axes : l.copies[static_cast<std::size_t>(part.copy)].axes;
+                const ImageAxis& axis = x ? axes.x : axes.y;
+                const double from = axis.at(x ? part.p0.x() : part.p0.y()), to = axis.at(x ? part.p1.x() : part.p1.y());
                 return (at - from) / (to - from);
             };
             std::vector<Tool::Marker> markers;
@@ -1022,7 +1047,7 @@ bool Panel::eventFilter(QObject* watched, QEvent* event) {
                 if (!l.inPlot || !l.onImage || len <= 0.0) continue;
                 for (const Part& part : tool_->parts(l)) {
                     if (part.copy >= 0 && l.unplotted.count(l.copies[static_cast<std::size_t>(part.copy)].key) > 0) continue;
-                    const double t = along(part, len);
+                    const double t = along(l, part, len);
                     if (t < 0.0 || t > 1.0) continue;
                     const bool grey = tool_->standOut() && tool_->standOut()->count({static_cast<int>(i), part.copy}) == 0;
                     markers.push_back(
@@ -1087,6 +1112,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     };
     connect(&host, &fv::ui::PluginHost::dataChanged, this, shown);
     connect(&host, &fv::ui::PluginHost::currentViewChanged, this, shown);
+    connect(&host, &fv::ui::PluginHost::axesChanged, this, &Plugin::refreshAxes);
     connect(&host, &fv::ui::PluginHost::targetsChanged, this, [this, panel] {
         panel->setTargets(host_->targets());
         targetsChanged();
@@ -1170,6 +1196,7 @@ void Plugin::targetsChanged() {
     std::map<QString, QByteArray> now;
     for (const CutLine& l : model_.lines())
         for (const QString& t : l.targets) now[t] = host_->targetStamp(t);
+    refreshAxes();   // set by hand, they change without the pixels
     if (now == stamps_) return;   // those that follow the view hear of it by dataChanged()
     scheduleProfiles();
 }
@@ -1249,7 +1276,29 @@ void Plugin::placeCopies() {
         model_.setLayers(i, visible);
         relisted = model_.setPlaces(i, l.targets.front(), closed, onLayer, std::move(copies)) || relisted;
     }
+    refreshAxes();
     if (any) emit model_.copiesChanged(relisted);
+}
+
+void Plugin::refreshAxes() {
+    const bool wanted = host_->imageView()->worldAxes();   // View ▸ Axes
+    const auto of = [wanted](const fv::FrameWorld& world) {   // as ImageView labels its canvas
+        ImageAxes axes;
+        const auto info = world.axes();
+        if (!wanted || !world.axisAligned() || info.size() < 2) return axes;
+        const fv::Affine2D map = *world.linearMap();
+        axes.x = {{info[0].name, info[0].unit}, map.a, map.tx};
+        axes.y = {{info[1].name, info[1].unit}, map.d, map.ty};
+        return axes;
+    };
+    std::set<QString> targets;
+    for (const CutLine& l : model_.lines()) targets.insert(l.targets.begin(), l.targets.end());
+    if (!model_.lines().empty()) model_.setAxes({}, of(host_->imageView()->world()));
+    for (const QString& name : targets)   // a closed one keeps its axes with its last profile
+        if (const auto view = host_->target(name)) {
+            const std::vector<fv::WorldLayer> layers = fv::worldLayers(view->frame);
+            model_.setAxes(name, of(fv::resolveWorld(layers, view->world)));
+        }
 }
 
 void Plugin::computeProfiles(bool wait) {

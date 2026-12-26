@@ -919,6 +919,7 @@ void ImageView::applyWorldAxes() {
     if (key == axesKey_) return;
     axesKey_ = key;
     canvas_->setAxesWorld(x, y);
+    emit axesChanged();
 }
 
 void ImageView::describePixel(QPointF position) {

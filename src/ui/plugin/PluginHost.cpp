@@ -30,6 +30,7 @@ void PluginHost::connectView() {
     viewConnections_ = {
         connect(view_, &ImageView::dataChanged, this, &PluginHost::dataChanged),
         connect(view_, &ImageView::displayChanged, this, &PluginHost::displayChanged),
+        connect(view_, &ImageView::axesChanged, this, &PluginHost::axesChanged),
         connect(view_->canvas(), &CanvasView::viewChanged, this, &PluginHost::viewChanged),
         connect(view_->canvas(), &CanvasView::cursorMoved, this, &PluginHost::cursorMoved),
         connect(view_->canvas(), &CanvasView::cursorLeft, this, &PluginHost::cursorLeft),

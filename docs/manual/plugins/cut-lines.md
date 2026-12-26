@@ -19,7 +19,7 @@ same distance along each; a shorter line has none past its end. A line has a gap
 image has no data. *Copy* puts the profiles plotted on the
 clipboard as text and *Export…* saves them as CSV.
 
-## Distance or pixel coordinates
+## Distance or image axis
 
 *Plot against* sets what the profiles are plotted against, for every line:
 
@@ -27,10 +27,14 @@ clipboard as text and *Export…* saves them as CSV.
   to left is plotted the other way round from one drawn left to right. An
   arrowhead on the image shows which way each line runs. (A line too short on
   screen has none.)
-- **Pixel:** the image's x or y coordinate, whichever the line runs along
-  most, as in the line's position below the plot. It makes no difference
-  which way the line was drawn, so there are no arrowheads. A slanted line
-  covers fewer pixels in x or y than its length, so features on it look
+- **Image axis:** x or y as the axes beside the image show it, whichever
+  the line runs along most: pixels, or the image's own coordinates, such
+  as an autocorrelation's lag, negative to positive, or a spatial
+  frequency. *View ▸ Axes ▸ Pixels* gives pixels for every image, and an
+  image whose axes stay in pixels, as with sky coordinates, is plotted in
+  pixels. A line kept to several targets uses each one's own axes. It makes
+  no difference which way the line was drawn, so there are no arrowheads. A slanted line
+  covers less of x or y than its length, so features on it look
   narrower than against *Distance*, by up to 30% at 45°. Lines along x
   and lines along y share the axis, and its title names both. Copies made with
   *Every layer* are each at their own place in the mosaic; use *Distance* to
