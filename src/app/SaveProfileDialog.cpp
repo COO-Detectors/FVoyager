@@ -188,6 +188,7 @@ void SaveProfileDialog::accept() {
         // Read back what will be written, as the profile library will.
         const fv::Profile profile = fv::Profile::parse(content.toStdString(), id.toStdString());
         (void)fv::ProfileSections::of(profile);
+        (void)fv::ProfileValues::of(profile);
         (void)fv::ProfileDefaults::of(profile);
         (void)fv::profileWorld(profile);
     } catch (const std::exception& e) {

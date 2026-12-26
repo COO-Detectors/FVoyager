@@ -35,6 +35,7 @@ ViewRecord fullRecord() {
     r.view = ViewRect{10.5, 200.0, -3.0, 150.25};
     r.plane = 2;
     r.levels = Levels{-12.5, 4000.0};
+    r.values = "x / 65536";
     r.perLayerLevels = false;
     r.stretch = Stretch::Asinh;
     r.colorMap = ColorMap::preset("viridis");

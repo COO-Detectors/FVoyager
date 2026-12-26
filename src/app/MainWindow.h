@@ -283,7 +283,18 @@ private:
         std::shared_ptr<const fv::ProfileLibrary> profiles;
         std::map<std::string, std::optional<std::string>> chosenProfile;   // by narrow path
         std::map<std::string, bool> untrimmed;
+        std::map<std::string, bool> valuesAsStored;
     };
+    /// The profile's `[values]` expression put through `frame`'s pixels
+    /// (those still to be read: by readPending()), or with `asStored` only
+    /// noted on its layers. Images its layout excludes are left alone. One
+    /// that cannot be used is noted there and in `notes`.
+    static void applyProfileValues(fv::Frame& frame, const fv::Profile& profile, bool asStored,
+                                   const QString& fileName, QStringList& notes);
+    /// The profile expression `frame`'s values went through; empty: none.
+    static std::string appliedValues(const fv::Frame& frame);
+    /// The status bar's word on the profile's expression.
+    void updateValuesInfo();
     LoadContext loadContext(const QStringList& paths, const QString& entryFile = {});
     /// loadTarget() here and now (blocking).
     LoadedTarget loadForTarget(const QStringList& paths, std::optional<int> hdu, const QString& entryFile,
@@ -426,6 +437,7 @@ private:
         std::map<std::string, QJsonObject> plugins;      // PluginMemory, by plugin id
         std::optional<std::string> profile;              // chosen by hand ("": none)
         bool untrimmed = false;
+        bool valuesAsStored = false;                     // Apply Expression off: until the file is closed, not remembered
         bool changed = false;                            // the file changed since it was remembered
         std::shared_ptr<io::ImageFile> handle;           // open for plugins (tables) and profiles
     };
@@ -478,6 +490,7 @@ private:
     /// Image ▸ Profile ▸ Trim to Image Area: remembers it and lays a shown
     /// mosaic out again.
     void setProfileTrimmed(bool trimmed);
+    void setProfileValuesApplied(bool applied);   // Image ▸ Profile ▸ Apply Expression
     /// Settings ▸ Forget All: empties the store and this run's file records.
     void forgetAllFileMemory();
     /// Trims, turns and world settings of what is on screen.
@@ -606,6 +619,7 @@ private:
     ui::MetadataTable* header_ = nullptr;
     QDockWidget* headerDock_ = nullptr;
     QLabel* pixelInfo_ = nullptr;
+    QLabel* valuesInfo_ = nullptr;   // the profile's expression, applied or not
     ui::HduList* hduList_ = nullptr;
     QDockWidget* hduDock_ = nullptr;
     ui::RegionList* regionList_ = nullptr;

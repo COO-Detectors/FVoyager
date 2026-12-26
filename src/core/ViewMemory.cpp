@@ -240,6 +240,7 @@ QJsonObject toJson(const ViewRecord& r) {
     if (r.view) o[QStringLiteral("view")] = array({r.view->xMin, r.view->xMax, r.view->yMin, r.view->yMax});
     if (r.plane) o[QStringLiteral("plane")] = static_cast<qint64>(*r.plane);
     if (r.levels) o[QStringLiteral("levels")] = array({r.levels->low, r.levels->high});
+    if (r.levels && !r.values.empty()) o[QStringLiteral("values")] = q(r.values);
     if (r.perLayerLevels) o[QStringLiteral("perLayerLevels")] = *r.perLayerLevels;
     if (r.stretch) o[QStringLiteral("stretch")] = q(std::string(stretchName(*r.stretch)));
     if (r.colorMap) o[QStringLiteral("colorMap")] = toJson(*r.colorMap);
@@ -260,6 +261,7 @@ ViewRecord viewRecordFromJson(const QJsonObject& o) {
     if (double plane = 0; number(o[QStringLiteral("plane")], plane) && plane >= 0 && plane == std::floor(plane))
         r.plane = static_cast<std::size_t>(plane);
     if (const auto l = numbers(o[QStringLiteral("levels")], 2)) r.levels = Levels{(*l)[0], (*l)[1]};
+    r.values = o[QStringLiteral("values")].toString().toStdString();
     if (o[QStringLiteral("perLayerLevels")].isBool()) r.perLayerLevels = o[QStringLiteral("perLayerLevels")].toBool();
     if (o[QStringLiteral("stretch")].isString())
         r.stretch = stretchFromName(o[QStringLiteral("stretch")].toString().toStdString());

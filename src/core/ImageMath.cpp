@@ -1265,13 +1265,13 @@ void run(const Parsed& p, int index, LayerJob& job, const Bound& bound, const Sh
     }
 }
 
-Metadata resultHeader(const Metadata& from, const std::string& expression) {
+Metadata resultHeader(const Metadata& from, const std::string& history) {
     Metadata out;
     // The values are physical numbers now: no scaling or blank value.
     static const std::set<std::string> drop{"BSCALE", "BZERO", "BLANK", "BITPIX"};
     for (const MetadataRecord& r : from.records())
         if (!drop.count(r.key)) out.append(r);
-    out.append({"HISTORY", "", "FVoyager Image Math: " + expression});
+    out.append({"HISTORY", "", history});
     return out;
 }
 
@@ -1360,7 +1360,7 @@ Result evaluate(const Request& request, const Resolver& resolve) {
         });
         Provenance prov;
         prov.hduName = ref.name;
-        auto document = std::make_shared<ImageDocument>(image, resultHeader(ref.metadata(), request.expression), prov);
+        auto document = std::make_shared<ImageDocument>(image, resultHeader(ref.metadata(), "FVoyager Image Math: " + request.expression), prov);
         Layer layer;
         layer.name = ref.name;
         layer.document = std::move(document);
@@ -1378,6 +1378,90 @@ Result evaluate(const Request& request, const Resolver& resolve) {
         result.frame.layers().push_back(std::move(layer));
     }
     return result;
+}
+
+// --- PixelExpression ----------------------------------------------------------
+
+struct PixelExpression::Compiled {
+    std::string kernelText;
+    std::vector<Variable> variables;
+    /// Compiled kernels not in use: compiling costs more than a tile.
+    std::mutex mutex;
+    std::vector<std::unique_ptr<detail::Kernel>> idle;
+
+    std::unique_ptr<detail::Kernel> take() {
+        {
+            const std::lock_guard lock(mutex);
+            if (!idle.empty()) {
+                auto kernel = std::move(idle.back());
+                idle.pop_back();
+                return kernel;
+            }
+        }
+        auto kernel = std::make_unique<detail::Kernel>(kernelText, variables.size());
+        for (std::size_t k = 0; k < variables.size(); ++k) kernel->variable(k) = variables[k].value;
+        return kernel;
+    }
+    void giveBack(std::unique_ptr<detail::Kernel> kernel) {
+        const std::lock_guard lock(mutex);
+        idle.push_back(std::move(kernel));
+    }
+};
+
+PixelExpression::PixelExpression(std::string expression)
+    : text_(std::move(expression)), compiled_(std::make_unique<Compiled>()) {
+    const Parsed parsed = Parser(text_).parse();
+    if (parsed.inputs.empty()) throw MathError("must use x, the image's own values");
+    for (const Input& in : parsed.inputs)
+        if (in.label != "x")
+            throw MathError("can only use x, the image's own values, not " + in.label, in.begin, in.end);
+    for (const Node& n : parsed.nodes) {
+        if (n.kind == Node::Header) throw MathError("cannot use header values", n.begin, n.end);
+        if (!n.layer.empty()) throw MathError("cannot pick layers", n.begin, n.end);
+        if (n.kind == Node::Call && n.reduction)
+            throw MathError("must work pixel by pixel, without mean(), max() and the like", n.begin, n.end);
+    }
+    LayerJob job;
+    job.sources.resize(1);
+    const Bound bound;
+    Emitter emitter(parsed, job, bound);
+    compiled_->kernelText = emitter.emit(parsed.root);
+    compiled_->variables = std::move(emitter.variables);
+    try {
+        compiled_->giveBack(compiled_->take());   // whether it compiles
+    } catch (const std::runtime_error& e) {
+        throw MathError(e.what());
+    }
+}
+
+PixelExpression::~PixelExpression() = default;
+
+void PixelExpression::apply(float* values, std::size_t n) const {
+    std::unique_ptr<detail::Kernel> kernel = compiled_->take();
+    double* x = nullptr;
+    for (std::size_t k = 0; k < compiled_->variables.size(); ++k)
+        if (compiled_->variables[k].kind == Variable::Image) x = &kernel->variable(k);
+    for (std::size_t i = 0; i < n; ++i) {
+        *x = static_cast<double>(values[i]);
+        values[i] = static_cast<float>(kernel->value());
+    }
+    compiled_->giveBack(std::move(kernel));
+}
+
+std::shared_ptr<ImageDocument> PixelExpression::apply(const ImageDocument& image) const {
+    Operand operand;
+    Layer layer;
+    // Only read, and not kept beyond this call.
+    layer.document = std::shared_ptr<ImageDocument>(const_cast<ImageDocument*>(&image), [](ImageDocument*) {});
+    operand.frame.layers().push_back(std::move(layer));
+    const Result result = evaluate({text_, {}, ResultType::Float32},
+                                   [&](const std::string&) { return std::optional<Operand>(operand); });
+    return std::make_shared<ImageDocument>(result.frame.layers().front().document->image(), header(image.metadata()),
+                                           image.provenance());
+}
+
+Metadata PixelExpression::header(const Metadata& from) const {
+    return resultHeader(from, "FVoyager: values changed on loading by the instrument profile: " + text_);
 }
 
 } // namespace fv::math

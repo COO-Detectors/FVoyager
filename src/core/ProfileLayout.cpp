@@ -1,5 +1,6 @@
 #include "fv/core/ProfileLayout.h"
 
+#include "fv/core/ImageMath.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/Profile.h"
 
@@ -550,46 +551,20 @@ std::optional<Placement> ProfileLayout::placeOne(const LayoutInput& input, const
 std::optional<std::vector<Placement>> ProfileLayout::place(const std::vector<LayoutInput>& inputs) const {
     if (inputs.empty() || detectors_.empty()) return std::nullopt;
     std::vector<Placement> placements(inputs.size());
-    std::vector<bool> aside(inputs.size(), false);
     std::vector<std::optional<Slot>> where(inputs.size());
-    bool any = false;
     for (std::size_t i = 0; i < inputs.size(); ++i) {
-        if (excluded(inputs[i])) {
-            aside[i] = true;
-            continue;
-        }
+        if (excluded(inputs[i])) return std::nullopt;   // no part of the focal plane
         where[i] = slot(inputs[i]);
         if (!where[i]) return std::nullopt;
-        any = true;
     }
-    if (!any) return std::nullopt;
     const std::vector<Spread> spread = trimmed_ ? std::vector<Spread>() : spreads(inputs, where);
 
-    double maxX = -std::numeric_limits<double>::infinity();
-    double minY = std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i < inputs.size(); ++i) {
-        if (aside[i]) continue;
         auto p = placeOne(inputs[i], *where[i], trimmed_ ? nullptr : &spread[i]);
         if (!p) return std::nullopt;
-        const PixelRect c = p->crop.value_or(PixelRect{0, static_cast<long long>(inputs[i].width) - 1, 0,
-                                                       static_cast<long long>(inputs[i].height) - 1});
-        for (const auto& [x, y] : {std::pair{c.x0 - 0.5, c.y0 - 0.5}, std::pair{c.x1 + 0.5, c.y0 - 0.5},
-                                   std::pair{c.x0 - 0.5, c.y1 + 0.5}, std::pair{c.x1 + 0.5, c.y1 + 0.5}}) {
-            const auto [fx, fy] = p->toFrame.apply(x, y);
-            maxX = std::max(maxX, fx);
-            minY = std::min(minY, fy);
-        }
         placements[i] = *p;
     }
 
-    // Sources that are no part of the focal plane go to its right, bottom up.
-    constexpr double kGap = 64.0;
-    double y = minY + 0.5;
-    for (std::size_t i = 0; i < inputs.size(); ++i) {
-        if (!aside[i]) continue;
-        placements[i].toFrame = Affine2D::translation(std::round(maxX + kGap + 0.5), std::round(y));
-        y += static_cast<double>(inputs[i].height) + kGap;
-    }
     return placements;
 }
 
@@ -705,6 +680,24 @@ std::optional<ProfileSections> ProfileSections::of(const Profile& profile) {
         out.ignore.push_back(keyword.toStdString());
     }
     return out;
+}
+
+std::optional<ProfileValues> ProfileValues::of(const Profile& profile) {
+    const QJsonValue v = profile.data().value(qs("values"));
+    if (v.isUndefined()) return std::nullopt;
+    const std::string where = profile.id() + ": values";
+    if (!v.isObject()) fail(where, "must be a table");
+    const QJsonObject values = v.toObject();
+    for (auto it = values.begin(); it != values.end(); ++it)
+        if (it.key() != qs("expression"))
+            fail(where, "unknown setting \"" + it.key().toStdString() + "\" (expression)");
+    const QString expression = values.value(qs("expression")).toString().trimmed();
+    if (expression.isEmpty()) fail(where + ".expression", "must be an expression such as \"x / 65536\"");
+    try {
+        return ProfileValues{math::PixelExpression(expression.toStdString()).text()};
+    } catch (const math::MathError& e) {
+        fail(where + ".expression", e.what());
+    }
 }
 
 std::optional<ProfileLabels> ProfileLabels::of(const Profile& profile) {

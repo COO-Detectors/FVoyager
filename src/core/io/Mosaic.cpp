@@ -23,8 +23,9 @@ std::vector<int> mosaicHdus(const ImageFile& file) {
     return hdus;
 }
 
-Frame loadMosaic(ImageFile& file, const std::vector<std::shared_ptr<ILayoutProvider>>& providers) {
-    return loadMosaic(std::vector<ImageFile*>{&file}, providers);
+Frame loadMosaic(ImageFile& file, const std::vector<std::shared_ptr<ILayoutProvider>>& providers,
+                 const LeaveOut& leaveOut) {
+    return loadMosaic(std::vector<ImageFile*>{&file}, providers, leaveOut);
 }
 
 std::string fileStem(const std::string& path) {
@@ -78,92 +79,60 @@ std::vector<std::string> distinctNameParts(const std::vector<std::string>& fileN
     return out;
 }
 
-Frame loadMosaic(const std::vector<ImageFile*>& files, const std::vector<std::shared_ptr<ILayoutProvider>>& providers) {
+namespace {
+/// The HDUs of a mosaic of these files, in order, and what places them.
+struct Members {
+    struct Hdu {
+        std::size_t file = 0;
+        int hdu = 0;
+        std::string name;   ///< the layer's
+    };
+    std::vector<Hdu> hdus;
+    /// The primary header of each file, for layouts that name detectors by its keywords.
+    std::vector<std::optional<Metadata>> primaries;
+
+    const Metadata* primary(std::size_t file) const { return primaries[file] ? &*primaries[file] : nullptr; }
+};
+
+Members mosaicMembers(const std::vector<ImageFile*>& files, const LeaveOut& leaveOut) {
     std::vector<std::string> paths;
     for (const ImageFile* file : files) paths.push_back(file->path());
     const std::vector<std::string> tags = distinctNameParts(paths);
 
-    Frame frame;
-    // The primary header of each file, for layouts that name detectors by its keywords.
-    std::vector<std::optional<Metadata>> primaries(files.size());
-    std::vector<std::size_t> fileOf;
+    Members all;
+    all.primaries.resize(files.size());
+    std::vector<Members::Hdu> kept;
     for (std::size_t f = 0; f < files.size(); ++f) {
         ImageFile& file = *files[f];
         if (!file.hdus().empty()) {
             try {
-                primaries[f] = file.readHeader(file.hdus().front().index);
-            } catch (const std::exception&) {
-            }
-        }
-        for (int hdu : mosaicHdus(file)) {
-            Layer layer;
-            layer.document = file.readImage(hdu);
-            const std::string& extName = file.hdus()[static_cast<std::size_t>(hdu)].extName;
-            layer.name = extName.empty() ? "HDU " + std::to_string(hdu) : extName;
-            if (files.size() > 1) layer.name = (tags[f].empty() ? std::to_string(f + 1) : tags[f]) + " " + layer.name;
-            layer.source = SourceRef{file.path(), hdu};
-            frame.layers().push_back(std::move(layer));
-            fileOf.push_back(f);
-        }
-    }
-
-    std::vector<LayoutInput> inputs;
-    inputs.reserve(frame.layers().size());
-    for (std::size_t i = 0; i < frame.layers().size(); ++i) {
-        const Layer& layer = frame.layers()[i];
-        const std::optional<Metadata>& primary = primaries[fileOf[i]];
-        inputs.push_back({&layer.document->metadata(), layer.width(), layer.height(), primary ? &*primary : nullptr});
-    }
-    LayoutResult layout = autoLayout(inputs, providers);
-    for (std::size_t i = 0; i < frame.layers().size() && i < layout.placements.size(); ++i) {
-        frame.layers()[i].toFrame = layout.placements[i].toFrame;
-        frame.layers()[i].crop = layout.placements[i].crop;
-        frame.layers()[i].scan = layout.placements[i].scan;
-        frame.layers()[i].ccd = layout.placements[i].ccd;
-    }
-    frame.setLayoutName(std::move(layout.name));
-    return frame;
-}
-
-std::optional<Frame> planMosaic(const std::vector<ImageFile*>& files,
-                                const std::vector<std::shared_ptr<ILayoutProvider>>& providers) {
-    std::vector<std::string> paths;
-    for (const ImageFile* file : files) paths.push_back(file->path());
-    const std::vector<std::string> tags = distinctNameParts(paths);
-
-    Frame frame;
-    std::vector<std::optional<Metadata>> primaries(files.size());
-    std::vector<std::size_t> fileOf;
-    for (std::size_t f = 0; f < files.size(); ++f) {
-        ImageFile& file = *files[f];
-        if (!file.hdus().empty()) {
-            try {
-                primaries[f] = file.readHeader(file.hdus().front().index);
+                all.primaries[f] = file.readHeader(file.hdus().front().index);
             } catch (const std::exception&) {
             }
         }
         for (int hdu : mosaicHdus(file)) {
             const ImageFileEntry& entry = file.hdus()[static_cast<std::size_t>(hdu)];
-            if (entry.axes.size() < 2) return std::nullopt;
-            std::size_t planes = 1;
-            for (std::size_t a = 2; a < entry.axes.size(); ++a) planes *= static_cast<std::size_t>(entry.axes[a]);
-            Layer layer;
-            layer.name = entry.extName.empty() ? "HDU " + std::to_string(hdu) : entry.extName;
-            if (files.size() > 1) layer.name = (tags[f].empty() ? std::to_string(f + 1) : tags[f]) + " " + layer.name;
-            layer.source = SourceRef{file.path(), hdu};
-            layer.remote = std::make_shared<PendingPixels>(
-                static_cast<std::size_t>(entry.axes[0]), static_cast<std::size_t>(entry.axes[1]), planes,
-                file.readHeader(hdu), layer.source.displayName());
-            frame.layers().push_back(std::move(layer));
-            fileOf.push_back(f);
+            std::string name = entry.extName.empty() ? "HDU " + std::to_string(hdu) : entry.extName;
+            if (files.size() > 1) name = (tags[f].empty() ? std::to_string(f + 1) : tags[f]) + " " + name;
+            all.hdus.push_back({f, hdu, std::move(name)});
+            if (!leaveOut) continue;
+            const Metadata header = file.readHeader(hdu);
+            if (!leaveOut({&header, static_cast<std::size_t>(entry.axes[0]), static_cast<std::size_t>(entry.axes[1]),
+                           all.primary(f)}))
+                kept.push_back(all.hdus.back());
         }
     }
+    if (!kept.empty()) all.hdus = std::move(kept);   // else nothing would be left to show
+    return all;
+}
+
+/// Places the frame's layers, one per member.
+void placeLayers(Frame& frame, const Members& members, const std::vector<std::shared_ptr<ILayoutProvider>>& providers) {
     std::vector<LayoutInput> inputs;
     inputs.reserve(frame.layers().size());
     for (std::size_t i = 0; i < frame.layers().size(); ++i) {
         const Layer& layer = frame.layers()[i];
-        const std::optional<Metadata>& primary = primaries[fileOf[i]];
-        inputs.push_back({&layer.metadata(), layer.width(), layer.height(), primary ? &*primary : nullptr});
+        inputs.push_back({&layer.metadata(), layer.width(), layer.height(), members.primary(members.hdus[i].file)});
     }
     LayoutResult layout = autoLayout(inputs, providers);
     for (std::size_t i = 0; i < frame.layers().size() && i < layout.placements.size(); ++i) {
@@ -173,6 +142,44 @@ std::optional<Frame> planMosaic(const std::vector<ImageFile*>& files,
         frame.layers()[i].ccd = layout.placements[i].ccd;
     }
     frame.setLayoutName(std::move(layout.name));
+}
+} // namespace
+
+Frame loadMosaic(const std::vector<ImageFile*>& files, const std::vector<std::shared_ptr<ILayoutProvider>>& providers,
+                 const LeaveOut& leaveOut) {
+    const Members members = mosaicMembers(files, leaveOut);
+    Frame frame;
+    for (const Members::Hdu& m : members.hdus) {
+        Layer layer;
+        layer.document = files[m.file]->readImage(m.hdu);
+        layer.name = m.name;
+        layer.source = SourceRef{files[m.file]->path(), m.hdu};
+        frame.layers().push_back(std::move(layer));
+    }
+    placeLayers(frame, members, providers);
+    return frame;
+}
+
+std::optional<Frame> planMosaic(const std::vector<ImageFile*>& files,
+                                const std::vector<std::shared_ptr<ILayoutProvider>>& providers,
+                                const LeaveOut& leaveOut) {
+    const Members members = mosaicMembers(files, leaveOut);
+    Frame frame;
+    for (const Members::Hdu& m : members.hdus) {
+        ImageFile& file = *files[m.file];
+        const ImageFileEntry& entry = file.hdus()[static_cast<std::size_t>(m.hdu)];
+        if (entry.axes.size() < 2) return std::nullopt;
+        std::size_t planes = 1;
+        for (std::size_t a = 2; a < entry.axes.size(); ++a) planes *= static_cast<std::size_t>(entry.axes[a]);
+        Layer layer;
+        layer.name = m.name;
+        layer.source = SourceRef{file.path(), m.hdu};
+        layer.remote = std::make_shared<PendingPixels>(
+            static_cast<std::size_t>(entry.axes[0]), static_cast<std::size_t>(entry.axes[1]), planes,
+            file.readHeader(m.hdu), layer.source.displayName());
+        frame.layers().push_back(std::move(layer));
+    }
+    placeLayers(frame, members, providers);
     return frame;
 }
 

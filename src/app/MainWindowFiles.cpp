@@ -11,6 +11,7 @@
 #include "SaveProfileDialog.h"
 
 #include "fv/core/ImageDocument.h"
+#include "fv/core/ImageMath.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
 #include "fv/core/io/HeaderSections.h"
@@ -31,6 +32,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMenu>
+#include <QLabel>
 #include <QMessageBox>
 #include <QScopeGuard>
 #include <QStatusBar>
@@ -366,6 +368,12 @@ void MainWindow::readPending(const fv::Frame& planned, LoadSink& sink, QPointer<
         leases.push_back(io::FileCache::shared().open(layer.source.path));
         files.push_back(leases.back().get());
     }
+    // The profile's expression for each layer still to read (applyProfileValues).
+    std::vector<std::shared_ptr<const fv::math::PixelExpression>> values;
+    for (const fv::Layer& layer : planned.layers())
+        values.push_back(layer.pending() && layer.values && layer.values->applied
+                             ? std::make_shared<const fv::math::PixelExpression>(layer.values->expression)
+                             : nullptr);
     using Read = std::vector<std::pair<std::shared_ptr<const fv::RemotePixels>, std::shared_ptr<fv::ImageDocument>>>;
     std::mutex mutex;
     Read batch;
@@ -383,6 +391,7 @@ void MainWindow::readPending(const fv::Frame& planned, LoadSink& sink, QPointer<
     fv::io::readPlannedLayers(
         planned, files,
         [&](std::size_t i, std::shared_ptr<fv::ImageDocument> document) {
+            if (values[i]) document = values[i]->apply(*document);
             const std::lock_guard<std::mutex> lock(mutex);
             batch.emplace_back(planned.layers()[i].remote, std::move(document));
             flush(false);
@@ -453,6 +462,7 @@ MainWindow::LoadedMosaic MainWindow::loadMosaic(const std::vector<io::ImageFile*
         std::make_shared<fv::DetsecLayout>(ignoredSections), std::make_shared<fv::GridLayout>()};
     std::vector<std::shared_ptr<fv::ILayoutProvider>> providers = fallback;
     std::string profileLayout;
+    io::LeaveOut leaveOut;   // what the profile says is no image of the detector
     if (profile) {
         try {
             if (fv::ProfileLayout::hasLayout(*profile)) {
@@ -460,10 +470,12 @@ MainWindow::LoadedMosaic MainWindow::loadMosaic(const std::vector<io::ImageFile*
                 layout->setTrimmed(!untrimmed);
                 profileLayout = layout->name();
                 providers.insert(providers.begin(), layout);
+                leaveOut = [layout](const fv::LayoutInput& input) { return layout->excluded(input); };
             }
             out.world = fv::profileWorld(*profile);
         } catch (const std::exception& e) {
             providers = fallback;
+            leaveOut = {};
             out.world.reset();
             notes << tr("profile %1 not used: %2")
                          .arg(QString::fromStdString(profile->name()), QString::fromLocal8Bit(e.what()));
@@ -474,7 +486,7 @@ MainWindow::LoadedMosaic MainWindow::loadMosaic(const std::vector<io::ImageFile*
     for (io::ImageFile* f : files)
         for (int hdu : io::mosaicHdus(*f)) inParts = inParts || io::readsInParts(*f, hdu);
     std::optional<fv::Frame> planned;
-    if (inParts || (plan && worthPlanning(files))) planned = io::planMosaic(files, providers);
+    if (inParts || (plan && worthPlanning(files))) planned = io::planMosaic(files, providers, leaveOut);
     if (planned && inParts) {
         for (fv::Layer& layer : planned->layers())
             for (io::ImageFile* f : files)
@@ -493,7 +505,7 @@ MainWindow::LoadedMosaic MainWindow::loadMosaic(const std::vector<io::ImageFile*
             }
         }
     }
-    out.frame = planned ? std::move(*planned) : io::loadMosaic(files, providers);
+    out.frame = planned ? std::move(*planned) : io::loadMosaic(files, providers, leaveOut);
     out.profilePlaced = profile && !profileLayout.empty() && out.frame.layoutName() == profileLayout;
     if (profile && !profileLayout.empty() && !out.profilePlaced) {
         if (out.world && !out.world->fixed) out.world->map.reset();
@@ -565,11 +577,90 @@ MainWindow::LoadContext MainWindow::loadContext(const QStringList& paths, const 
     if (!entryFile.isEmpty()) all << entryFile;
     for (const QString& p : all) {
         const std::string narrow = QFile::encodeName(p).toStdString();
-        const FileState& s = fileState(narrow);
+        FileState& s = fileState(narrow);
+        // Opened afresh, no target showing it any more: Apply Expression is on again.
+        const auto& targets = remote_->store().all();
+        if (s.valuesAsStored && std::none_of(targets.begin(), targets.end(), [&](const remote::Target& t) {
+                return t.file == narrow ||
+                       std::find(t.mosaicFiles.begin(), t.mosaicFiles.end(), narrow) != t.mosaicFiles.end();
+            }))
+            s.valuesAsStored = false;
         c.chosenProfile[narrow] = s.profile;
         c.untrimmed[narrow] = s.untrimmed;
+        c.valuesAsStored[narrow] = s.valuesAsStored;
     }
     return c;
+}
+
+void MainWindow::applyProfileValues(fv::Frame& frame, const fv::Profile& profile, bool asStored,
+                                    const QString& fileName, QStringList& notes) {
+    fv::LayerValues values;
+    values.profile = profile.name();
+    std::shared_ptr<const fv::math::PixelExpression> expression;
+    try {
+        const auto given = fv::ProfileValues::of(profile);
+        if (!given) return;
+        values.expression = given->expression;
+        expression = std::make_shared<const fv::math::PixelExpression>(given->expression);
+    } catch (const std::exception& e) {
+        values.applied = false;
+        values.problem = e.what();
+        notes << tr("%1: values are as stored, as the profile's expression was not used: %2")
+                     .arg(fileName, QString::fromUtf8(e.what()));
+        for (fv::Layer& l : frame.layers()) l.values = values;
+        return;
+    }
+    std::optional<fv::ProfileLayout> layout;
+    try {
+        if (fv::ProfileLayout::hasLayout(profile)) layout.emplace(profile);
+    } catch (const std::exception&) {   // reported where it is used
+    }
+    values.applied = !asStored;
+    for (fv::Layer& l : frame.layers()) {
+        if (!l.hasPixels()) continue;
+        // Not an image of the detector, so not in its units either.
+        if (layout && layout->excluded({&l.metadata(), l.width(), l.height(), nullptr})) continue;
+        l.values = values;
+        if (asStored) continue;
+        if (const auto parts = io::filePixels(l)) l.remote = parts->corrected(expression);
+        else if (l.pending())   // its pixels when they are read
+            l.remote = std::make_shared<fv::PendingPixels>(l.width(), l.height(), l.planeCount(),
+                                                           expression->header(l.metadata()), l.remote->displayName());
+        else if (l.document) l.document = expression->apply(*l.document);
+    }
+}
+
+std::string MainWindow::appliedValues(const fv::Frame& frame) {
+    for (const fv::Layer& l : frame.layers())
+        if (l.values && l.values->applied) return l.values->expression;
+    return {};
+}
+
+void MainWindow::updateValuesInfo() {
+    // What went wrong before what went well.
+    const fv::LayerValues* shown = nullptr;
+    for (const fv::Layer& l : imageView_->frame().layers())
+        if (l.values && (!shown || (shown->problem.empty() && !l.values->problem.empty()))) shown = &*l.values;
+    valuesInfo_->setVisible(shown != nullptr);
+    if (!shown) return;
+    const QString expression = QString::fromStdString(shown->expression), profile = QString::fromStdString(shown->profile);
+    QString text, tip;
+    if (shown->applied) {
+        text = tr("values: %1").arg(expression);
+        tip = tr("The profile %1 changed the values of this image as it was loaded: %2, x being the value in the file")
+                  .arg(profile, expression);
+    } else if (shown->problem.empty()) {
+        text = tr("values: as stored (%1 off)").arg(expression);
+        tip = tr("The expression of profile %1 is switched off (Image ▸ Profile ▸ Apply Expression)").arg(profile);
+    } else {
+        text = tr("values: as stored (expression not used)");
+        tip = QString::fromUtf8(shown->problem.c_str());
+    }
+    valuesInfo_->setText(text);
+    valuesInfo_->setToolTip(tip);
+    QFont font = statusBar()->font();
+    font.setBold(!shown->applied);
+    valuesInfo_->setFont(font);
 }
 
 MainWindow::LoadedTarget MainWindow::loadForTarget(const QStringList& paths, std::optional<int> hdu,
@@ -656,6 +747,11 @@ MainWindow::LoadedTarget MainWindow::loadTarget(const LoadContext& context, cons
     }
     out.from.hdu = hdu;
     for (fv::Layer& l : out.frame.layers()) l.ignoredSections = ignoredSections;
+    if (profile) {
+        const auto asStored = context.valuesAsStored.find(out.from.file);
+        applyProfileValues(out.frame, *profile, asStored != context.valuesAsStored.end() && asStored->second, fileName,
+                           notes);
+    }
     if (profile && !out.frame.empty()) {   // what the profile's [defaults] say
         try {
             if (const auto defaults = fv::ProfileDefaults::of(*profile)) {
@@ -753,6 +849,9 @@ bool MainWindow::takeEntryMemory(const QString& name, LoadedTarget& loaded) {
         if (const auto it = s.records.find(slot->entry); it != s.records.end()) {
             record = it->second;
             if (!record.visible) record.visible = loaded.record.visible;
+            // Levels for other values (the profile's expression changed, or
+            // was switched on or off): made afresh.
+            if (record.values != appliedValues(loaded.frame)) record.levels.reset();
             // Its own trims, turns and world settings, over the profile's;
             // the profile's map belongs to the placement made now.
             remote::FrameSettings& to = loaded.from.settings;
@@ -1294,6 +1393,23 @@ void MainWindow::fillProfileMenu() {
     trim->setToolTip(tr("Show each output's image area where it is on the focal plane; untick to show the outputs "
                         "whole, prescans and overscans too, spread apart so none overlaps"));
     connect(trim, &QAction::toggled, this, &MainWindow::setProfileTrimmed);
+    if (const fv::Profile* used = open ? profileFor(*file, decoded(path), nullptr) : nullptr) {
+        std::optional<fv::ProfileValues> values;
+        try {
+            values = fv::ProfileValues::of(*used);
+        } catch (const std::exception&) {   // the status bar says what is wrong with it
+        }
+        if (values) {
+            const QString expression = QString::fromStdString(values->expression);
+            QAction* apply = profileMenu_->addAction(
+                tr("Apply &Expression (%1)").arg(QString(expression).replace(u'&', QStringLiteral("&&"))));
+            apply->setCheckable(true);
+            apply->setChecked(!fileState(path).valuesAsStored);
+            apply->setToolTip(tr("Change the file's values x to %1, as the profile says; untick to read the file again "
+                                 "and see them as stored, until it is closed").arg(expression));
+            connect(apply, &QAction::toggled, this, &MainWindow::setProfileValuesApplied);
+        }
+    }
 
     profileMenu_->addSeparator();
     QAction* save = profileMenu_->addAction(tr("&Save Current Settings as Profile…"), this, &MainWindow::saveSettingsAsProfile);
@@ -1343,6 +1459,15 @@ void MainWindow::setProfileTrimmed(bool trimmed) {
     const remote::Target* t = shownFileTarget();
     if (t && !t->fileHdu) relayoutShown(/*forgetView=*/true);
     else statusBar()->showMessage(tr("This applies when the file is shown as a mosaic placed by a profile"), 6000);
+}
+
+void MainWindow::setProfileValuesApplied(bool applied) {
+    std::string path;
+    if (!profileFile(&path)) return;
+    FileState& s = fileState(path);
+    if (s.valuesAsStored == !applied) return;
+    s.valuesAsStored = !applied;
+    relayoutShown(/*forgetView=*/false);
 }
 
 void MainWindow::saveSettingsAsProfile() {

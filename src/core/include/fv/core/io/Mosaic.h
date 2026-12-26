@@ -20,25 +20,33 @@ namespace fv::io {
 /// at least two axes.
 FV_CORE_EXPORT std::vector<int> mosaicHdus(const ImageFile& file);
 
+/// Whether a mosaic leaves an HDU out, from its header, listed size and
+/// the file's primary header (e.g. ProfileLayout::excluded).
+using LeaveOut = std::function<bool(const LayoutInput&)>;
+
 /// Reads those HDUs as layers (named by EXTNAME, else "HDU n") and places
 /// them with autoLayout (by default DETSEC, else a grid). Works for any
-/// ImageFile; throws what its readImage throws.
+/// ImageFile; throws what its readImage throws. HDUs that `leaveOut` picks
+/// are neither read nor placed, unless it picks every one: then all stay.
 FV_CORE_EXPORT Frame loadMosaic(ImageFile& file,
-                                const std::vector<std::shared_ptr<ILayoutProvider>>& providers = {});
+                                const std::vector<std::shared_ptr<ILayoutProvider>>& providers = {},
+                                const LeaveOut& leaveOut = {});
 
 /// The same for the image HDUs of several files, placed together; each
 /// HDU's layout sees its own file's primary header. With more than one
 /// file, layer names start with the part of the file name that tells the
 /// files apart ("5 AMPE" for DTU_DT-SCI_5_flat….fits among its siblings).
 FV_CORE_EXPORT Frame loadMosaic(const std::vector<ImageFile*>& files,
-                                const std::vector<std::shared_ptr<ILayoutProvider>>& providers = {});
+                                const std::vector<std::shared_ptr<ILayoutProvider>>& providers = {},
+                                const LeaveOut& leaveOut = {});
 
 /// The same placement from the headers alone, for showing a mosaic before
 /// its pixels are read (docs/DESIGN.md, milestone 7, step 3): each layer
 /// holds PendingPixels of the size its entry lists (ImageFileEntry::axes).
 /// For any format; readPlannedLayers checks what it reads against that.
 FV_CORE_EXPORT std::optional<Frame> planMosaic(const std::vector<ImageFile*>& files,
-                                               const std::vector<std::shared_ptr<ILayoutProvider>>& providers = {});
+                                               const std::vector<std::shared_ptr<ILayoutProvider>>& providers = {},
+                                               const LeaveOut& leaveOut = {});
 
 /// Reads the pixels of a planned mosaic's pending layers (each layer's source, from
 /// `files`), one thread per file (up to `threads`). `onRead(i, document)`

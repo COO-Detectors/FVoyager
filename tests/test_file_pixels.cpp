@@ -6,6 +6,7 @@
 
 #include "fv/core/Fourier.h"
 #include "fv/core/Analysis.h"
+#include "fv/core/ImageMath.h"
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Roi.h"
 #include "fv/core/io/FileCache.h"
@@ -238,6 +239,34 @@ void testFilePixels() {
         outside = true;
     }
     FV_CHECK(outside);
+
+    // Corrected values, wherever they are read: tiles sampled and exact,
+    // cut-outs, histograms, whole.
+    const auto half = std::make_shared<const math::PixelExpression>("x / 2 + 1");
+    const auto corrected = pixels->corrected(half);
+    const auto fixed = [](long x, long y, long p) { return value(x, y, p) / 2 + 1; };
+    FV_CHECK(corrected->dataType() == dip::DT_SFLOAT && !corrected->metadata().value("BLANK"));
+    FV_CHECK(corrected->width() == kW && corrected->height() == kH && corrected->planeCount() == kPlanes);
+    const auto fixedTiles = corrected->tiles(1);
+    v = await(*fixedTiles, {0, 1, 0}, keep);
+    FV_CHECK(v.valid() && sampleAt(v, 3, 2) == fixed(259, 2, 1));
+    v = await(*fixedTiles, {2, 0, 0}, keep);   // sampled first, then the mean: both corrected
+    FV_CHECK(v.valid() && sampleAt(v, 10, 10) && std::abs(*sampleAt(v, 10, 10) - fixed(40, 40, 1)) < 2000);
+    const auto fixedCut = corrected->readCutout({4, 9, 6, 8}, 0);
+    FV_CHECK(sampleAt(planeView(*fixedCut), 0, 0) == fixed(4, 6, 0) && !sampleAt(planeView(*fixedCut), 1, 1));
+    const auto fixedWhole = corrected->readWhole();
+    FV_CHECK(fixedWhole->image().DataType() == dip::DT_SFLOAT && fixedWhole->planeCount() == kPlanes);
+    FV_CHECK(sampleAt(planeView(*fixedWhole, 1), 259, 2) == fixed(259, 2, 1) && !sampleAt(planeView(*fixedWhole), 5, 7));
+    const dip::Image fixedTile = corrected->tile(1, all, 0, 1, 0, *method);
+    FV_CHECK(fixedTile.DataType() == dip::DT_SFLOAT &&
+             static_cast<const float*>(fixedTile.Origin())[2 * fixedTile.Stride(1) + 3] == fixed(259, 2, 1));
+    const dip::Image fixedCoarse = corrected->tile(1, shown, 1, 1, 0, *method);
+    FV_CHECK(std::abs(static_cast<const float*>(fixedCoarse.Origin())[4 * fixedCoarse.Stride(1) + 3] - (block / 2 + 1)) <
+             1e-5 * block);
+    Frame fixedFrame = frame;
+    fixedFrame.layers()[0].remote = corrected;
+    const RoiStats fixedStats = roiStats(fixedFrame, box, 1);
+    FV_CHECK(fixedStats.count == 100 && std::abs(fixedStats.mean - (expected / 2 + 1)) < 1e-6 * expected);
 
     // Whole reads within the limit, refused above it.
     FV_CHECK(pixels->readWhole()->width() == static_cast<std::size_t>(kW));

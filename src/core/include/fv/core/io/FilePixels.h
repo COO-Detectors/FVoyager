@@ -23,6 +23,10 @@
 #include <optional>
 #include <string>
 
+namespace fv::math {
+class PixelExpression;
+}
+
 namespace fv::io {
 
 /// The machine's physical memory in bytes (0 if unknown).
@@ -55,6 +59,11 @@ public:
     /// Reads the entry's header and size. Throws what the file throws.
     static std::shared_ptr<FilePixels> open(ImageFile& file, int hdu);
 
+    /// The same image with its values corrected by `values`, wherever they
+    /// are read (float32 then, and header() of the expression). The file's
+    /// values reach it as float32.
+    std::shared_ptr<FilePixels> corrected(std::shared_ptr<const math::PixelExpression> values) const;
+
     std::size_t width() const override { return width_; }
     std::size_t height() const override { return height_; }
     std::size_t planeCount() const override { return planes_; }
@@ -70,6 +79,10 @@ public:
     std::size_t bytes() const { return bytes_; }
     /// dip's type of the pixels when read whole.
     dip::DataType dataType() const { return type_; }
+
+    /// readRegion() of its entry in `file`, corrected.
+    void read(ImageFile& file, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w, std::size_t h,
+              std::size_t step, float* out) const;
 
     /// Pixels `rect` (clipped to the image) of `plane`, as a float32 image
     /// with NaN for no data. Throws std::runtime_error when larger than
@@ -105,6 +118,7 @@ private:
     dip::DataType type_;
     Metadata metadata_;
     std::string extName_;
+    std::shared_ptr<const math::PixelExpression> values_;   ///< unset: as stored
     mutable std::mutex mutex_;
     mutable std::map<std::size_t, std::weak_ptr<Plane>> planesShared_;
     mutable std::shared_ptr<FrameServer> server_;

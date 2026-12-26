@@ -24,6 +24,15 @@ save them, laying the shown mosaic out again. Profiles that could not
 be read are listed under Image ▸ Profile ▸ *Profile Problems*. The
 format is described under [Writing a profile](#writing-a-profile), below.
 
+A profile can also **change the values** of its files' images as they are
+loaded, with an [expression](#values-correct-the-pixel-values) such as
+`x / 65536`. The status bar then shows it at the right ("values:
+x / 65536"), and the image's header gets a HISTORY card that names it.
+Untick Image ▸ Profile ▸ *Apply Expression* (there only when the profile
+has one) to read the file again and see the values as stored; the status
+bar then says that the expression is off. This is not remembered: once
+the file is closed, it opens with the expression again.
+
 A profile can also give **defaults**: trims, layer turns and hidden
 layers, used the first time each HDU or mosaic of a file is shown.
 Whatever you change is remembered with the file and wins from then on.
@@ -38,8 +47,8 @@ that names the instrument (`INSTRUME`, `INSTR` or `DETECTOR`, if the
 file has one), a file-name glob made from the shown file's name, or none
 (chosen by hand only). Then tick what it keeps:
 
-- the layout, detector types and grouping of the profile in use, copied
-  whole;
+- the layout, detector types, value expression and grouping of the
+  profile in use, copied whole;
 - the trims, layer turns and flips, and hidden layers shown, as
   `[defaults]`;
 - world coordinates set by hand on a mosaic (Image ▸ World Coordinates…),
@@ -137,6 +146,10 @@ pitch_um = 15                    # one frame pixel (default: the types' pitch)
   readout order: `true`, `false`, a header keyword holding T or F, or
   `{ keyword, is, default }` (reversed when the keyword equals `is`;
   `default` when it is missing). They can also be given per output.
+- **`exclude`** keeps HDUs that are not images of the detector out of the
+  mosaic, so they don't affect the view, the levels or the histogram.
+  They stay in the HDU list; click one there to see it on its own. (If
+  every image in a file is excluded, they are all shown.)
 - If any HDU (not excluded) can't be named, or doesn't hold its output's
   pixels, the profile doesn't apply and the DETSEC or grid layout is
   used instead; the status bar says so.
@@ -179,6 +192,43 @@ They are not listed in the Regions panel or used for trimming, an ignored
 DETSEC does not place a mosaic, and the Overscan panel does not detect
 its overscan from them. The Header panel still shows the keywords, and
 you can still pick one yourself in the Overscan panel.
+
+### `[values]`: correct the pixel values
+
+An expression that every image of a matching file goes through as it is
+loaded, `x` being the value in the file. For example, an Archon
+controller's HDR frames hold 32-bit words, 65536 times the 16-bit value,
+fraction included:
+
+```toml
+[values]
+expression = "x / 65536"
+```
+
+- The image itself is changed, to float32, before anything else uses it:
+  what the cursor, histograms, trims, Overscan, Image Math and Python see
+  are the corrected values. The file is not changed.
+- The syntax is [Image Math's](image-math.md), but only pixel by pixel:
+  numbers, operators and functions such as `sqrt(x)`, `x >> 16` or
+  `where(x > 0, x, nan)`; not `mean(x)`, header values or other images.
+- It is for every image of the file except those `[layout]` leaves out
+  with `exclude`: they are not images of the detector, and stay as
+  stored. If some of an instrument's files need no correction, write a
+  second profile without the expression, and tell the two apart in
+  `[match]`, such as by `BITPIX`.
+- The Archon panel can still split a frame corrected this way: it only
+  rescales 32-bit integers, so nothing is divided twice, but it does say
+  that the frame is not 32-bit.
+- If the expression cannot be used, the image is shown as stored and the
+  status bar says so in bold; hover over it for the reason.
+- Levels remembered for a file from before its expression was added,
+  changed or switched off are not used, as they were for other values.
+- Images too large to hold in memory are corrected as they are read. They
+  are read as float32, so in 32-bit integers the lowest bits are rounded
+  before the expression sees them, which can change `x >> 16` by 1.
+- Profiles are not used for files opened from a
+  [server](opening-data.md#servers), so those are always shown as stored. Plugins that read
+  the file themselves, such as the Table panel, also get what is stored.
 
 ### `[labels]`: short names for the layers
 

@@ -29,6 +29,9 @@ struct ViewRecord {
     std::optional<ViewRect> view;
     std::optional<std::size_t> plane;
     std::optional<Levels> levels;             ///< shared levels (unused with per-layer levels)
+    /// The profile expression the values shown went through (LayerValues):
+    /// `levels` are of those values.
+    std::string values;
     std::optional<bool> perLayerLevels;
     std::optional<Stretch> stretch;
     std::optional<ColorMap> colorMap;
