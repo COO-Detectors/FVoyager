@@ -1810,6 +1810,7 @@ void MainWindow::clearView() {
     shownKey_.clear();
     leaving_.reset();
     carried_.reset();
+    imageView_->setEmptyText({});
     imageView_->setFrame(fv::Frame{});
     header_->setMetadata(fv::Metadata{});
     baseRegions_.clear();
@@ -1827,7 +1828,7 @@ void MainWindow::clearView() {
 void MainWindow::showRemoteTarget(bool newTarget, bool resetView, bool resetLevels) {
     const remote::Target* t = remote_->displayedTarget();
     if (!t) return;
-    if (t->frame.empty()) {   // a file of tables only
+    if (t->frame.empty()) {   // a file's entry without an image
         reenterTarget_ = false;
         if (!t->file.empty() || displayedMirror()) showFileWithoutImage();
         return;
@@ -2940,6 +2941,7 @@ void MainWindow::showMirrorHdus() {
 void MainWindow::selectMirrorHdu(int hdu) {
     Mirror* m = displayedMirror();
     if (!m || !m->hdus || m->reopening) return;
+    const std::uint64_t ask = ++headerAsks_;   // a header still on its way is no longer wanted
     if (m->hdu == hdu && !imageView_->frame().empty()) {   // back from a header-only entry: the image's header again
         if (imageView_->document()) header_->setMetadata(imageView_->document()->metadata());
         return;
@@ -2949,6 +2951,7 @@ void MainWindow::selectMirrorHdu(int hdu) {
     if (e == entries.end()) return;
     if (!e->hasImageData()) {
         // Its header (a group's attributes) from the server, in the background.
+        if (imageView_->frame().empty()) imageView_->setEmptyText(noImageText(*e));
         statusBar()->showMessage(e->isTable() ? tr("HDU %1 is a table of %L2 rows; a server file's tables are not shown yet")
                                                     .arg(hdu)
                                                     .arg(e->tableRows)
@@ -2959,7 +2962,7 @@ void MainWindow::selectMirrorHdu(int hdu) {
         if (!m->connection) return;
         const remote::HeaderCommand command{m->file, hdu, {}};
         m->connection->inBackground(this, std::chrono::seconds(30),
-                                    [this, command, table = e->isTable()](remote::RemoteClient& client) -> std::function<void()> {
+                                    [this, command, ask, table = e->isTable()](remote::RemoteClient& client) -> std::function<void()> {
                                         std::optional<fv::Metadata> header;
                                         QString error;
                                         try {
@@ -2967,7 +2970,9 @@ void MainWindow::selectMirrorHdu(int hdu) {
                                         } catch (const std::exception& ex) {
                                             error = QString::fromLocal8Bit(ex.what());
                                         }
-                                        return [this, header, error, table] {
+                                        return [this, header, error, table, ask, file = command.path] {
+                                            const Mirror* now = displayedMirror();
+                                            if (ask != headerAsks_ || !now || now->file != file) return;
                                             if (header) {
                                                 header_->setMetadata(*header);
                                                 headerDock_->show();

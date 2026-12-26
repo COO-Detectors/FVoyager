@@ -1989,6 +1989,12 @@ void testFileHdus() {
     FV_CHECK(errorCode([&] { client.readHeader({h5.string(), std::nullopt, "/nope"}); }) == RemoteError::Code::BadRequest);
     // Opening by name.
     FV_CHECK(client.openFile({h5.string(), "byname", std::nullopt, "/b"}).hdu == b);
+    // An entry without an image, in a file that has some: an empty frame,
+    // in place of the image the target showed; then an image again.
+    FV_CHECK(client.openFile({h5.string(), "byname", grp, {}}).hdu == grp);
+    FV_CHECK(client.geometry("byname").empty());
+    FV_CHECK(client.openFile({h5.string(), "byname", std::nullopt, "/grp"}).layers.empty());
+    FV_CHECK(client.openFile({h5.string(), "byname", b, {}}).layers.size() == 1);
     FV_CHECK(client.openFile({h5.string(), "wire", a, {}}).hdu == a);
     bool listed = false;
     for (const TargetSummary& t : client.targets())
@@ -2037,6 +2043,8 @@ void testTableOnlyFiles() {
         FV_CHECK(s.name == "cat.h5" && s.hdu == table && s.layers.empty());
         FV_CHECK(store.displayed() == "cat.h5" && store.find("cat.h5")->frame.empty());
         FV_CHECK(store.openFile({cat.string() + "[/cat]", "", {}, {}}).hdu == table);
+        const TargetSummary root = store.openFile({cat.string(), "", 0, {}});   // the file's own attributes
+        FV_CHECK(root.hdu == 0 && root.layers.empty());
     }
     ServerOptions options;
     options.publishConnectionFile = false;

@@ -102,7 +102,10 @@ An HDF5 file is listed in the **HDUs** panel as a tree: the file itself
 path (`/entry/data`) in the tooltip. Numeric datasets are images
 (oriented as `.npy` files); click the root or a group to see its
 attributes in the Header panel, and other datasets (strings, references,
-records) likewise show only their attributes. The header panel lists the dataset's type, shape,
+records) likewise show only their attributes. In the **Servers** panel,
+double-clicking such an entry empties the image view, which then says it
+has no image, and shows its attributes in the Header panel; pick a
+dataset in the HDUs panel to see an image again. The header panel lists the dataset's type, shape,
 chunking and compression filters, then its attributes; a numeric
 `_FillValue` attribute marks no-data pixels. Datasets using filters
 outside the HDF5 library (Blosc, LZ4, bitshuffle) need the filter plugin
@@ -191,8 +194,8 @@ by side there while you open other files.
   one HDU, and *Open Whole Exposure* and *Add Files as Layers…* add files
   to its mosaic. Each entry keeps its own zoom, levels, colour map, flips,
   trims, ROIs and regions, remembered with the file between runs, as
-  described under [HDUs](#hdus). A file with no image (only tables)
-  becomes a target with an empty canvas, its header and the Table plugin,
+  described under [HDUs](#hdus). A file with no image (only tables),
+  or an entry without one opened by name (`run.h5[/entry]`), becomes a target with an empty canvas, its header and the Table plugin,
   however it is opened. From a server it shows its HDU list and headers;
   its tables' rows are not shown yet.
 - **Image ▸ Duplicate Target** (Ctrl+Shift+T) adds a copy of what the

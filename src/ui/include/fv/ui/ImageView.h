@@ -90,6 +90,9 @@ public:
         ForThisView,
     };
     void setReading(Reading reading);
+    /// What the canvas says while there is no image and none is being read;
+    /// empty: the default, how to open a file.
+    void setEmptyText(const QString& text);
 
     /// Replaces the frame's data (e.g. a new remote frame) keeping the view,
     /// the plane if it still exists, and the levels unless resetLevels.
@@ -242,6 +245,7 @@ private:
     CanvasView* canvas_ = nullptr;
     LoadingRing* loadingRing_ = nullptr;
     Reading reading_ = Reading::Nothing;
+    QString emptyText_;   ///< what the canvas says with no image; empty: the default
     int awaited_ = 0;   // layers whose pixels are being read
     QPointer<HistogramLUTWidget> lut_;   // may live elsewhere (takeLevelsPanel)
     bool lutTaken_ = false;

@@ -139,7 +139,7 @@ bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace
         if (name.isEmpty()) name = remote_->freeName(base);
         const bool changed = takeEntryMemory(name, loaded);
         const fv::Bounds b = loaded.frame.bounds();
-        QString what = loaded.frame.empty() ? tr("Opened %1 (no images)").arg(fileName)
+        QString what = loaded.frame.empty() ? tr("Opened %1 (no image)").arg(fileName)
                        : loaded.frame.layers().size() > 1
                            ? tr("Opened %1: %2 layers, %3 x %4 pixels")
                                  .arg(paths.size() > 1 ? tr("%n file(s) as one mosaic", "", int(paths.size())) : fileName)
@@ -717,12 +717,12 @@ MainWindow::LoadedTarget MainWindow::loadTarget(const LoadContext& context, cons
             if (it != files.end()) file = it->get();
             else file = (other = io::FileCache::shared().open(QFile::encodeName(entryFile).toStdString())).get();
         }
-        remote::TargetStore::entryToOpen(*file, hdu, {}, /*together=*/false);   // throws unless it can be shown
+        remote::TargetStore::entryToOpen(*file, hdu, {}, /*together=*/false);   // throws if there is none
         const io::ImageFileEntry& entry = file->hdus()[static_cast<std::size_t>(*hdu)];
         const fv::Profile* entryProfile =
             file == &main ? profile : profileFor(context, *file, decoded(file->path()), nullptr);
-        // Else a file of tables only (a catalogue): no image; the HDU list,
-        // the header and the Table panel show it.
+        // Else a table or a group: no image; the HDU list, the header and
+        // the Table panel show it.
         if (entry.hasImageData()) out.frame = entryFrame(*file, *hdu, entryProfile);
         out.from.file = file->path();
         if (file != &main) out.base = QString::fromStdString(io::fileStem(file->path()));
@@ -1085,7 +1085,7 @@ void MainWindow::selectFileTargetHdu(int hdu) {
     if (!t) return;
     // Back from a header-only entry: the image's header again (unless another
     // entry is still loading, which this one then supersedes).
-    if (t->fileHdu == hdu && !pendingEntry_.count(QString::fromStdString(t->name))) {
+    if (t->fileHdu == hdu && !imageView_->frame().empty() && !pendingEntry_.count(QString::fromStdString(t->name))) {
         if (imageView_->document()) header_->setMetadata(imageView_->document()->metadata());
         selectedHdu_ = hdu;
         if (pluginHost_) pluginHost_->notifyEntrySelected(hdu);
@@ -1098,6 +1098,7 @@ void MainWindow::selectFileTargetHdu(int hdu) {
     if (!e->hasImageData()) {
         // Its header (a group's attributes) instead; the target stays as it
         // is, and a table goes to the plugins (the Table panel shows it).
+        if (imageView_->frame().empty()) imageView_->setEmptyText(noImageText(*e));
         try {
             io::ImageFile* file = pluginFile();
             header_->setMetadata(file ? file->readHeader(hdu) : io::FileCache::shared().open(t->file)->readHeader(hdu));
@@ -1146,6 +1147,11 @@ void MainWindow::showHduInNewView(int hdu) {
     showInNewView(name);
 }
 
+QString MainWindow::noImageText(const io::ImageFileEntry& entry) {
+    const QString name = entry.extName.empty() ? tr("HDU %1").arg(entry.index) : QString::fromStdString(entry.extName);
+    return entry.isTable() ? tr("%1 is a table, with no image").arg(name) : tr("%1 has no image").arg(name);
+}
+
 void MainWindow::showFileWithoutImage() {
     const remote::Target* t = remote_->displayedTarget();
     if (!t) return;
@@ -1155,12 +1161,15 @@ void MainWindow::showFileWithoutImage() {
     shownKey_ = targetKey(t->name);
     if (const Mirror* m = displayedMirror()) {   // a server's file: its entries and header come from there
         setWindowTitle(tr("%1 — FVoyager").arg(QString::fromStdString(t->name)));
-        statusBar()->showMessage(tr("%1 has no images").arg(QString::fromStdString(t->name)), 10000);
         showMirrorHdus();
         updateModeActions();
         checkPluginFile();
         updateTargetList();
-        if (m->hdus && m->hdu) selectMirrorHdu(*m->hdu);   // else once fetchMirrorFile has them
+        // Its header. The entry known here may still be the image shown
+        // before, which must not be opened again: fetchMirrorFile then tells.
+        if (m->hdus && m->hdu)
+            for (const io::ImageFileEntry& e : m->hdus->hdus)
+                if (e.index == *m->hdu && !e.hasImageData()) selectMirrorHdu(e.index);
         return;
     }
     const int hdu = t->fileHdu.value_or(-1);
@@ -1178,10 +1187,16 @@ void MainWindow::showFileWithoutImage() {
     const auto listing = fileListing(t->file);
     const auto e = std::find_if(listing->hdus.begin(), listing->hdus.end(),
                                 [hdu](const io::ImageFileEntry& x) { return x.index == hdu; });
-    const QString message =
-        e != listing->hdus.end() && e->isTable()
-            ? tr("%1 has no images; HDU %2 is a table of %L3 rows").arg(name).arg(hdu).arg(e->tableRows)
-            : tr("%1 has no images").arg(name);
+    if (e != listing->hdus.end()) {
+        imageView_->setEmptyText(noImageText(*e));
+        if (!e->isTable()) headerDock_->show();   // all there is to see of it
+    }
+    const QString message = e == listing->hdus.end() ? tr("%1 has no images").arg(name)
+                            : e->isTable()           ? tr("HDU %1 of %2 is a table of %L3 rows, with no image")
+                                                 .arg(hdu).arg(name).arg(e->tableRows)
+                                                     : tr("%1 of %2 has no image; showing its header")
+                                                 .arg(e->extName.empty() ? tr("HDU %1").arg(hdu)
+                                                                         : QString::fromStdString(e->extName), name);
     statusBar()->showMessage(nextTargetNote_.isEmpty() ? message : std::exchange(nextTargetNote_, {}), 10000);
     updateModeActions();
     updateTargetList();

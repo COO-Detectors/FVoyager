@@ -465,7 +465,9 @@ void ServerPanel::fillHdus(ServerConnection* connection, const QString& path, co
                 h->setToolTip(0, tr("Double-click to open only this entry on the server"));
             } else {
                 h->setForeground(0, palette().brush(QPalette::Disabled, QPalette::Text));
-                h->setToolTip(0, entry.isTable() ? tr("A table: not shown from a server yet") : tr("No image data"));
+                h->setToolTip(0, entry.isTable() ? tr("A table: double-click to show its header (its rows are not shown from a "
+                                                     "server yet)")
+                                                : tr("No image data: double-click to show its header"));
             }
         }
         if (listing.hdus.empty()) {
