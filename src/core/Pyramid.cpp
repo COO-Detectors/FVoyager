@@ -56,8 +56,9 @@ struct Registry {
     std::map<std::string, std::shared_ptr<const Downsampler>> methods;
 
     static Registry& instance() {
-        static Registry r;
-        return r;
+        // Never destroyed: worker threads may still use it while the process exits.
+        static Registry* r = new Registry;
+        return *r;
     }
 
 private:
