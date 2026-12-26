@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <initializer_list>
+#include <string>
 
 class QCheckBox;
 class QComboBox;
@@ -34,6 +35,7 @@ struct AppSettings {
     int openFilesMemoryMB = 1024;  ///< what they may hold decompressed (gzipped FITS)
     double readInPartsPercent = 20.0;   ///< images larger than this share of memory: read in parts
     double wholeReadPercent = 50.0;     ///< whole reads of those refused above this share
+    std::string sendReports = "ask";   ///< crash reports: "yes", "no", or "ask" while not answered
     fv::ui::CanvasBackground background;   ///< applied with ImageView::setCanvasBackground
 
     static AppSettings load();
@@ -69,6 +71,7 @@ private:
     QDoubleSpinBox* wholeRead_ = nullptr;
     QCheckBox* remoteApi_ = nullptr;
     QCheckBox* rememberFiles_ = nullptr;
+    QCheckBox* sendReports_ = nullptr;   // null in builds that cannot send any
     QCheckBox* pyramid_ = nullptr;
     QSpinBox* pyramidMemory_ = nullptr;
     QSpinBox* colouredTiles_ = nullptr;

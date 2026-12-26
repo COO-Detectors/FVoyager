@@ -1,6 +1,7 @@
 #include "fv/core/ImagePlane.h"
 
 #include "PlaneAccess.h"
+#include "fv/core/Error.h"
 #include "fv/core/ImageDocument.h"
 
 #include <algorithm>
@@ -11,8 +12,8 @@ namespace fv {
 
 PlaneView planeView(const ImageDocument& doc, std::size_t plane) {
     const dip::Image& img = doc.displayImage();
-    if (!img.IsForged()) throw std::invalid_argument("image has no pixel data");
-    if (!img.IsScalar()) throw std::invalid_argument("multi-channel images are not supported yet");
+    if (!img.IsForged()) throw InvalidInput("image has no pixel data");
+    if (!img.IsScalar()) throw InvalidInput("multi-channel images are not supported yet");
     if (plane >= doc.planeCount()) throw std::out_of_range("plane index out of range");
 
     const dip::uint nd = img.Dimensionality();

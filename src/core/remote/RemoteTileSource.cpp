@@ -271,7 +271,7 @@ auto RemoteQueries::call(Fn fn) {
     const std::lock_guard<std::mutex> lock(mutex_);
     const auto start = std::chrono::steady_clock::now();
     if (!failure_.empty() && start - failedAt_ < kFailFast)
-        throw RemoteError(RemoteError::Code::Internal, failure_);
+        throw ReplyError(RemoteError::Code::Internal, failure_);
     failure_.clear();
     // DEALER sockets skip late replies, so one client survives timeouts.
     if (!client_) client_ = std::make_unique<RemoteClient>(info_, timeout_);

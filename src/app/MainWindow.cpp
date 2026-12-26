@@ -1,5 +1,8 @@
 #include "MainWindow.h"
 
+#include "AppConfig.h"
+#include "CrashReports.h"
+
 #include "ImageMathPanel.h"
 
 #include "DockAreas.h"
@@ -1326,6 +1329,7 @@ void MainWindow::editWorld() {
 }
 
 void MainWindow::showSettings() {
+    settings_.sendReports = appConfig().getString("reports.send");   // as answered since start-up
     SettingsDialog dialog(settings_, viewMemory_ ? viewMemory_->size() : 0, this);
     connect(&dialog, &SettingsDialog::forgetAllRequested, this, &MainWindow::forgetAllFileMemory);
     if (dialog.exec() != QDialog::Accepted) return;
@@ -1349,6 +1353,7 @@ void MainWindow::applySettings() {
     io::FileCache::shared().setLimits(static_cast<std::size_t>(settings_.openFiles),
                                       static_cast<std::size_t>(settings_.openFilesMemoryMB) << 20);
     applyRemoteEnabled();
+    applyCrashReports();
 }
 
 bool MainWindow::multiLayer() const {

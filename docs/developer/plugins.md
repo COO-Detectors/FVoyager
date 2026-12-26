@@ -93,5 +93,16 @@ id wins.
 - **Work off the GUI thread:** `fv::ui::LatestTask` runs a job in the
   background and drops requests that a newer one replaces.
 
+## Errors
+
+A method called from Python (`addRemoteMethod`) reports what went wrong by
+throwing. Throw `fv::InvalidInput` for what was asked and cannot be done
+("no ROI named x") and `fv::Failure` for what went wrong outside the program
+(an unreadable file), both from `<fv/core/Error.h>`, or a type of your own
+derived from them: the caller gets the message as a `bad_request` error. Any
+other exception counts as a bug: the caller gets an `internal` error, and the
+viewer may send a crash report. A type decides which it is by overriding
+`reportable()`.
+
 The [plugin API reference](plugin-api.md) lists every class and call, and
 [the design notes](../DESIGN.md) (§7) say why it is shaped this way.

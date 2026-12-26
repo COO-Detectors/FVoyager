@@ -110,7 +110,7 @@ as tabs, and a click on one unfolds its area; a panel opened from the
 View ▸ Panels opens unfolded. A panel's entry there or its shortcut (Ctrl+E,
 Ctrl+R, Ctrl+T…) closes it only when it is in front: one open behind
 another panel's tab, or in a folded area, is brought to the front
-instead, so the shortcut always shows it first. Untick File ▸ Settings ▸ *Start with the
+instead, so the shortcut always shows it first. Untick File ▸ Settings ▸ Display ▸ *Start with the
 panels folded* to have them open as they were left. *Reset Panel
 Layout* folds them again too.
 

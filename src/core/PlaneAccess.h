@@ -1,6 +1,7 @@
 #pragma once
 // Internal helpers for typed access to a PlaneView. Not installed.
 
+#include "fv/core/Error.h"
 #include "fv/core/ImagePlane.h"
 
 #include <cmath>
@@ -37,7 +38,7 @@ decltype(auto) visitPlane(const PlaneView& p, F&& f) {
     case DT::SFLOAT: return f(static_cast<const float*>(p.data));
     case DT::DFLOAT: return f(static_cast<const double*>(p.data));
     default:
-        throw std::invalid_argument("pixel type not supported for display (complex images must be "
+        throw InvalidInput("pixel type not supported for display (complex images must be "
                                     "converted with ImageDocument::displayImage())");
     }
 }

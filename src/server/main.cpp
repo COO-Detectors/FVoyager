@@ -18,8 +18,10 @@
 #include "fv/core/Config.h"
 #include "fv/core/ConfigCli.h"
 #include "fv/core/remote/ConnectionFile.h"
+#include "fv/core/remote/InternalError.h"
 #include "fv/core/remote/RemoteServer.h"
 #include "fv/core/remote/TargetStore.h"
+#include "fv/reporting/CrashReporter.h"
 
 #include <atomic>
 #include <chrono>
@@ -63,6 +65,9 @@ fv::config::Schema serverSchema() {
         Key{"files.open", Type::Int, Value(std::int64_t(16)), "files kept open for the next read", {}, 1, 1000},
         Key{"files.memory_mb", Type::Int, Value(std::int64_t(1024)),
             "what open files may hold decompressed (gzipped FITS), in MB", {}, 0, {}},
+        Key{"reports.send", Type::Bool, Value(false),
+            "send a report to the developers when the server crashes or fails unexpectedly (released packages only)",
+            {}, {}, {}},
     };
     return s;
 }
@@ -76,7 +81,7 @@ int main(int argc, char** argv) {
                  "files under the roots, to viewers connecting over SSH (File > Connect to Server...). Stop it "
                  "with Ctrl+C or SIGTERM.",
                  "fvoyager-server"};
-    bool showVersion = false, selfTest = false;
+    bool showVersion = false, selfTest = false, crashTest = false;
     app.add_flag("--version", showVersion, "print the versions of the server and its libraries, and exit");
     app.add_flag("--self-test", selfTest, "exercise each library once in memory, and exit");
     fv::config::CliOptions cli;
@@ -90,6 +95,9 @@ int main(int argc, char** argv) {
     fv::config::addKeyOption(app, cli, "--open-files", "files.open", "files kept open for the next read", "N");
     fv::config::addKeyOption(app, cli, "--open-files-memory", "files.memory_mb",
                              "what they may hold decompressed, gzipped FITS, in MB", "MB");
+    fv::config::addKeyOption(app, cli, "--send-reports", "reports.send",
+                             "send crash reports to the developers (off unless set)", "true|false");
+    app.add_flag("--crash-test", crashTest)->group("");   // hidden: tests crash reports (docs/BUILDING.md)
     fv::config::addConfigOptions(app, cli, config);
     try {
         app.parse(argc, argv);
@@ -119,6 +127,27 @@ int main(int argc, char** argv) {
     if (cli.printConfig) {
         std::cout << config.describe();
         return 0;
+    }
+
+    if (config.getBool("reports.send")) {
+        if (!fv::reporting::available(fv::reporting::Program::Server))
+            std::cerr << "fvoyager-server: reports.send is set, but this build cannot send crash reports\n";
+        else if (!fv::reporting::start(fv::reporting::Program::Server))
+            std::cerr << "fvoyager-server: crash reports could not start (they need libcurl, and the folder "
+                      << fv::reporting::databaseDirectory(fv::reporting::Program::Server).string() << ")\n";
+        setInternalErrorHandler([](const InternalError& e) {
+            fv::reporting::reportError({e.exception, e.message, e.request, e.version});
+        });
+    }
+    struct StopReports {
+        ~StopReports() { fv::reporting::stop(); }
+    } const stopReports;
+    if (crashTest) {
+        if (!fv::reporting::running()) {
+            std::cerr << "fvoyager-server: crash reports are not on (--send-reports=true), or not in this build\n";
+            return 1;
+        }
+        fv::reporting::crashOnPurpose();
     }
 
     ServerOptions options;

@@ -470,6 +470,47 @@ release tags `vX.Y.Z` (not pre-release tags such as `v1.0.0-alpha`) and
 when started by hand (Actions ▸ Packages ▸ Run workflow), e.g. to try a
 change to `packaging/`.
 
+## Crash reports
+
+The released packages can send crash reports to [sentry.io](https://sentry.io)
+(what they hold and when they are sent:
+[Crash reports](manual/crash-reports.md)). A build sends them only if it is told
+where to, with the DSN of a Sentry project; without one, as in every build from
+source, the feature is left out and Sentry's library is not even downloaded:
+
+```bash
+cmake --preset linux-release -DFV_SENTRY_DSN_VIEWER=https://KEY@HOST/1 -DFV_SENTRY_DSN_SERVER=https://KEY@HOST/2
+```
+
+On Linux this needs libcurl's headers (`libcurl-devel`). The library is
+[sentry-native](https://github.com/getsentry/sentry-native), at the version
+pinned in `cmake/FVSentry.cmake` and, for Flatpak, again in its manifest: change
+both together.
+
+**Trying it.** `fvoyager --crash-test` and `fvoyager-server --crash-test`
+crash on purpose, if reports are on (`--set reports.send=yes`,
+`--send-reports true`). To see reports without sending them anywhere, build with
+`FV_SENTRY_DSN_VIEWER=http://viewer@127.0.0.1:8797/1` and
+`FV_SENTRY_DSN_SERVER=http://server@127.0.0.1:8797/2`: `ctest` then also runs
+`reporting.crashes` (`tests/check_crash_reports.py`), which receives them on this
+computer and checks what is in them.
+
+**The packages.** The *Packages* workflow takes these from the repository's
+settings (Secrets and variables ▸ Actions). With none set, the packages are
+built without crash reports.
+
+| Name | Kind | What |
+|---|---|---|
+| `SENTRY_DSN_VIEWER`, `SENTRY_DSN_SERVER` | variable | The two projects' DSNs. Not secret: they are in every package |
+| `SENTRY_ORG` | variable | The organisation's short name |
+| `SENTRY_PROJECT_VIEWER`, `SENTRY_PROJECT_SERVER` | variable | The projects' short names, if not `fvoyager-viewer` and `fvoyager-server` |
+| `SENTRY_AUTH_TOKEN` | **secret** | An organisation token, to upload symbols |
+
+**Symbols.** Without the build's debug symbols a report shows addresses instead
+of functions. `FV_DEBUG_SYMBOLS=ON` keeps them in an optimised build (Flatpak
+does so by itself), and `packaging/upload-symbols.py` sends them to Sentry; they
+are not in the packages.
+
 ## Versions
 
 Versions come from git tags: tag a release `vX.Y.Z` (`git tag -a v0.2.0

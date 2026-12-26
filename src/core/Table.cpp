@@ -1,5 +1,7 @@
 #include "fv/core/Table.h"
 
+#include "fv/core/Error.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -107,10 +109,10 @@ std::string formatCell(const TableColumn& column, const ColumnBlock& block, std:
 
 std::vector<double> columnAsDoubles(TableReader& table, std::size_t column) {
     const auto& cols = table.columns();
-    if (column >= cols.size()) throw std::invalid_argument("no column " + std::to_string(column));
+    if (column >= cols.size()) throw InvalidInput("no column " + std::to_string(column));
     const TableColumn& c = cols[column];
     if (!c.isNumeric() || !c.isScalar())
-        throw std::invalid_argument("column " + c.name + " is not a numeric scalar column");
+        throw InvalidInput("column " + c.name + " is not a numeric scalar column");
     std::vector<double> out;
     out.reserve(static_cast<std::size_t>(table.rowCount()));
     constexpr std::uint64_t kBlock = 1 << 20;

@@ -1,5 +1,6 @@
 #include "fv/core/Profile.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/Metadata.h"
 
 #include <QFile>
@@ -43,11 +44,11 @@ std::string label(const std::string& source) { return source.empty() ? std::stri
 [[noreturn]] void fail(const std::string& source, const toml::node& node, const std::string& what) {
     std::ostringstream out;
     out << label(source) << ':' << node.source().begin.line << ':' << node.source().begin.column << ": " << what;
-    throw std::runtime_error(out.str());
+    throw Failure(out.str());
 }
 
 [[noreturn]] void fail(const std::string& source, const std::string& what) {
-    throw std::runtime_error(label(source) + ": " + what);
+    throw Failure(label(source) + ": " + what);
 }
 
 toml::table parseToml(std::string_view text, const std::string& source) {
@@ -57,13 +58,13 @@ toml::table parseToml(std::string_view text, const std::string& source) {
         std::ostringstream out;
         out << label(source) << ':' << e.source().begin.line << ':' << e.source().begin.column << ": "
             << e.description();
-        throw std::runtime_error(out.str());
+        throw Failure(out.str());
     }
 }
 
 std::string readText(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
-    if (!in) throw std::runtime_error(file.string() + ": cannot be read");
+    if (!in) throw Failure(file.string() + ": cannot be read");
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 

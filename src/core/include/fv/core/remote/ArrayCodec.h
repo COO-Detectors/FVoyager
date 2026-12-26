@@ -11,6 +11,7 @@
 // is the bottom image row, i.e. DIPlib y = 0, as everywhere else in
 // FVoyager. Origin::Upper (most image libraries) flips the rows.
 
+#include "fv/core/Error.h"
 #include "fv/core/export.h"
 
 #include <diplib.h>
@@ -18,7 +19,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -35,9 +35,9 @@ struct ArraySpec {
 };
 
 /// Malformed or unsupported array description or buffer.
-class FV_CORE_EXPORT ArrayError : public std::runtime_error {
+class FV_CORE_EXPORT ArrayError : public Failure {
 public:
-    using std::runtime_error::runtime_error;
+    using Failure::Failure;
 };
 
 /// DIPlib type for a numpy typestr (byte order ignored); throws ArrayError.

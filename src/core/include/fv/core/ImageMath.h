@@ -5,6 +5,7 @@
 // and evaluated pixel by pixel (ExprTk) per layer, with numpy-style
 // broadcasting and reductions computed first.
 
+#include "fv/core/Error.h"
 #include "fv/core/Frame.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/export.h"
@@ -14,7 +15,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,7 +23,7 @@ namespace fv::math {
 
 /// What went wrong, with where in the expression (characters [begin, end)
 /// of the text typed; begin == end: no particular place).
-class FV_CORE_EXPORT MathError : public std::runtime_error {
+class FV_CORE_EXPORT MathError : public Failure {
 public:
     explicit MathError(const std::string& message, std::size_t begin = 0, std::size_t end = 0);
     std::size_t begin() const { return begin_; }

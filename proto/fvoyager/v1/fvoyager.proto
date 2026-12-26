@@ -733,6 +733,10 @@ message Error {
   }
   Code code = 1;
   string message = 2;
+  // INTERNAL only, for crash reports: the exception's class and the version
+  // of the program it was thrown in.
+  string exception = 3;
+  string version = 4;
 }
 
 message HelloReply {
