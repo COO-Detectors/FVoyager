@@ -4571,6 +4571,29 @@ Steps:
     take part in; only the changed ones are kept, in the config file. Keys
     that canvas tools read themselves (Ctrl while drawing, Delete) are not
     actions; whether they can be changed is to be decided.
+  - **An expression in an instrument profile (asked for 2026-12-26):** a
+    profile gives an Image Math expression that is run on each image as it
+    is loaded, so that the viewer shows corrected values. The first use is
+    Archon's 32-bit HDR frames, brought to 16-bit units without the Archon
+    plugin when nothing else of it (taps, `.acf`) is needed; the plugin
+    does it by dividing by 65536. It is for any instrument: a gain, an
+    offset, or bits to mask or shift. Image Math's parser and kernel
+    (`ImageMath.h`) are in the core already, so what is missing is the
+    profile's key and running it on load. To decide:
+    - whether it changes the values of the image itself, so that cursor,
+      histogram, ROIs, plots and Python all see them, or makes a second
+      target beside the original, as Image Math does; and how the values
+      as stored are still reached;
+    - the result's type: float32 in 16-bit units keeps the fraction (as the
+      Archon plugin does), uint16 is half the size but rounds and clips;
+    - which images it is for: every one, or by HDU name or pixel type, so
+      that a frame saved as 16-bit is not divided too;
+    - what it may use besides the pixels: header values, and other HDUs;
+    - large images read in parts, where it has to run on each tile and
+      overview, so only expressions that work pixel by pixel fit; and files
+      on a server, where the server or the viewer could run it;
+    - the order: before overscan and trimming, which then see corrected
+      values; and what a saved copy's header says was done.
   - **1-D plots as objects of their own (asked for 2026-12-26, to be
     discussed before it is designed).** Four wishes that belong together:
     - *Several histograms in one panel,* to compare HDUs, targets or ROIs
