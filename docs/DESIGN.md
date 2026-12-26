@@ -2201,6 +2201,14 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   grey the same ROIs and lines on the image
   (`CanvasView::setGreyRois`, `Tool::setStandOut`); only the drawing
   changes, not their colours.
+- **A cut line's direction:** profiles are sampled from the first end to the
+  second, and against distance the plot runs that way, so `Tool::draw` puts
+  an arrowhead at the second. Against pixels (`Along::Pixel`, one choice for
+  the panel, saved as `cutLines/plotAgainstPixels`) `profileSeries` takes the
+  frame coordinate the line runs along most and always ascends. One kind of
+  line, not separate segments and vectors: the direction matters to the plot
+  only. Published series stay against distance, so an FFT's frequencies are
+  per pixel along the line, also for a slanted one.
 - **One list of curves:** `fv::ui::CurveList` (swatches, colours, selecting
   several, Delete) is the list in Plot, Cut Lines and Histogram; each fills
   it with its own entries. Of several selected lines or histograms one is the

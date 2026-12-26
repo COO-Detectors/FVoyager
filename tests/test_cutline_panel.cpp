@@ -361,6 +361,97 @@ int main(int argc, char** argv) {
         FV_CHECK(!f.button("Copy")->isEnabled());
     });
 
+    fv::test::run("plotted against pixels: the same whichever way it was drawn", [] {
+        Fixture f;
+        QComboBox* against = nullptr;
+        for (auto* c : f.panel->findChildren<QComboBox*>())
+            if (c->findText("Pixel") >= 0) against = c;
+        FV_CHECK(against && against->currentText() == "Distance");
+        if (!against) return;
+        const Tool* tool = f.plugin.findChild<Tool*>();
+        f.draw({10, 5}, {20, 5});
+        f.draw({20, 9}, {10, 9});    // the other way round
+        f.draw({30, 25}, {28, 15});   // mostly along y, downwards
+        const auto title = [&] { return f.plot()->axisTitle(QwtAxis::XBottom).text(); };
+        FV_CHECK(tool->arrows() && title() == "distance along line [px]");
+        FV_CHECK(f.curves()[0].series.values[0] == pixel(10, 5) && f.curves()[1].series.values[0] == pixel(20, 9));
+
+        against->setCurrentIndex(1);
+        FV_CHECK(!tool->arrows() && title() == "x [px], y [px]");
+        const Series &a = f.curves()[0].series, &b = f.curves()[1].series, &c = f.curves()[2].series;
+        FV_CHECK(a.size() == 11 && a.at(0) == 10.0 && a.at(10) == 20.0 && a.values[3] == pixel(13, 5));
+        FV_CHECK(b.size() == 11 && b.at(0) == 10.0 && b.at(10) == 20.0);
+        for (std::size_t i = 0; i < 11; ++i) FV_CHECK(b.values[i] == pixel(10 + static_cast<int>(i), 9));
+        FV_CHECK(c.x.label() == "y [px]" && c.size() == 11);
+        FV_CHECK_NEAR(c.at(0), 15.0, 1e-9);
+        FV_CHECK_NEAR(c.at(10), 25.0, 1e-9);
+        FV_CHECK(c.values[0] == pixel(28, 15) && c.values[10] == pixel(30, 25));
+        // For FFT and Plot it stays the distance.
+        FV_CHECK(f.host->series("cutline:cut2")->at(0) == 0.0 && f.host->series("cutline:cut2")->values[0] == pixel(20, 9));
+
+        // The mark is at that x or y, on the lines that reach it.
+        f.plot()->setAxisScale(QwtAxis::XBottom, 0, 40);
+        f.plot()->replot();
+        const auto hover = [&](double at) {
+            fv::test::mouse(f.plot()->canvas(), QEvent::MouseMove,
+                            {f.plot()->canvasMap(QwtAxis::XBottom).transform(at), 20}, Qt::NoButton);
+            return tool->markers();
+        };
+        auto marks = hover(12);
+        FV_CHECK(marks.size() == 2);
+        for (const Tool::Marker& m : marks) FV_CHECK(std::abs(m.at.x() - 12) < 0.3 && m.at.y() < 10);
+        marks = hover(23);
+        FV_CHECK(marks.size() == 1 && std::abs(marks.at(0).at.y() - 23) < 0.3);
+        FV_CHECK(hover(35).empty());
+
+        // Kept for the next window.
+        {
+            Fixture next;
+            FV_CHECK(!next.plugin.findChild<Tool*>()->arrows());
+            FV_CHECK(next.plot()->axisTitle(QwtAxis::XBottom).text() == "x or y [px]");
+        }
+        against->setCurrentIndex(0);
+        FV_CHECK(tool->arrows() && title() == "distance along line [px]" && f.curves()[1].series.values[0] == pixel(20, 9));
+    });
+
+    fv::test::run("an arrowhead at the end", [] {
+        Model model;
+        Tool tool(&model);
+        CutLine l;
+        l.p0 = {40, 100};
+        l.p1 = {140, 100};
+        l.color = Qt::red;
+        model.add(l);
+        QwtScaleMap map;
+        map.setPaintInterval(0, 200);
+        map.setScaleInterval(0, 200);
+        const auto picture = [&] {
+            QImage image(200, 200, QImage::Format_ARGB32);
+            image.fill(Qt::gray);
+            QPainter painter(&image);
+            tool.draw(&painter, map, map);
+            return image;
+        };
+        const QImage with = picture();
+        tool.setArrows(false);
+        const QPointF at = changedAt(with, picture());
+        FV_CHECK(at.x() > 125 && at.x() < 140);
+        FV_CHECK_NEAR(at.y(), 100, 1);
+        // The other way round, at the other end.
+        std::swap(l.p0, l.p1);
+        model.set(0, l);
+        const QImage without = picture();
+        tool.setArrows(true);
+        const QPointF turned = changedAt(without, picture());
+        FV_CHECK(turned.x() > 40 && turned.x() < 55);
+        // Not on a line hardly longer than it.
+        l.p1 = l.p0 + QPointF(12, 0);
+        model.set(0, l);
+        const QImage small = picture();
+        tool.setArrows(false);
+        FV_CHECK(std::isnan(changedAt(small, picture()).x()));
+    });
+
     fv::test::run("the same place in another layer's scan order", [] {
         Layer a, b;
         a.document = fv::test::makeImage(20, 10, pixel);
