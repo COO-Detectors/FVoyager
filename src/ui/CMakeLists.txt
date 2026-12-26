@@ -53,10 +53,12 @@ add_library(fv::ui ALIAS fvui)
 
 set_target_properties(fvui PROPERTIES
   AUTOMOC ON
-  VERSION ${PROJECT_VERSION}
-  SOVERSION ${PROJECT_VERSION_MAJOR}
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)
+# One plain file in the macOS bundle: no versioned name with links to it.
+if(NOT FV_APP_BUNDLE)
+  set_target_properties(fvui PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
+endif()
 
 generate_export_header(fvui
   BASE_NAME FV_UI

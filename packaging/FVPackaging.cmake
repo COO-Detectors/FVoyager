@@ -11,6 +11,17 @@
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/README.md"
   DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 
+# Licences of the libraries the Windows and macOS packages carry, gathered by
+# conanfile.py.
+if(FV_THIRD_PARTY_LICENSES)
+  install(DIRECTORY "${FV_THIRD_PARTY_LICENSES}/" DESTINATION "${CMAKE_INSTALL_DOCDIR}/third-party-licenses")
+endif()
+
+# macOS: completes and signs the bundle, so after everything that goes in it.
+if(FV_APP_BUNDLE)
+  include(FVMacBundle)
+endif()
+
 set(CPACK_PACKAGE_NAME "FVoyager")
 set(CPACK_PACKAGE_VENDOR "Dan Weatherill")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
@@ -24,8 +35,25 @@ set(CPACK_STRIP_FILES ON)
 
 if(WIN32)
   set(CPACK_GENERATOR "NSIS;ZIP")
+  # The full version, so that packages of untagged commits can be told apart.
+  set(CPACK_PACKAGE_FILE_NAME "FVoyager-${FV_VERSION}-windows-x86_64")
+  set(CPACK_NSIS_DISPLAY_NAME "FVoyager")
+  set(CPACK_NSIS_PACKAGE_NAME "FVoyager")
+  set(CPACK_NSIS_MUI_ICON "${PROJECT_SOURCE_DIR}/packaging/icons/fvoyager.ico")
+  set(CPACK_NSIS_MUI_UNIICON "${PROJECT_SOURCE_DIR}/packaging/icons/fvoyager.ico")
+  set(CPACK_NSIS_INSTALLED_ICON_NAME "${CMAKE_INSTALL_BINDIR}\\\\fvoyager.exe")
+  set(CPACK_NSIS_URL_INFO_ABOUT "${PROJECT_HOMEPAGE_URL}")
+  set(CPACK_NSIS_HELP_LINK "${PROJECT_HOMEPAGE_URL}/issues")
+  # An earlier version is removed first, so none of its DLLs are left; the
+  # installer finds it by this key, the same for every version.
+  set(CPACK_PACKAGE_INSTALL_REGISTRY_KEY "FVoyager")
+  set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+  # Offers to add fvoyager to PATH (off unless chosen).
+  set(CPACK_NSIS_MODIFY_PATH ON)
 elseif(APPLE)
   set(CPACK_GENERATOR "DragNDrop")
+  set(CPACK_PACKAGE_FILE_NAME "FVoyager-${FV_VERSION}-macos-arm64")
+  set(CPACK_DMG_VOLUME_NAME "FVoyager")
 else()
   set(CPACK_GENERATOR "TGZ")
 endif()

@@ -1,4 +1,5 @@
-# Windows only: run windeployqt so fvoyager.exe finds its own Qt.
+# Windows only: run windeployqt so fvoyager.exe finds its own Qt, and on
+# install bring in every other DLL it needs.
 #
 # Without this, Qt's DLLs are not next to the executable and Windows takes
 # whichever Qt6Core.dll comes first on PATH (MiKTeX, Anaconda, ... ship
@@ -6,8 +7,9 @@
 #
 #   build tree : after fvoyager and the plugins are built, Qt's DLLs and
 #                plugins (platforms/, styles/, ...) are copied into bin/.
-#   install    : the same is done in <prefix>/bin on `cmake --install`,
-#                so CPack packages are self-contained.
+#   install    : the same is done in <prefix>/bin on `cmake --install`, then
+#                the MSVC runtime and the DLLs from Conan are added
+#                (FVInstallDlls.cmake), so CPack packages are self-contained.
 #
 # FV_WINDEPLOYQT is set by conanfile.py; otherwise windeployqt is searched
 # for next to Qt's moc. Include this after all targets have been added.
@@ -16,7 +18,7 @@ if(NOT WIN32)
   return()
 endif()
 
-option(FV_DEPLOY_QT "Copy Qt runtime DLLs and plugins next to fvoyager.exe (windeployqt)" ON)
+option(FV_DEPLOY_QT "Copy Qt (windeployqt) next to fvoyager.exe, and on install the other DLLs it needs" ON)
 if(NOT FV_DEPLOY_QT)
   return()
 endif()
@@ -40,7 +42,7 @@ if(NOT FV_WINDEPLOYQT)
 endif()
 message(STATUS "FVoyager: deploying Qt with ${FV_WINDEPLOYQT}")
 
-# The VC++ runtime and translations are left to the installer / system.
+# The VC++ runtime is installed below, without a redistributable to run.
 set(_fv_deployqt_args --no-translations --no-compiler-runtime --verbose 0)
 
 # Plugins are deployed too, in case one uses a Qt module the app does not.
@@ -64,6 +66,19 @@ add_custom_command(
 add_custom_target(fv_deploy_qt ALL DEPENDS "${_fv_deploy_stamp}")
 
 # --- Install tree -------------------------------------------------------------
+
+# The MSVC runtime, vcomp140.dll (DIPlib's OpenMP) included, as plain DLLs
+# beside the executables: Microsoft allows it, and neither the portable ZIP
+# nor the installer then has to run the redistributable's own installer. The
+# C runtime below it (ucrtbase.dll) is part of Windows 10 and later.
+set(CMAKE_INSTALL_OPENMP_LIBRARIES ON)
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${CMAKE_INSTALL_BINDIR}")
+include(InstallRequiredSystemLibraries)
+
+# dumpbin lists a DLL's imports; it is beside the compiler.
+get_filename_component(_fv_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+find_program(FV_DUMPBIN NAMES dumpbin HINTS "${_fv_cl_dir}" DOC "dumpbin, to find the DLLs to install")
+
 set(_fv_install_plugins "")
 foreach(_t IN LISTS _fv_plugin_targets)
   list(APPEND _fv_install_plugins "${FV_PLUGIN_INSTALL_DIR}/$<TARGET_FILE_NAME:${_t}>")
@@ -83,3 +98,16 @@ install(CODE "
     message(FATAL_ERROR \"windeployqt failed (\${_rc})\")
   endif()
 ")
+
+# Last, so that the libraries Qt and its plugins need are found too.
+# CONAN_RUNTIME_LIB_DIRS: the Conan packages' DLL folders (conan_toolchain.cmake).
+if(FV_DUMPBIN)
+  install(CODE "
+    set(FV_BIN_DIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\")
+    set(FV_DLL_DIRS \"${CONAN_RUNTIME_LIB_DIRS}\")
+    set(FV_DUMPBIN \"${FV_DUMPBIN}\")
+  ")
+  install(SCRIPT "${CMAKE_CURRENT_LIST_DIR}/FVInstallDlls.cmake")
+else()
+  message(WARNING "FVoyager: dumpbin not found; an install or package will lack the DLLs that are not Qt's.")
+endif()

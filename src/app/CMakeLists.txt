@@ -27,9 +27,21 @@ add_executable(fvoyager
   ViewArea.h
   ViewArea.cpp)
 
-# Console subsystem on Windows for now so --version / --self-test print and
-# debug output is visible. Switch to WIN32_EXECUTABLE when packaging.
 set_target_properties(fvoyager PROPERTIES AUTOMOC ON)
+
+# A GUI program on Windows, so no console window opens with it. Started from
+# a terminal it still prints there (WinConsole.cpp).
+if(WIN32)
+  set_target_properties(fvoyager PROPERTIES WIN32_EXECUTABLE ON)
+  if(MSVC)
+    # GUI programs start at WinMain by default; this one keeps main().
+    target_link_options(fvoyager PRIVATE /ENTRY:mainCRTStartup)
+  endif()
+  # The icon Explorer shows, and the version in the file's properties.
+  string(REPLACE "." "," FV_RC_VERSION "${PROJECT_VERSION}")
+  configure_file(fvoyager.rc.in "${CMAKE_CURRENT_BINARY_DIR}/fvoyager.rc" @ONLY)
+  target_sources(fvoyager PRIVATE WinConsole.h WinConsole.cpp "${CMAKE_CURRENT_BINARY_DIR}/fvoyager.rc")
+endif()
 
 target_link_libraries(fvoyager PRIVATE fv::ui fv::cli11 fv::warnings)
 

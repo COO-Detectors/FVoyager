@@ -34,6 +34,21 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+option(FV_BUILD_VIEWER "Build the viewer (fvoyager, fvui, the plugins); OFF builds fvcore and fvoyager-server only, which need Qt Core and no Qwt" ON)
+
+# macOS: the viewer installs as an application bundle, by giving
+# GNUInstallDirs the bundle's folders; everything below that works out paths
+# from them (RPATHs, plugins, profiles) then fits. The build tree keeps the
+# Linux layout. cmake/FVMacBundle.cmake completes the bundle.
+option(FV_MACOS_BUNDLE "macOS: install the viewer as FVoyager.app (OFF: bin/, lib/ and share/, as on Linux)" ON)
+set(FV_APP_BUNDLE "")
+if(APPLE AND FV_MACOS_BUNDLE AND FV_BUILD_VIEWER)
+  set(FV_APP_BUNDLE "FVoyager.app")
+  set(CMAKE_INSTALL_BINDIR "${FV_APP_BUNDLE}/Contents/MacOS")
+  set(CMAKE_INSTALL_LIBDIR "${FV_APP_BUNDLE}/Contents/Frameworks")
+  set(CMAKE_INSTALL_DATADIR "${FV_APP_BUNDLE}/Contents/Resources")
+  set(CMAKE_INSTALL_DOCDIR "${FV_APP_BUNDLE}/Contents/Resources/doc")
+endif()
 include(GNUInstallDirs)
 
 # fv_relative_dir(<out> <from> <to>): the path from one absolute folder to
@@ -65,7 +80,6 @@ set(CMAKE_INSTALL_RPATH "${FV_RPATH_ORIGIN}/${FV_BIN_TO_LIB}" "${FV_RPATH_ORIGIN
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-option(FV_BUILD_VIEWER "Build the viewer (fvoyager, fvui, the plugins); OFF builds fvcore and fvoyager-server only, which need Qt Core and no Qwt" ON)
 # For a self-contained fvoyager-server against static dependencies (the
 # portable build: conanfile.py turns it on when Qt is static). A shared fvcore
 # would then hold a second copy of the static Qt Core the server also links.
@@ -96,7 +110,7 @@ if(FV_BUILD_VIEWER)
     add_subdirectory(plugins)
   endif()
 
-  # Windows: copy Qt next to fvoyager.exe (after the app and plugin targets exist).
+  # Windows: copy Qt and the other DLLs next to fvoyager.exe (after the app and plugin targets exist).
   include(FVDeployQt)
 endif()
 

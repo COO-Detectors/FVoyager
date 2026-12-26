@@ -1,5 +1,29 @@
 # Getting started
 
+## Installing
+
+- **Windows:** run the installer (`FVoyager-…-windows-x86_64.exe`), or unpack
+  the `.zip` anywhere and start `bin\fvoyager.exe`. The files are not signed,
+  so SmartScreen may stop them: choose *More info*, then *Run anyway*.
+- **macOS** (Apple silicon, macOS 14 or later): open the `.dmg` and drag
+  FVoyager to Applications. The app is not notarized by Apple, so macOS
+  refuses to open it the first time. Try once, then go to System Settings ▸
+  Privacy & Security, scroll down to the message about FVoyager and press
+  *Open Anyway*. Or, in a terminal:
+
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/FVoyager.app
+  ```
+
+  The programs for the command line are inside the app:
+  `/Applications/FVoyager.app/Contents/MacOS/fvoyager` and
+  `fvoyager-server` beside it. For Python to start the viewer, set
+  `FVOYAGER` to the first path.
+- **Linux:** `flatpak install --user FVoyager.flatpak`, or build it: see
+  [Building FVoyager](../BUILDING.md).
+
+## Starting
+
 Start the viewer with a file, or open one from File ▸ Open or by dropping it
 on the window:
 
@@ -10,7 +34,9 @@ fvoyager --list-plugins                        # which plugins load (and why not
 ```
 
 `fvoyager --version` prints the version and the libraries it was built
-with; `fvoyager --self-test` checks them without opening a window.
+with; `fvoyager --self-test` checks them without opening a window. (On
+Windows the terminal's prompt comes back before the output, as `fvoyager` is
+a GUI program.)
 
 ## A first look
 

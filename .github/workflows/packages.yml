@@ -159,3 +159,182 @@ jobs:
           chmod +x fvoyager-server
           ./fvoyager-server --version
           ./fvoyager-server --self-test
+
+  # The viewer for Windows: an installer (NSIS) and a portable ZIP
+  # (docs/BUILDING.md, "Windows"). Built as in CI, which has run the tests.
+  windows:
+    name: Windows (installer, ZIP)
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    env:
+      # Short path: Qt's build tree overflows MAX_PATH under the default home.
+      CONAN_HOME: C:\c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags, for the version (cmake/FVGitVersion.cmake)
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Pinned: a new Conan can change how package IDs are computed.
+      - name: Install Conan
+        run: pip install -r packaging/conan/requirements.txt
+
+      # The runner image has had NSIS; this is for one that does not.
+      - name: NSIS
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /VERSION
+
+      - name: Compiler matches the profile
+        shell: bash
+        run: packaging/conan/check-compiler.sh packaging/conan/windows-msvc
+
+      # As for the portable server above: prebuilt by CI, or built here.
+      - name: Fetch prebuilt dependencies
+        id: deps
+        shell: bash
+        run: python packaging/conan/deps.py fetch windows-msvc --repo "$GITHUB_REPOSITORY"
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          lock="-pr:a packaging/conan/windows-msvc --lockfile=packaging/conan/windows-msvc.lock"
+          if [ "${{ steps.deps.outputs.found }}" = true ]; then
+            conan install . --build=never $lock || { conan graph explain . $lock; exit 1; }
+          else
+            conan install . --build=missing $lock
+          fi
+
+      - name: Configure
+        run: cmake --preset conan-default -DFV_BUILD_TESTS=OFF
+
+      - name: Build
+        run: cmake --build --preset conan-release
+
+      # Through CMake, not `cpack`: Chocolatey has a cpack.exe on PATH too.
+      - name: Package
+        run: |
+          cmake --build --preset conan-release --target package
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-ChildItem build\_CPack_Packages -Recurse -Filter NSISOutput.log | Get-Content
+            exit $code
+          }
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build\FVoyager-*-windows-x86_64.* dist
+          Get-ChildItem dist
+
+      # Before the checks, so that a package that fails them can be looked at.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FVoyager-windows-x86_64
+          path: dist
+          if-no-files-found: error
+
+      # Neither folder is on PATH in the check, and DLLs carry no path of
+      # their own, so the build tree and Conan's packages are out of reach.
+      - name: Check the ZIP
+        timeout-minutes: 15
+        run: |
+          Expand-Archive (Get-Item dist\*.zip) "$env:RUNNER_TEMP\zip"
+          packaging\check-windows-package.ps1 (Get-ChildItem "$env:RUNNER_TEMP\zip" -Directory).FullName
+
+      # /D= must come last and takes no quotes, even with a space in the path.
+      - name: Check the installer
+        timeout-minutes: 15
+        run: |
+          $target = "$env:RUNNER_TEMP\FVoyager installed"
+          $setup = Start-Process (Get-Item dist\*.exe) '/S', "/D=$target" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "the installer failed with exit code $($setup.ExitCode)" }
+          packaging\check-windows-package.ps1 $target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # The uninstaller goes on in a copy of itself: wait for its result.
+          Start-Process "$target\Uninstall.exe" '/S' -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path "$target\bin"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$target\bin") {
+            Get-ChildItem $target -Recurse | Select-Object -ExpandProperty FullName
+            throw 'the uninstaller left files behind'
+          }
+
+  # The viewer for Macs with Apple silicon: FVoyager.app in a disk image
+  # (docs/BUILDING.md, "macOS"). Signed ad hoc only, not notarized. Built as
+  # in CI, which has run the tests.
+  macos:
+    name: macOS (Apple silicon, .dmg)
+    runs-on: macos-15
+    permissions:
+      contents: read
+    env:
+      CONAN_HOME: ${{ github.workspace }}/../conan-home
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags, for the version (cmake/FVGitVersion.cmake)
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Pinned: a new Conan can change how package IDs are computed.
+      - name: Install Conan and Ninja
+        run: pip install -r packaging/conan/requirements.txt ninja
+
+      # The Xcode the profile names, as in CI.
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app
+
+      - name: Compiler matches the profile
+        run: packaging/conan/check-compiler.sh packaging/conan/macos-armv8
+
+      # As for the portable server above: prebuilt by CI, or built here.
+      - name: Fetch prebuilt dependencies
+        id: deps
+        run: python packaging/conan/deps.py fetch macos-armv8 --repo "$GITHUB_REPOSITORY"
+
+      - name: Install dependencies
+        run: |
+          lock="-pr:a packaging/conan/macos-armv8 --lockfile=packaging/conan/macos-armv8.lock"
+          if [ "${{ steps.deps.outputs.found }}" = true ]; then
+            conan install . --build=never $lock || { conan graph explain . $lock; exit 1; }
+          else
+            conan install . --build=missing $lock
+          fi
+
+      - name: Configure
+        run: cmake --preset conan-release -DFV_BUILD_TESTS=OFF
+
+      - name: Build
+        run: cmake --build --preset conan-release
+
+      # hdiutil now and then fails on the runners with "Resource busy".
+      - name: Package
+        run: |
+          for try in 1 2 3; do
+            if cmake --build --preset conan-release --target package; then break; fi
+            [ "$try" -lt 3 ] || exit 1
+            sleep 10
+          done
+          mkdir dist
+          cp build/Release/FVoyager-*-macos-arm64.dmg* dist/
+          ls -l dist
+
+      # Before the check, so that a package that fails it can be looked at.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FVoyager-macos-arm64
+          path: dist
+          if-no-files-found: error
+
+      # With the build tree and Conan's packages moved away, a path into
+      # either fails here as it would on a user's Mac.
+      - name: Check the package
+        timeout-minutes: 15
+        run: |
+          mv build build-away
+          mv "$CONAN_HOME" "$CONAN_HOME-away"
+          packaging/check-macos-package.sh dist/FVoyager-*.dmg

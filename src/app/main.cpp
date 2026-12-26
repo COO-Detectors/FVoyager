@@ -1,5 +1,8 @@
 #include "AppConfig.h"
 #include "MainWindow.h"
+#ifdef _WIN32
+#include "WinConsole.h"
+#endif
 
 #include "fv/core/BuildInfo.h"
 #include "fv/core/Config.h"
@@ -127,6 +130,9 @@ bool handToRunningViewer(const std::vector<std::string>& files, const std::strin
 } // namespace
 
 int main(int argc, char* argv[]) {
+#ifdef _WIN32
+    fv::app::attachParentConsole();   // before anything is printed
+#endif
     // Qt's options go to QApplication, the rest to CLI11.
     std::vector<char*> qtArgs{argv[0]};
     std::vector<std::string> ours;
