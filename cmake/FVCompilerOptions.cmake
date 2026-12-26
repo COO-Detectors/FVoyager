@@ -27,6 +27,19 @@ if(WIN32)
   target_compile_definitions(fv_warnings INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
+# --- Symbols -----------------------------------------------------------------
+# The released packages are built with these, so that Sentry can name the
+# functions in a crash report; the symbols go to Sentry, not in the packages.
+if(FV_DEBUG_SYMBOLS)
+  if(MSVC)
+    target_compile_options(fv_warnings INTERFACE /Zi)
+    # /DEBUG turns these two optimisations off unless they are asked for.
+    target_link_options(fv_warnings INTERFACE /DEBUG /OPT:REF /OPT:ICF)
+  else()
+    target_compile_options(fv_warnings INTERFACE -g)
+  endif()
+endif()
+
 # --- Checked builds (GCC or Clang; see the linux-checks preset) --------------
 
 option(FV_SANITIZE "Build with AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++'s assertions" OFF)

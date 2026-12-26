@@ -26,7 +26,7 @@
 namespace fv::math {
 
 MathError::MathError(const std::string& message, std::size_t begin, std::size_t end)
-    : std::runtime_error(message), begin_(begin), end_(std::max(begin, end)) {}
+    : Failure(message), begin_(begin), end_(std::max(begin, end)) {}
 
 namespace {
 

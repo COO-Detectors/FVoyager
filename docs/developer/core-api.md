@@ -21,6 +21,11 @@ instrument profiles. It needs only Qt Core.
 ```{doxygenfile} Metadata.h
 ```
 
+## Errors
+
+```{doxygenfile} Error.h
+```
+
 ## Regions, ROIs and trims
 
 ```{doxygenfile} Region.h

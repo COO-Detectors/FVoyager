@@ -12,19 +12,19 @@
 //
 // Not thread-safe (nor is the HDF5 library unless built thread-safe).
 
+#include "fv/core/Error.h"
 #include "fv/core/export.h"
 #include "fv/core/io/ImageFile.h"
 
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace fv::io {
 
-class FV_CORE_EXPORT Hdf5Error : public std::runtime_error {
+class FV_CORE_EXPORT Hdf5Error : public Failure {
 public:
-    using std::runtime_error::runtime_error;
+    using Failure::Failure;
 };
 
 /// The descriptive text at the start of a MAT-file ("MATLAB 7.3 MAT-file,

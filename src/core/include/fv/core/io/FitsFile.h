@@ -1,20 +1,20 @@
 #pragma once
 
+#include "fv/core/Error.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/export.h"
 #include "fv/core/io/ImageFile.h"
 
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace fv::io {
 
-class FV_CORE_EXPORT FitsError : public std::runtime_error {
+class FV_CORE_EXPORT FitsError : public Failure {
 public:
-    FitsError(const std::string& message, int status) : std::runtime_error(message), status_(status) {}
+    FitsError(const std::string& message, int status) : Failure(message), status_(status) {}
     int status() const noexcept { return status_; }
 
 private:

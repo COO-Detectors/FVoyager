@@ -1713,7 +1713,7 @@ As written (steps 1–2):
   (`rememberEntry`) and on quit (`rememberAll`).
 - A changed file: the status bar says its view and levels were not
   restored.
-- Settings ▸ Memory: *Remember how files were shown* (`files.remember_views`;
+- Settings ▸ Files ▸ Memory: *Remember how files were shown* (`files.remember_views`;
   off reads and writes nothing, and leaves the store as it is), the count
   of files remembered and *Forget All* (asks first; also drops this run's
   records of the open files). The store is pruned just after start-up.
@@ -3687,7 +3687,9 @@ followed by the keys, their variables and the files searched. CLI11's
 own config-file support is not used: its precedence puts files above the
 environment.
 
-The viewer's keys are the preferences of File ▸ Settings
+The viewer's keys are the preferences of File ▸ Settings, in three tabs:
+*Display* (canvas, image pyramid), *Files* (files, memory) and *General*
+(remote API, crash reports)
 (`src/app/AppConfig.cpp`); state the program keeps for itself (window
 layout, last folder, locks, the open dialog's checkbox, per-file view
 memory) stays in QSettings. The dialog writes the user's file
@@ -3701,6 +3703,51 @@ QSettings into `fvoyager.toml` on the first start (only if the file does
 not exist yet), then removed from QSettings. Qt's own options
 (`-platform`, `-style`…) are taken out before CLI11 parses the rest and
 given to QApplication.
+
+### Crash reports
+As written (2026-12-26): crash and error reports to sentry.io from the
+viewer, `fvoyager-server` and the Python client, each to a Sentry project of its
+own. User's side in `docs/manual/crash-reports.md`, building in
+`docs/BUILDING.md`.
+
+- **Consent.** Nothing is collected or sent before the user agrees:
+  `fv::reporting::start()`, and with it `sentry_init`, is called only then. The
+  viewer asks once (`reports.send` = `ask`/`yes`/`no`). Nobody is there to be
+  asked at the server or in a script, so those are off unless turned on.
+- **Released packages only.** A build has the feature if it is given a DSN
+  (`FV_SENTRY_DSN_VIEWER`, `FV_SENTRY_DSN_SERVER`); others contain no Sentry code.
+- **What is caught.** Crashes, by sentry-native; and exceptions nobody foresaw
+  while answering a request (`Error::INTERNAL`), which the server survives. Those
+  also travel to the client (`Error.exception`, `Error.version`), so a viewer whose
+  user agreed reports the bugs of a server that itself sends nothing.
+- **Which exceptions are bugs** is said by their type (`fv/core/Error.h`):
+  `ErrorKind::reportable()` is false for `fv::Failure` (something outside the
+  program), `fv::InvalidInput` (what was asked cannot be done) and the types
+  derived from them (`FitsError`, `MathError`…), and true for `RemoteError` with
+  `Code::Internal`. Plain std exceptions and other libraries' do not say, and count
+  as bugs. Not reportable: the client gets `BAD_REQUEST`, not `INTERNAL`. In Python
+  it is a class attribute, `FVoyagerError.reportable`; Python's own classes cannot
+  carry it, so those count as bugs unless a `raise` in the package threw them.
+- **Backends.** `native` in the viewer's packages: a helper program
+  (`sentry-crash`, beside `fvoyager`) reads the crashed program and reports at
+  once, with every thread's functions. Tried in a Flatpak sandbox: reading another
+  process is blocked there, but the crashing thread's still arrive. `breakpad`
+  lost its reports there. The
+  portable server uses `inproc`, which needs no helper and sends at the next
+  start; it loads the host's libcurl at run time, so it stays one file with no TLS
+  library of its own to keep up to date.
+- **Privacy.** No memory is sent (`SENTRY_CRASH_REPORTING_MODE_NATIVE`): a minidump
+  helps debugging, but even one of the stacks only was found to hold the
+  environment, with any tokens in it, and the command line. No breadcrumbs (Qt's log names files), no session tracking, no computer name;
+  messages scrubbed of quoted text and file names (`fv::reporting::scrub`). At most
+  20 different errors per run.
+- **Python** uses a Sentry client of its own, never `sentry_sdk.init()`, which
+  would take over the user's program, and builds its events by hand: no variables,
+  no source, only this package's frames.
+- **Open:** the Windows and macOS packages (their jobs need the DSNs,
+  `FV_DEBUG_SYMBOLS`, the helper installed and signed, and the symbol upload); the
+  Python package's DSN (`python/src/fvoyager/_dsn.py`), to be written when a
+  workflow publishes it; a first real report.
 
 ### Packaging
 Released as many ways as feasible, in this order of priority: Flatpak,
@@ -4398,6 +4445,16 @@ Steps:
 
 ## 12. Open items
 
+- **Compatibility within a major version** (asked for 2026-12-26; from 1.0
+  on, nothing is enforced before): a viewer, `fvoyager-server` and Python
+  client of the same major version must work with each other. Until 1.0 is
+  tagged the protocol and the APIs stay free to change. Then, in CI:
+  - *the schema:* `fvoyager.proto` against the first release of the same
+    major version (such as `buf breaking`), failing on fields removed,
+    renumbered or retyped;
+  - *behaviour:* the last releases' Python client and server against the
+    new build and the new ones against theirs, running the client tests of
+    the older side.
 - **Right-drag contrast/bias and window/level** (asked for 2026-12-24):
   designed (§5, "Right-drag contrast/bias and window/level"); steps 1
   (the core maths and rendering), 2 (the canvas modes) and 3 (saved per

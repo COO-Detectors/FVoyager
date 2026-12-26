@@ -32,6 +32,11 @@ RemoteError::Code fromPb(fvpb::Error::Code code) {
     return RemoteError::Code::Internal;
 }
 
+std::string requestName(const fvpb::Request& request) {
+    const auto* field = fvpb::Request::descriptor()->FindFieldByNumber(static_cast<int>(request.body_case()));
+    return field ? std::string(field->name()) : std::string();
+}
+
 fvpb::TargetChanged::Kind toPb(TargetEvent event) {
     switch (event) {
     case TargetEvent::Added: return fvpb::TargetChanged::ADDED;

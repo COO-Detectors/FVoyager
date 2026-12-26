@@ -150,7 +150,7 @@ pixel values *after* the levels and stretch, on the same axis as the bar,
 so each bin sits beside the colour those pixels get. Changing the stretch
 or levels updates it (from a pixel sample while dragging the levels, then
 from every pixel when you let go). Each bin is filled with the colour
-those pixels get (File ▸ Settings ▸ Canvas turns that off for a plain
+those pixels get (File ▸ Settings ▸ Display turns that off for a plain
 fill). ▲/▼ give the percentage of pixels clipped above the
 high level or below the low level. The *Stretched histogram* checkbox
 under the stretch selector shows or hides it.

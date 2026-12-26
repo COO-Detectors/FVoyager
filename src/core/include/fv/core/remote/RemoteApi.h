@@ -4,6 +4,7 @@
 // implementation on the host thread. TargetStore is the headless
 // implementation; the application extends it to drive the window.
 
+#include "fv/core/Error.h"
 #include "fv/core/Display.h"
 #include "fv/core/FrameServer.h"
 #include "fv/core/Geometry.h"
@@ -21,7 +22,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,14 +29,23 @@
 namespace fv::remote {
 
 /// Thrown by RemoteApi implementations; sent to the client as an Error.
-class FV_CORE_EXPORT RemoteError : public std::runtime_error {
+class FV_CORE_EXPORT RemoteError : public Failure {
 public:
     enum class Code { Internal, Unauthorized, BadRequest, NotFound, Unsupported };
-    RemoteError(Code code, const std::string& message) : std::runtime_error(message), code_(code) {}
+    RemoteError(Code code, const std::string& message) : Failure(message), code_(code) {}
     Code code() const { return code_; }
+    bool reportable() const noexcept override { return code_ == Code::Internal; }
 
 private:
     Code code_;
+};
+
+/// The other program's error, or no answer from it: not a bug of this one.
+class FV_CORE_EXPORT ReplyError : public RemoteError {
+public:
+    using RemoteError::RemoteError;
+    ~ReplyError() override;
+    bool reportable() const noexcept override { return false; }
 };
 
 /// One layer's pixels and placement, sent or returned.

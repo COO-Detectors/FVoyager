@@ -108,6 +108,23 @@ except ImportError:  # pragma: no cover - running from a bare source tree
     except Exception:
         __version__ = "0.0.0"
 
+
+def _enable_reports() -> None:
+    """FVOYAGER_REPORTS_SEND=yes, as for the viewer: see fvoyager.reporting."""
+    import os
+
+    if os.environ.get("FVOYAGER_REPORTS_SEND", "").strip().lower() != "yes":
+        return
+    from . import reporting
+
+    try:
+        reporting.enable()
+    except RuntimeError:   # set for the viewer; this copy cannot send any
+        pass
+
+
+_enable_reports()
+
 __all__ = [
     "Autocorrelation",
     "ConnectionInfo",

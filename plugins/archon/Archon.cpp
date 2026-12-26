@@ -1,5 +1,6 @@
 #include "Archon.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/Frame.h"
 #include "fv/core/Geometry.h"
 #include "fv/core/ImagePlane.h"
@@ -85,7 +86,7 @@ dip::Image extractTap(const fv::PlaneView& view, const TapBlock& block, bool hdr
     if (t == dip::DT_UINT8) return run.operator()<std::uint8_t, std::uint8_t>(t, same);
     if (t == dip::DT_SFLOAT) return run.operator()<float, float>(t, same);
     if (t == dip::DT_DFLOAT) return run.operator()<double, double>(t, same);
-    throw std::runtime_error(std::string("pixel type ") + t.Name() + " is not supported");
+    throw fv::Failure(std::string("pixel type ") + t.Name() + " is not supported");
 }
 
 /// One outline per tap: the colour and style tell them from header and
@@ -274,7 +275,7 @@ void Panel::updateRegions() {
 
 void Panel::loadFile(const QString& path) {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) throw std::runtime_error(file.errorString().toStdString());
+    if (!file.open(QIODevice::ReadOnly)) throw fv::Failure(file.errorString().toStdString());
     setConfigText(QString::fromUtf8(file.readAll()), QFileInfo(path).absoluteFilePath());
 }
 
@@ -328,7 +329,7 @@ void Panel::pasteConfig() {
 }
 
 void Panel::split(bool resetView) {
-    if (!config_) throw std::runtime_error("no Archon configuration: open an .acf or paste one");
+    if (!config_) throw fv::Failure("no Archon configuration: open an .acf or paste one");
 
     // The image shown, unless it is our own result: then the frame split last.
     const fv::Frame& frame = host_.frame();
@@ -341,7 +342,7 @@ void Panel::split(bool resetView) {
         source = frame.layers().front().document;
         plane = host_.plane();
     } else {
-        throw std::runtime_error("show the Archon frame on its own (one image, not a mosaic)");
+        throw fv::Failure("show the Archon frame on its own (one image, not a mosaic)");
     }
 
     const fv::PlaneView view = fv::planeView(*source, plane);
@@ -349,7 +350,7 @@ void Panel::split(bool resetView) {
     const std::vector<std::string> problems =
         checkFrame(*config_, layout, static_cast<long long>(view.width), static_cast<long long>(view.height), archonBits(view.type));
     if (view.width != static_cast<std::size_t>(layout.width) || view.height != static_cast<std::size_t>(layout.height))
-        throw std::runtime_error(problems.front() + "; is this the configuration the frame was taken with?");
+        throw fv::Failure(problems.front() + "; is this the configuration the frame was taken with?");
     const bool hdr = hdr_ && config_->hdr && view.type == dip::DT_UINT32;
 
     fv::remote::ShowCommand command;

@@ -1,5 +1,6 @@
 #include "Fft.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/FrameServer.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/Metadata.h"
@@ -494,7 +495,7 @@ void Panel::recompute(bool wait) {
             } else if (const QString roi = roiName(settings_.source); !roi.isEmpty()) {
                 for (const fv::Region& region : host_.rois())
                     if (QString::fromStdString(region.name) == roi) area = region;
-                if (!area) throw std::invalid_argument(tr("no ROI named \"%1\"").arg(roi).toStdString());
+                if (!area) throw fv::InvalidInput(tr("no ROI named \"%1\"").arg(roi).toStdString());
                 r.title = tr("ROI %1 of %2").arg(roi, host_.displayName());
             } else {
                 r.title = host_.displayName();
@@ -505,7 +506,7 @@ void Panel::recompute(bool wait) {
                 result_.error.clear();
                 return;
             }
-            if (host_.frame().empty()) throw std::invalid_argument(tr("no image").toStdString());
+            if (host_.frame().empty()) throw fv::InvalidInput(tr("no image").toStdString());
             // Copies only (a document's pixels do not change): it can run on a worker thread.
             const auto transform = [frame = host_.frame(), plane = host_.plane(), area,
                                     options = fv::FftOptions{settings_.subtractMean, settings_.window}](Result& out) {
@@ -519,7 +520,7 @@ void Panel::recompute(bool wait) {
                     }
                     const fv::FrameRaster raster = fv::frameRaster(frame, plane, area);
                     if (raster.image.IsForged() == false || raster.valid == 0)
-                        throw std::invalid_argument(tr("no pixels with data there").toStdString());
+                        throw fv::InvalidInput(tr("no pixels with data there").toStdString());
                     out.x0 = raster.x0;
                     out.y0 = raster.y0;
                     out.valid = raster.valid;
@@ -541,7 +542,7 @@ void Panel::recompute(bool wait) {
             transform(r);
         } else {
             const std::optional<fv::Series> s = host_.series(settings_.source);
-            if (!s) throw std::invalid_argument(tr("%1 is not available").arg(settings_.source).toStdString());
+            if (!s) throw fv::InvalidInput(tr("%1 is not available").arg(settings_.source).toStdString());
             r.title = QString::fromStdString(s->title);
             r.x = s->x;
             const fv::EqualSamples samples = fv::equalSamples(*s);   // refuses uneven spacing
@@ -549,7 +550,7 @@ void Panel::recompute(bool wait) {
             if (r.spec) r.spectral = fv::seriesSpectral(samples.values, r.spacing, *r.spec);
             else r.series = fv::fft1D(samples.values, r.spacing, {settings_.subtractMean, settings_.window});
             if (r.series.frequency.empty() && r.spectral.values.empty())
-                throw std::invalid_argument(tr("%1 has no valid samples").arg(r.title).toStdString());
+                throw fv::InvalidInput(tr("%1 has no valid samples").arg(r.title).toStdString());
         }
     } catch (const std::exception& e) {
         r.error = QString::fromStdString(e.what());

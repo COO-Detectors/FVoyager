@@ -11,6 +11,17 @@ on:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
 
+# Crash reports (docs/BUILDING.md, "Crash reports"): where they go, and the
+# Sentry organisation and projects the symbols are uploaded to. Repository
+# variables; without them the packages send none. The token for the uploads
+# is the secret SENTRY_AUTH_TOKEN, given only to the steps that upload.
+env:
+  SENTRY_DSN_VIEWER: ${{ vars.SENTRY_DSN_VIEWER }}
+  SENTRY_DSN_SERVER: ${{ vars.SENTRY_DSN_SERVER }}
+  SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+  SENTRY_PROJECT_VIEWER: ${{ vars.SENTRY_PROJECT_VIEWER || 'fvoyager-viewer' }}
+  SENTRY_PROJECT_SERVER: ${{ vars.SENTRY_PROJECT_SERVER || 'fvoyager-server' }}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -31,6 +42,14 @@ jobs:
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # A manifest takes no variables: written into it here.
+      - name: Where crash reports go
+        run: |
+          sed -i -e "s|-DFV_SENTRY_DSN_VIEWER=\$|&$SENTRY_DSN_VIEWER|" -e "s|-DFV_SENTRY_DSN_SERVER=\$|&$SENTRY_DSN_SERVER|" \
+            packaging/flatpak/io.github.weatherhead99.FVoyager.yml
+          # Not a change that makes the version "dirty" (cmake/FVGitVersion.cmake).
+          git update-index --assume-unchanged packaging/flatpak/io.github.weatherhead99.FVoyager.yml
+
       - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
         with:
           manifest-path: packaging/flatpak/io.github.weatherhead99.FVoyager.yml
@@ -38,6 +57,15 @@ jobs:
           # The dependency modules are cached between runs; bump the suffix
           # to rebuild them from scratch.
           cache-key: flatpak-builder-${{ hashFiles('packaging/flatpak/*.yml') }}-1
+
+      # flatpak-builder splits the symbols off the programs by itself. The
+      # viewer's project gets the server's too: it is in this package.
+      - name: Upload symbols
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          python3 packaging/upload-symbols.py "$SENTRY_PROJECT_VIEWER" flatpak_app/files/lib/debug
+          python3 packaging/upload-symbols.py "$SENTRY_PROJECT_SERVER" flatpak_app/files/lib/debug
 
   # One static fvoyager-server binary for Linux hosts such as clusters
   # (docs/BUILDING.md, "Portable fvoyager-server"): built on glibc 2.28 with
@@ -68,6 +96,10 @@ jobs:
           gcc --version | head -1
           cmake --version | head -1
 
+      # Its headers only: crash reports load the host's libcurl, if any.
+      - name: Install libcurl's headers
+        run: dnf install -y libcurl-devel
+
       # The profile names the image's gcc-toolset; this stops if it moved on.
       - name: Compiler matches the profile
         run: packaging/conan/check-compiler.sh packaging/conan/linux-portable-server
@@ -94,7 +126,7 @@ jobs:
 
       # DIPlib (from Conan) is built without OpenMP: see the profile.
       - name: Configure
-        run: cmake --preset conan-release
+        run: cmake --preset conan-release -DFV_SENTRY_DSN_SERVER="$SENTRY_DSN_SERVER" -DFV_DEBUG_SYMBOLS=ON
 
       - name: Build
         run: cmake --build --preset conan-release
@@ -126,6 +158,12 @@ jobs:
           strip dist/fvoyager-server
           tar -C dist -czf "fvoyager-server-$version-linux-x86_64.tar.gz" fvoyager-server
           ls -l fvoyager-server-*.tar.gz
+
+      # From the binary before it was stripped.
+      - name: Upload symbols
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: python packaging/upload-symbols.py "$SENTRY_PROJECT_SERVER" build/Release/bin/fvoyager-server
 
       - uses: actions/upload-artifact@v4
         with:

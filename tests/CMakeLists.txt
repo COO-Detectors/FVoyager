@@ -74,7 +74,7 @@ if(FV_BUILD_VIEWER)
   # Archon plugin: .acf parsing, tap lines, the frame layout and tap extraction.
   add_executable(test_archon test_archon.cpp testing.h ${PROJECT_SOURCE_DIR}/plugins/archon/ArchonConfig.cpp)
   target_include_directories(test_archon PRIVATE ${PROJECT_SOURCE_DIR}/plugins/archon)
-  target_link_libraries(test_archon PRIVATE fv::warnings)
+  target_link_libraries(test_archon PRIVATE fv::core fv::warnings)
   add_test(NAME plugins.archon COMMAND test_archon)
 endif()
 
@@ -229,6 +229,18 @@ if(FV_BUILD_VIEWER)
   target_link_libraries(test_view_area PRIVATE fv::ui fv::core fv::warnings)
   add_test(NAME ui.view_area COMMAND test_view_area)
   set_tests_properties(ui.view_area PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# Crash reports: messages scrubbed, and nothing done unless started.
+add_executable(test_reporting test_reporting.cpp testing.h)
+target_link_libraries(test_reporting PRIVATE fv::reporting fv::core fv::warnings)
+add_test(NAME reporting.unit COMMAND test_reporting)
+# Real crashes, in builds whose reports go to this computer (see the script).
+if("${FV_SENTRY_DSN_VIEWER} ${FV_SENTRY_DSN_SERVER}" MATCHES "@127\\.0\\.0\\.1:8797/1 .*@127\\.0\\.0\\.1:8797/2")
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME reporting.crashes
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/check_crash_reports.py" "$<TARGET_FILE_DIR:fvoyager-server>")
+  set_tests_properties(reporting.crashes PROPERTIES RUN_SERIAL ON TIMEOUT 240)
 endif()
 
 # Headless server the Python client tests run against.
