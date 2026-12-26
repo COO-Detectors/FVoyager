@@ -134,9 +134,59 @@ void testPartIds() {
     FV_CHECK(keepPartIds(0).empty());
 }
 
+/// `next`'s record, shown with `parts` of windowRecord() kept over it.
+CarriedView carriedOver(const ViewRecord& next, unsigned parts) {
+    const KeepFrame f = frame(8, 6, 4, {"A", "B"});
+    const KeepResult r = keepView(next, windowRecord(), f, parts, f);
+    return {next, r.record, r.kept};
+}
+
+void testOwnRecordComesBack() {
+    ViewRecord next;
+    next.view = ViewRect{0, 5, 0, 5};
+    next.levels = Levels{1, 2};
+    next.perLayerLevels = true;
+    next.stretch = Stretch::Log;
+    next.colorMap = ColorMap::preset("grey");
+    next.contrastBias = ContrastBias{1.0, 0.5};
+    next.settings.trims = std::vector<Trim>{};
+    const CarriedView c = carriedOver(next, kAllKeepParts);
+    FV_CHECK(c.shown.levels == (Levels{100, 200}) && c.shown.stretch == Stretch::Asinh);
+    const ViewRecord own = ownRecord(c.shown, c);
+    FV_CHECK(own.view == next.view && own.levels == next.levels && own.perLayerLevels == true);
+    FV_CHECK(own.stretch == next.stretch && own.colorMap == next.colorMap && own.contrastBias == next.contrastBias);
+    FV_CHECK(own.settings.trims && own.settings.trims->empty());
+    // It had no plane, layers or turns of its own: as shown.
+    FV_CHECK(own.plane == 2u && own.visible == c.shown.visible && own.settings.turns == c.shown.settings.turns);
+}
+
+void testOwnRecordTakesChanges() {
+    ViewRecord next;
+    next.levels = Levels{1, 2};
+    next.stretch = Stretch::Log;
+    next.contrastBias = ContrastBias{1.0, 0.5};
+    const CarriedView c = carriedOver(next, kAllKeepParts);
+    ViewRecord now = c.shown;
+    now.levels = Levels{110, 150};             // changed while carried over: its own from now on
+    now.contrastBias = ContrastBias{3.0, 0.2};
+    const ViewRecord own = ownRecord(now, c);
+    FV_CHECK(own.levels == (Levels{110, 150}) && own.contrastBias == (ContrastBias{3.0, 0.2}));
+    FV_CHECK(own.stretch == Stretch::Log);     // not changed: its own as before
+
+    // Parts that were not carried over are as shown, whatever they were before.
+    const CarriedView some = carriedOver(next, static_cast<unsigned>(KeepPart::Levels));
+    ViewRecord shown = some.shown;
+    shown.stretch = Stretch::Linear;
+    CarriedView same = some;
+    same.shown.stretch = Stretch::Linear;
+    FV_CHECK(ownRecord(shown, same).stretch == Stretch::Linear && ownRecord(shown, same).levels == next.levels);
+}
+
 } // namespace
 
 int main() {
+    fv::test::run("a target's own look comes back", testOwnRecordComesBack);
+    fv::test::run("changes to a kept look are its own", testOwnRecordTakesChanges);
     fv::test::run("nothing kept", testNothingKept);
     fv::test::run("everything applies", testEverythingApplies);
     fv::test::run("where they do not apply", testWhereTheyDoNotApply);

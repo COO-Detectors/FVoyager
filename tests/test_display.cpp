@@ -454,9 +454,26 @@ void testAutoLevelMethods() {
     FV_CHECK(oz.low == 4.0 && oz.high > 4.0);
 }
 
+void testHistogramRange() {
+    const auto is = [](Levels a, double low, double high) { return a.low == low && a.high == high; };
+    // Data and levels alike: both.
+    FV_CHECK(is(histogramRange({100, 200}, {120, 180}), 100, 200));
+    FV_CHECK(is(histogramRange({100, 200}, {90, 230}), 90, 230));
+    // Levels far wider than the data, or elsewhere: the data.
+    FV_CHECK(is(histogramRange({100, 200}, {0, 65535}), 100, 200));
+    FV_CHECK(is(histogramRange({100, 200}, {30000, 30050}), 100, 200));
+    FV_CHECK(is(histogramRange({30000, 31000}, {-5, 5}), 30000, 31000));
+    // Narrow levels in widely spread data (ZScale and bright stars): around them.
+    FV_CHECK(is(histogramRange({0, 10000}, {100, 110}), 80, 130));
+    // Nothing to go by on one side.
+    FV_CHECK(is(histogramRange({7, 7}, {0, 10}), 0, 10));
+    FV_CHECK(is(histogramRange({0, 10}, {7, 7}), 0, 10));
+}
+
 } // namespace
 
 int main() {
+    test::run("histogram range", testHistogramRange);
     test::run("metadata", testMetadata);
     test::run("planes and strides", testPlanesAndStrides);
     test::run("complex -> modulus", testComplexDisplaysModulus);
