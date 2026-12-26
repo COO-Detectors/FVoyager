@@ -386,6 +386,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(roiPanel_, &ui::RoiPanel::styleRequested, this, &MainWindow::setRoiStyle);
 
     statusBar()->addPermanentWidget(createNavigationSelector());
+    valuesInfo_ = new QLabel(this);
+    valuesInfo_->setTextFormat(Qt::PlainText);
+    valuesInfo_->hide();
+    statusBar()->addPermanentWidget(valuesInfo_);
     remoteStatus_ = new QLabel(this);
     statusBar()->addPermanentWidget(remoteStatus_);
     pixelInfo_ = new QLabel(this);
@@ -1188,6 +1192,7 @@ void MainWindow::showLayerHeader(std::size_t layer) {
 }
 
 void MainWindow::updateModeActions() {
+    updateValuesInfo();
     if (!mosaicAction_) return;   // menus not created yet
     if (const remote::Target* t = shownFileTarget()) {
         const auto listing = fileListing(t->file);
@@ -1442,6 +1447,7 @@ fv::ViewRecord MainWindow::captureRecord() const {
     // Auto levels of a mosaic still being read are no one's choice: made
     // afresh when it is shown again.
     if (!imageView_->autoLevelsPending()) r.levels = d.levels;
+    r.values = appliedValues(frame);
     r.perLayerLevels = imageView_->perLayerLevels();
     r.stretch = d.stretch;
     r.colorMap = d.colorMap;
@@ -1502,14 +1508,19 @@ QString MainWindow::enterShown(const QString& key, bool allowKeep) {
         previousKey_ = leftKey_;
         previousEntry_.reset();   // another target: Swap goes back to it
     }
+    const bool same = leftKey_ == key;
     leftKey_.clear();
     shownKey_ = key;
 
     fv::ViewRecord record = recordFor(key);
     QString note;
     if (keepView_ && allowKeep && leaving_) {
+        // The same image with its values corrected otherwise: the levels
+        // were for the old values.
+        const bool otherValues = same && leaving_->record.values != appliedValues(imageView_->frame());
+        const unsigned parts = otherValues ? keepParts_ & ~static_cast<unsigned>(fv::KeepPart::Levels) : keepParts_;
         const fv::KeepResult kept =
-            fv::keepView(record, leaving_->record, leaving_->frame, keepParts_, keepFrame(imageView_->frame()));
+            fv::keepView(record, leaving_->record, leaving_->frame, parts, keepFrame(imageView_->frame()));
         record = kept.record;
         QStringList keptWords, notKeptWords;
         for (fv::KeepPart part : kept.kept) keptWords << keepPartWord(part);

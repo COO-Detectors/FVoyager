@@ -232,6 +232,26 @@ int main() {
         FV_CHECK(sectionsThrow("[sections]\n", "must be a list"));
     });
 
+    fv::test::run("an expression for the values", [] {
+        const std::string base = "version = 1\nid = \"v\"\n";
+        FV_CHECK(!ProfileValues::of(Profile::parse(base)));
+        const auto v = ProfileValues::of(Profile::parse(base + "[values]\nexpression = \" x / 65536 \"\n"));
+        FV_CHECK(v && v->expression == "x / 65536");
+        const auto valuesThrow = [&](const std::string& text, const std::string& what) {
+            try {
+                ProfileValues::of(Profile::parse(base + text));
+            } catch (const std::exception& e) {
+                return std::string(e.what()).find(what) != std::string::npos;
+            }
+            return false;
+        };
+        FV_CHECK(valuesThrow("[values]\n", "v: values.expression: must be an expression"));
+        FV_CHECK(valuesThrow("[values]\nexpression = 3\n", "must be an expression"));
+        FV_CHECK(valuesThrow("[values]\nscale = 3\n", "v: values: unknown setting \"scale\""));
+        FV_CHECK(valuesThrow("[values]\nexpression = \"x - dark\"\n", "v: values.expression: can only use x"));
+        FV_CHECK(valuesThrow("[values]\nexpression = \"x - mean(x)\"\n", "pixel by pixel"));
+    });
+
     fv::test::run("read a profile", [] {
         const Profile p = Profile::parse(kDeimos, "deimos.toml");
         FV_CHECK(p.id() == "deimos");
@@ -512,6 +532,8 @@ b1 = { type = "b", x_mm = 0.1 }
         FV_CHECK(dtu.id() == "deimos-dtu");
         const auto sections = ProfileSections::of(dtu);
         FV_CHECK(sections && sections->ignore == (std::vector<std::string>{"DETSEC", "BIASSEC"}));
+        const auto values = ProfileValues::of(dtu);
+        FV_CHECK(values && values->expression == "x / 65536");
 
         const Metadata primary5 = header({{"INSTR", "DEIMOS_DTU"}, {"FPTYPE", "SCI"}, {"DTU_POS", "5"}});
         // Stored in readout order (TAPLR F: prescan first; TOP_UP T: first row read first).
@@ -745,6 +767,7 @@ names = ["X", "Y"]
         FV_CHECK(ProfileLayout::hasLayout(mine) && mine.part(QStringLiteral("layout")) == dtu.part(QStringLiteral("layout")));
         FV_CHECK(mine.part(QStringLiteral("detector_types")) == dtu.part(QStringLiteral("detector_types")));
         FV_CHECK(mine.part(QStringLiteral("sections")) == dtu.part(QStringLiteral("sections")));
+        FV_CHECK(ProfileValues::of(mine) && ProfileValues::of(mine)->expression == "x / 65536");
         const auto mineDefaults = ProfileDefaults::of(mine);
         FV_CHECK(mineDefaults && d && mineDefaults->record({"1 AMPE", "5 AMPE"}) == d->record({"1 AMPE", "5 AMPE"}));
         const ProfileWorld mineWorld = profileWorld(mine);

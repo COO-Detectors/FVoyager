@@ -97,7 +97,10 @@ KeepResult keepView(const ViewRecord& next, const ViewRecord& window, const Keep
         keep(KeepPart::Levels, true,
              (next.levels && next.levels != window.levels) ||
                  (next.perLayerLevels && next.perLayerLevels != window.perLayerLevels))) {
-        if (window.levels) r.levels = window.levels;
+        if (window.levels) {
+            r.levels = window.levels;
+            r.values = window.values;
+        }
         if (window.perLayerLevels) r.perLayerLevels = window.perLayerLevels;
     }
 

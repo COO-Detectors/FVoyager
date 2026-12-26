@@ -7,9 +7,13 @@
 #include "fv/core/ImageMath.h"
 #include "fv/core/ImagePlane.h"
 
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <memory>
+#include <string>
+#include <thread>
+#include <vector>
 
 using namespace fv;
 using namespace fv::math;
@@ -353,6 +357,58 @@ void testThreads() {
     FV_CHECK(worst < 1e-9);
 }
 
+void testPixelExpression() {
+    const PixelExpression divide("x / 65536");
+    float v[3] = {65536.0f, 98304.0f, std::nanf("")};
+    divide.apply(v, 3);
+    FV_CHECK(v[0] == 1.0f && v[1] == 1.5f && std::isnan(v[2]));
+
+    // An unsigned 32-bit image, its blank value and header.
+    Metadata md;
+    md.append({"BZERO", "2147483648", ""});
+    md.append({"GAIN", "2", ""});
+    const auto doc = image(300, 200, [](double x, double y) { return (x + 300 * y) * 65536 + 32768; }, md, dip::DT_UINT32);
+    doc->setBlankValue(65536.0 + 32768);
+    const auto out = divide.apply(*doc);
+    FV_CHECK(out->image().DataType() == dip::DT_SFLOAT && !out->blankValue());
+    const PlaneView view = planeView(*out);
+    FV_CHECK(sampleAt(view, 0, 0) == 0.5 && !sampleAt(view, 1, 0) && sampleAt(view, 299, 199) == 59999.5);
+    FV_CHECK(doc->image().DataType() == dip::DT_UINT32);   // not changed itself
+    FV_CHECK(!out->metadata().value("BZERO") && out->metadata().number("GAIN") == 2.0);
+    FV_CHECK(out->metadata().value("HISTORY").value_or("").find("x / 65536") != std::string::npos ||
+             out->metadata().records().back().comment.find("x / 65536") != std::string::npos);
+
+    // From several threads at once.
+    std::vector<std::thread> pool;
+    std::atomic<int> wrong{0};
+    for (int t = 0; t < 4; ++t)
+        pool.emplace_back([&, t] {
+            for (int k = 0; k < 200; ++k) {
+                float one = static_cast<float>(65536 * (t + k));
+                divide.apply(&one, 1);
+                if (one != static_cast<float>(t + k)) ++wrong;
+            }
+        });
+    for (std::thread& t : pool) t.join();
+    FV_CHECK(wrong == 0);
+
+    // Only x, pixel by pixel.
+    const auto refused = [](const char* text, const std::string& why) {
+        try {
+            const PixelExpression e(text);
+        } catch (const MathError& e) {
+            return std::string(e.what()).find(why) != std::string::npos;
+        }
+        return false;
+    };
+    FV_CHECK(refused("x - mean(x)", "pixel by pixel"));
+    FV_CHECK(refused("x - dark", "not dark"));
+    FV_CHECK(refused("x * x.GAIN", "header"));
+    FV_CHECK(refused("x['AMPE']", "layers"));
+    FV_CHECK(refused("3 + 4", "must use x"));
+    FV_CHECK_THROWS(PixelExpression("x /"), MathError);
+}
+
 } // namespace
 
 int main() {
@@ -365,5 +421,6 @@ int main() {
     fv::test::run("mosaics", testMosaics);
     fv::test::run("layer selector", testLayerSelector);
     fv::test::run("threads", testThreads);
+    fv::test::run("an image's own values", testPixelExpression);
     return fv::test::report();
 }

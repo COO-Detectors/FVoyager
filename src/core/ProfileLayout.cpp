@@ -1,5 +1,6 @@
 #include "fv/core/ProfileLayout.h"
 
+#include "fv/core/ImageMath.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/Profile.h"
 
@@ -705,6 +706,24 @@ std::optional<ProfileSections> ProfileSections::of(const Profile& profile) {
         out.ignore.push_back(keyword.toStdString());
     }
     return out;
+}
+
+std::optional<ProfileValues> ProfileValues::of(const Profile& profile) {
+    const QJsonValue v = profile.data().value(qs("values"));
+    if (v.isUndefined()) return std::nullopt;
+    const std::string where = profile.id() + ": values";
+    if (!v.isObject()) fail(where, "must be a table");
+    const QJsonObject values = v.toObject();
+    for (auto it = values.begin(); it != values.end(); ++it)
+        if (it.key() != qs("expression"))
+            fail(where, "unknown setting \"" + it.key().toStdString() + "\" (expression)");
+    const QString expression = values.value(qs("expression")).toString().trimmed();
+    if (expression.isEmpty()) fail(where + ".expression", "must be an expression such as \"x / 65536\"");
+    try {
+        return ProfileValues{math::PixelExpression(expression.toStdString()).text()};
+    } catch (const math::MathError& e) {
+        fail(where + ".expression", e.what());
+    }
 }
 
 std::optional<ProfileLabels> ProfileLabels::of(const Profile& profile) {

@@ -73,6 +73,17 @@ private:
     std::string displayName_;
 };
 
+/// What an instrument profile's `[values]` did to a layer's pixels.
+struct LayerValues {
+    std::string expression;    ///< as the profile gives it, e.g. "x / 65536"
+    std::string profile;       ///< its name
+    bool applied = true;       ///< false: the values are as stored in the file
+    std::string problem = {};  ///< why it could not be applied; empty if it was switched off
+    /// The expression the values went through; empty: as stored.
+    std::string appliedExpression() const { return applied ? expression : std::string(); }
+    friend bool operator==(const LayerValues&, const LayerValues&) = default;
+};
+
 struct FV_CORE_EXPORT Layer {
     std::string name;   ///< e.g. EXTNAME "Segment05"
     SourceRef source;
@@ -96,6 +107,8 @@ struct FV_CORE_EXPORT Layer {
     /// from an instrument profile's `[sections]`: not used as regions, for
     /// trimming or by tools that look for the overscan or data section.
     std::vector<std::string> ignoredSections = {};
+    /// The profile's expression for its values, applied or not; unset: none.
+    std::optional<LayerValues> values = std::nullopt;
 
     std::size_t width() const { return document ? document->width() : remote ? remote->width() : 0; }
     std::size_t height() const { return document ? document->height() : remote ? remote->height() : 0; }

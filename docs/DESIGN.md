@@ -838,6 +838,44 @@ As written (step 5):
   between runs, and `open_file` (server and Python) takes one file at a
   time.
 
+As written (a profile's expression for the values, asked for 2026-12-26):
+the user wanted Archon's 32-bit HDR words in 16-bit units without the
+Archon plugin.
+- `[values] expression = "x / 65536"`, read by `ProfileValues::of`, which
+  compiles it, so a bad one is reported with where it is wrong.
+- `math::PixelExpression` (`ImageMath.h`): Image Math's parser and kernel
+  for one input, `x`, without reductions, header values, layer selectors
+  or other inputs, so any part of an image can be computed by itself. It
+  applies to an `ImageDocument` (through `evaluate`, on several threads)
+  or to a float buffer; compiled kernels are kept for reuse, one per
+  thread at a time.
+- The image is changed, not copied to a second target (decided with the
+  user: less memory, and everything downstream works unchanged), and the
+  stored values are not kept. The result is float32. There is no
+  condition on which images: a profile is for one kind of file, so files
+  that need none get another profile. The layout's `exclude`d HDUs are
+  left as stored: they are not images of the detector, so their values
+  mean something else (DTU's `ARCHON_RAW` holds samples from before CDS,
+  always 16-bit integers whatever the frame's pixel type). Archon's
+  plugin rescales only uint32 frames, so it does not divide a corrected
+  one again.
+- `MainWindow::applyProfileValues` runs in `loadTarget`, on the loading
+  thread: documents at once, an image read in parts through
+  `FilePixels::corrected` (every read goes through the expression, before
+  tiles are averaged), and a mosaic's pending layers in `readPending`.
+- `Layer::values` (`LayerValues`) says what was done: the expression, the
+  profile, and whether it was applied, switched off, or failed and why.
+  The status bar's text comes from it, and the header has a HISTORY card,
+  which clients see too.
+- *Apply Expression* is `FileState::valuesAsStored`, left out of
+  `FileMemory`, and set back when the file is loaded with no target
+  showing it.
+- `ViewRecord::values` is the expression the recorded levels went with;
+  they are dropped when it is not the one applied now, and Keep View does
+  not carry them across switching it on or off.
+- Not done: files on a server (no profiles there yet, step 6), header
+  values and other HDUs in the expression.
+
 As written (layer outlines and labels, asked for 2026-12-24): the user
 wanted to see which layer each part of a mosaic came from, without the
 full (file-prefixed) layer names crowding the canvas.
