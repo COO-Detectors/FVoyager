@@ -1408,6 +1408,11 @@ fv::ViewRecord MainWindow::captureRecord() const {
     return r;
 }
 
+fv::ViewRecord MainWindow::captureOwnRecord() const {
+    fv::ViewRecord r = captureRecord();
+    return carried_ ? fv::ownRecord(r, *carried_) : r;
+}
+
 fv::KeepFrame MainWindow::keepFrame(const fv::Frame& frame) {
     fv::KeepFrame k;
     k.bounds = frame.bounds();
@@ -1430,8 +1435,9 @@ void MainWindow::leaveShown() {
     leaving_.reset();
     leftKey_.clear();
     if (imageView_->frame().empty()) return;
-    fv::ViewRecord record = captureRecord();
-    leaving_ = Leaving{record, keepFrame(imageView_->frame())};
+    leaving_ = Leaving{captureRecord(), keepFrame(imageView_->frame())};
+    fv::ViewRecord record = captureOwnRecord();
+    carried_.reset();
     leftKey_ = key;
     if (key.startsWith(QLatin1String("target:"))) {
         const std::string name = key.mid(7).toStdString();
@@ -1460,10 +1466,12 @@ QString MainWindow::enterShown(const QString& key, bool allowKeep) {
     shownKey_ = key;
 
     fv::ViewRecord record = recordFor(key);
+    carried_.reset();
     QString note;
     if (keepView_ && allowKeep && leaving_) {
         const fv::KeepResult kept =
             fv::keepView(record, leaving_->record, leaving_->frame, keepParts_, keepFrame(imageView_->frame()));
+        if (!kept.kept.empty()) carried_ = fv::CarriedView{record, {}, kept.kept};
         record = kept.record;
         QStringList keptWords, notKeptWords;
         for (fv::KeepPart part : kept.kept) keptWords << keepPartWord(part);
@@ -1473,10 +1481,11 @@ QString MainWindow::enterShown(const QString& key, bool allowKeep) {
             note += (note.isEmpty() ? QString() : QStringLiteral("; ")) +
                     tr("not kept (they do not apply here): %1").arg(notKeptWords.join(QStringLiteral(", ")));
         if (kept.replaced && key.startsWith(QLatin1String("target:")))
-            note += tr(", replacing this target's own settings");
+            note += tr(", over this target's own settings");
     }
     leaving_.reset();
     applyRecord(record);
+    if (carried_) carried_->shown = captureRecord();
     if (pluginHost_) pluginHost_->notifyShownEntryChanged();   // PluginMemory's Entry scope
     // A target's store follows what is shown (unset parts took the window's).
     if (key.startsWith(QLatin1String("target:")))
@@ -1563,6 +1572,14 @@ void MainWindow::setKeepView(bool on) {
         keepViewAction_->setChecked(on);
     }
     QSettings().setValue(QStringLiteral("view/keep"), on);
+    // Off: the target shown gets its own look back at once.
+    if (!on && carried_ && !imageView_->frame().empty()) {
+        const fv::ViewRecord own = captureOwnRecord();
+        carried_.reset();
+        applyRecord(own);
+        if (shownKey_.startsWith(QLatin1String("target:")))
+            remote_->storeTargetSettings(shownKey_.mid(7).toStdString(), shownFrameSettings());
+    }
     if (remote_) remote_->setKeepView(keepView_, fv::keepPartIds(keepParts_));
 }
 
@@ -1735,6 +1752,7 @@ void MainWindow::targetRenamed(const QString& from, const QString& to) {
 void MainWindow::clearView() {
     shownKey_.clear();
     leaving_.reset();
+    carried_.reset();
     imageView_->setFrame(fv::Frame{});
     header_->setMetadata(fv::Metadata{});
     baseRegions_.clear();

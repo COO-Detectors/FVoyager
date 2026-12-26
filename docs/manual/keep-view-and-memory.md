@@ -17,6 +17,19 @@ what was kept. Image ▸ Swap with Previous (Ctrl+B) jumps back to the
 previous HDU or target, so pressing it again blinks between the two.
 Keep View and its parts are saved between runs.
 
+Each target still has a look of its own: what Keep View carries to it is
+only laid over that. Turn Keep View off and the target shown gets its own
+look back at once, the others when you go to them. Something you change
+yourself while Keep View is on becomes that target's own. A target that had
+no look of its own yet, because it is shown for the first time, takes the
+one carried to it.
+
+So to compare two targets on very different scales, turn Keep View off, set
+up each one's levels and colours, and flip between them with Ctrl+B. To see
+both with the same colours, turn it on (Ctrl+K), with just *Levels* and
+*Stretch and Colour Map* ticked under *Keep View Parts* if the zoom and the
+rest should stay each target's own.
+
 ## Memory
 
 A file opened again comes back as you left it: each HDU and

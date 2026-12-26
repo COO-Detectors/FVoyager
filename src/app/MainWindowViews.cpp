@@ -48,6 +48,7 @@ void MainWindow::exchangeViewState(ViewState& state) {
     using std::swap;
     swap(shownKey_, state.shownKey);
     swap(previousKey_, state.previousKey);
+    swap(carried_, state.carried);
     swap(trims_, state.trims);
     swap(trimBase_, state.trimBase);
     swap(baseRegions_, state.baseRegions);
@@ -191,11 +192,11 @@ void MainWindow::connectView(ui::ImageView* view) {
 
 void MainWindow::recordShown() {
     if (shownKey_.isEmpty() || imageView_->frame().empty()) return;
-    fv::ViewRecord record = captureRecord();
+    fv::ViewRecord record = captureOwnRecord();
     if (shownKey_.startsWith(QLatin1String("target:"))) {
         const std::string name = shownKey_.mid(7).toStdString();
         rememberEntry(name, &record);   // a file's entry: for the file, between runs too
-        remote_->storeTargetSettings(name, record.settings);
+        remote_->storeTargetSettings(name, shownFrameSettings());   // still on screen, in its view
         record.settings = {};
     }
     records_[shownKey_] = std::move(record);

@@ -397,6 +397,9 @@ private:
     static QString targetKey(const std::string& name);
     /// What the window shows now, as a record (trims, turns, world included).
     fv::ViewRecord captureRecord() const;
+    /// The same as the target's own record: without what Keep View carried
+    /// over and nobody has changed since.
+    fv::ViewRecord captureOwnRecord() const;
     static fv::KeepFrame keepFrame(const fv::Frame& frame);
     /// Before the window moves on: records what it shows under shownKey_
     /// (a target's trims, turns and world settings go to the remote store)
@@ -532,6 +535,7 @@ private:
         QString windowTitle;
         QString shownKey;
         QString previousKey;
+        std::optional<fv::CarriedView> carried;
         std::vector<fv::Trim> trims;
         std::vector<std::pair<const void*, std::optional<fv::PixelRect>>> trimBase;
         std::vector<fv::Region> baseRegions;
@@ -755,6 +759,7 @@ private:
         fv::KeepFrame frame;
     };
     std::optional<Leaving> leaving_;   // what Keep View keeps, until enterShown()
+    std::optional<fv::CarriedView> carried_;   // what Keep View put over the shown target's own look
     bool keepView_ = false;
     unsigned keepParts_ = fv::kAllKeepParts;
     QAction* keepViewAction_ = nullptr;
