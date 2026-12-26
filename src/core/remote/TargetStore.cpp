@@ -1214,16 +1214,9 @@ std::optional<int> TargetStore::entryOf(const io::ImageFile& file, const std::op
 
 std::optional<int> TargetStore::entryToOpen(const io::ImageFile& file, const std::optional<int>& hdu,
                                             const std::string& name, bool together) {
-    const int image = file.defaultImageHdu();
-    if (const std::optional<int> entry = entryOf(file, hdu, name)) {
-        const io::ImageFileEntry& e = file.hdus()[static_cast<std::size_t>(*entry)];
-        if (!e.hasImageData() && image >= 0)
-            throw badRequest("entry " + std::to_string(*entry) + (e.extName.empty() ? "" : " (" + e.extName + ")") +
-                             " holds no image");
-        return entry;
-    }
+    if (const std::optional<int> entry = entryOf(file, hdu, name)) return entry;
     if (together && io::mosaicHdus(file).size() > 1) return std::nullopt;
-    if (image >= 0) return image;
+    if (const int image = file.defaultImageHdu(); image >= 0) return image;
     if (const int table = file.firstTableHdu(); table >= 0) return table;
     throw badRequest(file.path() + " contains no image or table data");
 }

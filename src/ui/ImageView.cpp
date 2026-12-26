@@ -292,9 +292,15 @@ void ImageView::setReading(Reading reading) {
     if (reading == reading_) return;
     // The ring stands where "No image loaded" would, which is no longer so.
     if ((reading == Reading::ForThisView) != (reading_ == Reading::ForThisView))
-        canvas_->setPlaceholderText(reading == Reading::ForThisView ? QStringLiteral(" ") : QString());
+        canvas_->setPlaceholderText(reading == Reading::ForThisView ? QStringLiteral(" ") : emptyText_);
     reading_ = reading;
     updateLoadingRing();
+}
+
+void ImageView::setEmptyText(const QString& text) {
+    if (text == emptyText_) return;
+    emptyText_ = text;
+    if (reading_ != Reading::ForThisView) canvas_->setPlaceholderText(text);
 }
 
 void ImageView::updateLoadingRing() {

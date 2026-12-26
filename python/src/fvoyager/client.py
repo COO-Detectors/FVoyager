@@ -1862,7 +1862,8 @@ class Viewer:
         extensions. `hdu`: that entry (see list_hdus()), by index or by name
         (an EXTNAME such as "AMPE", an HDF5 path such as "/exposure/ccd5"); None: all image HDUs as one
         frame if there are several (by DETSEC, else a grid), else the
-        default image. Pixels stay on the server: use the target's tiles(),
+        default image. An entry without an image (a table, an HDF5 group)
+        gives a target with no layers. Pixels stay on the server: use the target's tiles(),
         histogram(), raster() etc., or data() to fetch them all."""
         request = pb.Request()
         o = request.open_file

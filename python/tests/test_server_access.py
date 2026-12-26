@@ -295,6 +295,8 @@ def test_entries_by_name(viewer, files):
     assert header["EXTNAME"] == "AMPA" and header["NAXIS1"] == "5"
     primary = {k: v for k, v, _ in viewer.read_header(path)}
     assert primary["INSTRUME"] == "TESTCAM"
+    empty = viewer.open_file(path, name="b", hdu=0)   # the primary HDU: no image
+    assert empty.info().hdu == 0 and list(empty.info().layers) == []
     with pytest.raises(fv.FVoyagerError, match="no entry named AMPX"):
         viewer.open_file(path, hdu="AMPX")
     with pytest.raises(fv.FVoyagerError):

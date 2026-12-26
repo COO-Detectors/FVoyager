@@ -1917,7 +1917,8 @@ to the image it was drawn on.
     loads its own settings unless Keep View carries them, same-sized
     entries keep zoom and pan, and Swap with Previous returns to the
     previous entry (`previousEntry_`).
-  - A file with no image (only tables) is a target with an empty frame;
+  - A file with no image (only tables), or an entry without one asked for
+    by itself (a table, an HDF5 group), is a target with an empty frame;
     `showFileWithoutImage` shows its HDU list, header and Table plugin
     (a server's: its HDU list and header, from the server).
     `TargetStore::entryToOpen` is the one rule for what a file opens as,
@@ -4353,7 +4354,9 @@ Steps:
   picking an image entry, Next/Previous HDU, or Show All HDUs as Mosaic
   reopen the target on the server under the same name, and the update
   event brings the new geometry. A header-only entry shows its header
-  (`read_header`); a table's rows are not shown yet, only its header. Not
+  (`read_header`); a table's rows are not shown yet, only its header.
+  Double-clicking one in the Servers dock opens it, as any entry: the
+  target's frame is then empty and the canvas says so. Not
   yet tried in the GUI.
 - Python client: `Viewer.list_files`, `list_hdus` and `open_file`;
   `Target.geometry` (`LayerGeometry` with the pyramid's level sizes,

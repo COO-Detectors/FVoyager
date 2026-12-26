@@ -226,6 +226,8 @@ private:
     void showMirrorHdus();
     /// HDU list selection for the mirror on screen.
     void selectMirrorHdu(int hdu);
+    /// What the canvas says when it shows `entry`, which has no image.
+    static QString noImageText(const io::ImageFileEntry& entry);
     /// Reopens the mirror's file on its server: `hdu` only, or unset: all.
     void reopenMirror(const QString& name, std::optional<int> hdu);
 
@@ -735,6 +737,7 @@ private:
                                                           // frame shown; 0: not known (an older server)
     };
     std::map<QString, Mirror> mirrors_;   // by local target name
+    std::uint64_t headerAsks_ = 0;        // selectMirrorHdu calls: only the latest one's header is shown
     QSet<QString> staleMirrors_;          // updated on their servers, refetch pending
     QString viewerName_;          // requested with --name
     bool remoteDisabled_ = false;   // --no-remote

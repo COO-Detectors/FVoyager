@@ -271,9 +271,9 @@ public:
     /// What opening `file` shows, wherever it is opened: the entry named
     /// (as entryOf); else, if `together` and it has several images, all of
     /// them as one frame (nullopt); else its default image; else its first
-    /// table (a catalogue: a target with an empty frame). Throws
-    /// RemoteError(BadRequest) if there is nothing to show, or for an entry
-    /// without an image in a file that has images.
+    /// table. An entry without an image (a table, an HDF5 group) is a target
+    /// with an empty frame, whose header there is to show. Throws
+    /// RemoteError(BadRequest) if there is no such entry, or nothing to show.
     static std::optional<int> entryToOpen(const io::ImageFile& file, const std::optional<int>& hdu,
                                           const std::string& name, bool together);
     /// Inputs resolve as pullFrame does (targets, or the window's file by
