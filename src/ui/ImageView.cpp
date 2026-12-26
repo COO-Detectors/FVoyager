@@ -320,6 +320,7 @@ void ImageView::setFrame(fv::Frame frame, bool resetView) {
     updateLoadingRing();
     updateWorld();
     plane_ = 0;
+    lut_->forgetZoom();
     views_.clear();
     pyramids_.clear();
     layerLevels_.clear();
@@ -706,7 +707,12 @@ void ImageView::updateHistogram() {
         lut_->clearHistogram();
         return;
     }
-    lut_->setHistogram(fv::computeHistogram(views, stats.min, stats.max, kHistogramBins));
+    fv::AutoLevels bulk;   // tails left out: hot pixels, stars, dead columns
+    bulk.mode = fv::AutoLevelMode::Percentile;
+    bulk.lowPercent = 0.5;
+    bulk.highPercent = 99.5;
+    lut_->setHistogram(fv::computeHistogram(views, stats.min, stats.max, kHistogramBins),
+                       fv::autoLevels(views, bulk));
     updateDetailHistogram();
 }
 

@@ -794,7 +794,7 @@ void MainWindow::rememberAll() {
     for (const remote::Target& t : remote_->store().all()) {
         if (t.file.empty()) continue;
         if (shownKey_ == targetKey(t.name) && !imageView_->frame().empty()) {
-            const fv::ViewRecord current = captureRecord();
+            const fv::ViewRecord current = captureOwnRecord();
             rememberEntry(t.name, &current);
         } else {
             rememberEntry(t.name);
@@ -949,7 +949,7 @@ void MainWindow::finishReload(const QString& name, const QStringList& paths, std
     if (shown) {
         leaveShown();
         reenterTarget_ = true;
-        if (const auto it = records_.find(key); it != records_.end()) oldView = it->second.view;
+        if (leaving_) oldView = leaving_->record.view;
     } else {
         rememberEntry(n);
     }

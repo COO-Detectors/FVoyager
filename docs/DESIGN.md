@@ -2121,6 +2121,14 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   rubber-band mode (box zoom with a Zoom Back history, right-drag scroll)
   is chosen from the same menu; the mode is global and saved
   (`plots/navigation` in QSettings).
+- **The levels histogram's range** (2026-12-26): `fv::histogramRange(bulk,
+  levels)` gives what its value axis spans, from the 0.5–99.5 % range of the
+  pixels and the levels: both, unless the pixels would get less than a
+  quarter of the height (then the pixels alone) or the levels less than a
+  tenth (then five times their width). It is worked out anew with each
+  histogram, and with new levels only when they leave it or become a
+  sliver. Counts for the part shown are made as for a zoom by hand
+  (`viewRangeChanged`). A zoom by hand holds until another image is shown.
 - **Bundled plugins** (`plugins/`, `fv_add_plugin()` in
   `cmake/FVPlugins.cmake`, `FV_BUILD_PLUGINS`): *cutline*, *histogram*,
   *fft*, *table*, *overscan*, *spacenav*, *ccdregions* and *archon*,
@@ -3148,7 +3156,12 @@ before/after pair at the same zoom, levels and trims.
   map, trims, turns and world settings stay as the window has them (and
   are then written to the new record).
 - **Keep View on:** for each checked part the window's value carries over,
-  replacing that part of the new target's record. Unchecked parts load
+  laid over that part of the new target's record, which it does not
+  replace (since 2026-12-26; before, flipping with Keep View on lost each
+  target's own look): `CarriedView` keeps the record and what was shown,
+  and `ownRecord()` puts back, on leaving, every value nobody has changed
+  since. Turning Keep View off puts them back on screen at once. A target
+  without a value of its own takes the carried one. Unchecked parts load
   from the record as with Keep View off. Each part carries over only where
   it can apply:
   - *View*: only when the geometry matches; otherwise the view is fitted
