@@ -4593,9 +4593,9 @@ Steps:
       file, so files that need no correction get a profile without the
       expression. `[match]` can tell them apart where a header does, such
       as `BITPIX` in FITS; otherwise the profile is chosen by hand.
+    - The result is float32. For Archon's HDR frames that means 16-bit
+      units with the fraction kept, as the Archon plugin gives.
     To decide:
-    - the result's type: float32 in 16-bit units keeps the fraction (as the
-      Archon plugin does), uint16 is half the size but rounds and clips;
     - what it may use besides the pixels: header values, and other HDUs;
     - large images read in parts, where it has to run on each tile and
       overview, so only expressions that work pixel by pixel fit; and files
