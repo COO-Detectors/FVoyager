@@ -1,5 +1,7 @@
 #include "fv/core/Series.h"
 
+#include "fv/core/Error.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -46,7 +48,7 @@ std::optional<double> Series::equalStep() const {
 }
 
 void Series::check() const {
-    const auto fail = [this](const std::string& what) { throw std::invalid_argument(title + ": " + what); };
+    const auto fail = [this](const std::string& what) { throw InvalidInput(title + ": " + what); };
     if (const auto* steps = std::get_if<Steps>(&position)) {
         if (!std::isfinite(steps->start) || !(steps->step > 0.0) || !std::isfinite(steps->step))
             fail("the step between points must be more than 0");
@@ -68,10 +70,10 @@ void Series::check() const {
 }
 
 EqualSamples equalSamples(const Series& series) {
-    if (series.size() < 2) throw std::invalid_argument(series.title + " has too few samples");
+    if (series.size() < 2) throw InvalidInput(series.title + " has too few samples");
     const std::optional<double> step = series.equalStep();
     if (!step)
-        throw std::invalid_argument(series.title + " is not equally spaced in " +
+        throw InvalidInput(series.title + " is not equally spaced in " +
                                     (series.x.name.empty() ? std::string("x") : series.x.name));
     EqualSamples out{series.values.vector(), *step};
     for (std::size_t i = 0; i < series.excluded.size(); ++i)

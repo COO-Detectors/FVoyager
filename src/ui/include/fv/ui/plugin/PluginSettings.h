@@ -61,7 +61,7 @@ public:
     PluginMemory(PluginHost& host, QString pluginId);
 
     /// False while no entry of a local file is shown (nothing, a table only,
-    /// a remote target) or memory is turned off (Settings ▸ Memory): values
+    /// a remote target) or memory is turned off (Settings ▸ Files): values
     /// read as undefined and writes are dropped.
     bool available() const;
     /// The value saved under `key`; undefined (QJsonValue::Undefined) if none.

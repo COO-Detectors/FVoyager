@@ -21,6 +21,9 @@ namespace fvpb = ::fvoyager::v1;
 fvpb::Error::Code toPb(RemoteError::Code code);
 RemoteError::Code fromPb(fvpb::Error::Code code);
 
+/// The name of the request's body field ("open_file"); "" if it has none.
+std::string requestName(const fvpb::Request& request);
+
 fvpb::TargetChanged::Kind toPb(TargetEvent event);
 TargetEvent fromPb(fvpb::TargetChanged::Kind kind);
 

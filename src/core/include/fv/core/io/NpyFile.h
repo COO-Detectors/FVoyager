@@ -8,21 +8,21 @@
 // (versions 1.0, 2.0 and 3.0; plain dtypes only, no structured or object
 // arrays).
 
+#include "fv/core/Error.h"
 #include "fv/core/export.h"
 #include "fv/core/io/ImageFile.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace fv::io {
 
-class FV_CORE_EXPORT NpyError : public std::runtime_error {
+class FV_CORE_EXPORT NpyError : public Failure {
 public:
-    using std::runtime_error::runtime_error;
+    using Failure::Failure;
 };
 
 /// The header of a .npy file.

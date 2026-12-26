@@ -4,7 +4,10 @@
 #include "testing.h"
 
 #include "fv/core/remote/ArrayCodec.h"
+#include "fv/core/BuildInfo.h"
+#include "fv/core/Error.h"
 #include "fv/core/remote/ConnectionFile.h"
+#include "fv/core/remote/InternalError.h"
 #include "fv/core/remote/RemoteClient.h"
 #include "fv/core/remote/RemoteServer.h"
 #include "fv/core/remote/RemoteTileSource.h"
@@ -12,6 +15,7 @@
 #include "fv/core/ColorMapFile.h"
 #include "fv/core/ColorMapLibrary.h"
 #include "fv/core/Wcs.h"
+#include "fv/core/io/FitsFile.h"
 
 #include <hdf5.h>
 #include <zmq.hpp>
@@ -32,6 +36,7 @@
 #include <limits>
 #include <mutex>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -808,6 +813,58 @@ void testServer() {
 }
 
 // `fvoyager FILE...` handing its files to a running viewer.
+void testReportable() {
+    FV_CHECK(!fv::isReportable(fv::InvalidInput("x")));
+    FV_CHECK(!fv::isReportable(fv::Failure("x")));
+    FV_CHECK(!fv::isReportable(fv::io::FitsError("x", 104)));
+    FV_CHECK(!fv::isReportable(RemoteError(RemoteError::Code::NotFound, "x")));
+    FV_CHECK(!fv::isReportable(ReplyError(RemoteError::Code::Internal, "x")));
+    FV_CHECK(fv::isReportable(RemoteError(RemoteError::Code::Internal, "x")));
+    FV_CHECK(fv::isReportable(std::out_of_range("x")));   // does not say: a bug
+}
+
+void testInternalErrors() {
+    TargetStore store;
+    store.setPluginHandler([](const std::string&, const std::string& method, const std::string&) -> PluginResult {
+        if (method == "ordinary") throw RemoteError(RemoteError::Code::BadRequest, "no");
+        if (method == "input") throw fv::InvalidInput("no ROI named x");
+        if (method == "failure") throw fv::Failure("disk full");
+        if (method == "relayed") throw ReplyError(RemoteError::Code::Internal, "no answer");
+        throw std::out_of_range("index 7");
+    });
+    ServerOptions options;
+    options.publishConnectionFile = false;
+    RemoteServer server(store, {}, options);
+    RemoteClient client(server.connection(), std::chrono::milliseconds(5000));
+    std::mutex mutex;
+    std::vector<InternalError> seen;
+    setInternalErrorHandler([&](const InternalError& e) {
+        const std::lock_guard lock(mutex);
+        seen.push_back(e);
+    });
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "ordinary"); }) == RemoteError::Code::BadRequest);
+    // What the exception types call ordinary is told to nobody.
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "input"); }) == RemoteError::Code::BadRequest);
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "failure"); }) == RemoteError::Code::BadRequest);
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "relayed"); }) == RemoteError::Code::Internal);
+    {
+        const std::lock_guard lock(mutex);
+        FV_CHECK(seen.empty());
+    }
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "bug"); }) == RemoteError::Code::Internal);
+    setInternalErrorHandler({});
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "bug"); }) == RemoteError::Code::Internal);   // told to nobody
+    // Both ends are this program: told by the server, then by the client.
+    const std::lock_guard lock(mutex);
+    FV_CHECK(seen.size() == 2);
+    for (const InternalError& e : seen) {
+        FV_CHECK(e.message == "index 7");
+        FV_CHECK(e.exception.find("out_of_range") != std::string::npos);
+        FV_CHECK(e.request == "call_plugin");
+        FV_CHECK(e.version == fv::version());
+    }
+}
+
 void testOpenInWindow() {
     TargetStore store;
     ManualDispatcher host;
@@ -2273,6 +2330,8 @@ int main() {
     fv::test::run("colour maps over the server", testColorMapsOverServer);
     fv::test::run("server", testServer);
     fv::test::run("open in window", testOpenInWindow);
+    fv::test::run("which errors are reportable", testReportable);
+    fv::test::run("internal errors", testInternalErrors);
     fv::test::run("server latest wins", testServerLatestWins);
     fv::test::run("server refuses non-local bind", testServerRefusesNonLocal);
     fv::test::run("tiles from the store", testTilesFromStore);

@@ -1,5 +1,6 @@
 #include "fv/core/ProfileLayout.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/ImageMath.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/Profile.h"
@@ -22,7 +23,7 @@ namespace fv {
 namespace {
 
 [[noreturn]] void fail(const std::string& where, const std::string& what) {
-    throw std::runtime_error(where + ": " + what);
+    throw Failure(where + ": " + what);
 }
 
 QString qs(const char* s) { return QString::fromLatin1(s); }
@@ -78,7 +79,7 @@ std::optional<long long> asInteger(const QString& s) {
 } // namespace
 
 HeaderTemplate::HeaderTemplate(const QString& text) {
-    auto bad = [](const char* what) { throw std::invalid_argument(what); };
+    auto bad = [](const char* what) { throw InvalidInput(what); };
     if (text.trimmed().isEmpty()) bad("is empty");
     qsizetype i = 0;
     while (i < text.size()) {

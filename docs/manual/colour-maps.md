@@ -25,5 +25,5 @@ name (a ParaView file by its own `Name`); files added, edited or removed
 show up straight away. *Export Colour Map…* saves the
 map shown as a ParaView JSON file anywhere, which ParaView opens too.
 Names of presets, and names ending in `_r`, cannot be used. Set
-File ▸ Settings ▸ *Background* to the colour map's low end to have the
+File ▸ Settings ▸ Display ▸ *Background* to the colour map's low end to have the
 area around the image follow.

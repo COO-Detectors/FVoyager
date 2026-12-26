@@ -57,7 +57,7 @@ public:
 
     /// Fill the stretched histogram's bins with the colour map's colour at
     /// their height (default), or in one neutral colour. For every editor:
-    /// a preference (Settings ▸ Canvas), applied to all at once.
+    /// a preference (Settings ▸ Display), applied to all at once.
     static void setColoredHistogram(bool colored);
     static bool coloredHistogram();
 

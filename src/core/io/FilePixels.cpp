@@ -2,6 +2,7 @@
 
 #include "../TileCache.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/Analysis.h"
 #include "fv/core/Fourier.h"
 #include "fv/core/ImageMath.h"
@@ -534,11 +535,11 @@ std::shared_ptr<FrameServer> FilePixels::server() const {
 
 std::shared_ptr<ImageDocument> FilePixels::readCutout(const PixelRect& wanted, std::size_t plane) const {
     const PixelRect r = wanted.intersected(tiledPixels());
-    if (r.empty()) throw std::runtime_error("no pixels of " + displayName() + " there");
+    if (r.empty()) throw Failure("no pixels of " + displayName() + " there");
     const auto w = static_cast<std::size_t>(r.width()), h = static_cast<std::size_t>(r.height());
     const std::size_t bytes = w * h * sizeof(float);
     if (bytes > ReadLimits::current().wholeLimit())
-        throw std::runtime_error(tooLargeMessage("The part of " + displayName() + " needed", bytes));
+        throw Failure(tooLargeMessage("The part of " + displayName() + " needed", bytes));
     dip::Image image({w, h}, 1, dip::DT_SFLOAT);
     {
         const FileCache::Lease file = FileCache::shared().open(path_);
@@ -601,7 +602,7 @@ dip::Image FilePixels::tile(std::size_t plane, const PixelRect& shown, std::size
 }
 
 std::shared_ptr<ImageDocument> FilePixels::readWhole() const {
-    if (bytes_ > ReadLimits::current().wholeLimit()) throw std::runtime_error(tooLargeMessage(displayName(), bytes_));
+    if (bytes_ > ReadLimits::current().wholeLimit()) throw Failure(tooLargeMessage(displayName(), bytes_));
     const FileCache::Lease file = FileCache::shared().open(path_);
     const std::shared_ptr<ImageDocument> image = file->readImage(hdu_);
     return values_ ? values_->apply(*image) : image;

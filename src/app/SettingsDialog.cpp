@@ -1,11 +1,13 @@
 #include "SettingsDialog.h"
 
 #include "AppConfig.h"
+#include "CrashReports.h"
 
 #include "fv/core/io/FilePixels.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <string>
@@ -26,6 +28,9 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QFormLayout>
+#include <QStyle>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -51,6 +56,7 @@ AppSettings AppSettings::load() {
     s.openFilesMemoryMB = static_cast<int>(intOf("files.memory_mb"));
     s.readInPartsPercent = c.getDouble("files.read_in_parts");
     s.wholeReadPercent = c.getDouble("files.whole_read_limit");
+    s.sendReports = c.getString("reports.send");
     if (c.getString("canvas.background") == "colormap") s.background.mode = fv::ui::CanvasBackground::Mode::ColorMapLow;
     const QColor colour(QString::fromStdString(c.getString("canvas.background_color")));
     if (colour.isValid()) s.background.color = colour;
@@ -73,6 +79,7 @@ QString AppSettings::save() const {
     v["files.memory_mb"] = Value(std::int64_t(openFilesMemoryMB));
     v["files.read_in_parts"] = Value(readInPartsPercent);
     v["files.whole_read_limit"] = Value(wholeReadPercent);
+    v["reports.send"] = Value(sendReports);
     v["canvas.background"] =
         Value(std::string(background.mode == fv::ui::CanvasBackground::Mode::ColorMapLow ? "colormap" : "color"));
     v["canvas.background_color"] = Value(background.color.name().toStdString());
@@ -313,6 +320,22 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     memoryLayout->addWidget(memoryHelp);
     memoryLayout->addLayout(memoryRow);
 
+    // Crash reports (docs/DESIGN.md §10), in builds that can send them.
+    QGroupBox* reportsGroup = nullptr;
+    if (crashReportsAvailable()) {
+        sendReports_ = new QCheckBox(tr("Send crash reports"), this);
+        sendReports_->setChecked(settings_.sendReports == "yes");
+        auto* reportsHelp = new QLabel(crashReportsExplained(), this);
+        reportsHelp->setWordWrap(true);
+        reportsHelp->setForegroundRole(QPalette::PlaceholderText);
+        reportsHelp->setContentsMargins(20, 0, 0, 0);
+        reportsGroup = new QGroupBox(tr("Crash Reports"), this);
+        auto* reportsLayout = new QVBoxLayout(reportsGroup);
+        reportsLayout->addWidget(sendReports_);
+        reportsLayout->addWidget(reportsHelp);
+        markOverridden("reports.send", {sendReports_});
+    }
+
     markOverridden("canvas.live_panning", {livePanning_});
     markOverridden("canvas.background", {backgroundColor_, backgroundColorMap_});
     markOverridden("canvas.background_color", {colorButton_});
@@ -340,18 +363,33 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
+    // Wrapped help texts need their height at the dialog's width, so the tab
+    // that is tallest there sets the dialog's.
+    constexpr int kWidth = 480;
+    auto* tabs = new QTabWidget(this);
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(canvasGroup);
-    layout->addWidget(filesGroup);
-    layout->addWidget(pyramidGroup);
-    layout->addWidget(remoteGroup);
-    layout->addWidget(memoryGroup);
-    layout->addStretch(1);
+    const QMargins margins = layout->contentsMargins();
+    const int inner = kWidth - margins.left() - margins.right();
+    int tallest = 0;
+    const auto addTab = [&](const QString& title, std::initializer_list<QGroupBox*> groups) {
+        auto* page = new QWidget;
+        auto* pageLayout = new QVBoxLayout(page);
+        for (QGroupBox* box : groups)
+            if (box) pageLayout->addWidget(box);
+        pageLayout->addStretch(1);
+        tabs->addTab(page, title);
+        tallest = std::max(tallest, pageLayout->totalHeightForWidth(inner));
+    };
+    addTab(tr("Display"), {canvasGroup, pyramidGroup});
+    addTab(tr("Files"), {filesGroup, memoryGroup});
+    addTab(tr("General"), {remoteGroup, reportsGroup});
+
+    layout->addWidget(tabs, 1);
     layout->addWidget(fileNote);
     layout->addWidget(buttons);
-    // Wrapped help texts need their height at the dialog's width.
-    constexpr int width = 460;
-    resize(width, layout->hasHeightForWidth() ? layout->totalHeightForWidth(width) : sizeHint().height());
+    const int frame = 2 * tabs->style()->pixelMetric(QStyle::PM_DefaultFrameWidth, nullptr, tabs);
+    resize(kWidth, tallest + tabs->tabBar()->sizeHint().height() + frame + fileNote->heightForWidth(inner) +
+                       buttons->sizeHint().height() + 2 * layout->spacing() + margins.top() + margins.bottom());
 }
 
 AppSettings SettingsDialog::settings() const {
@@ -366,6 +404,9 @@ AppSettings SettingsDialog::settings() const {
     s.openFilesMemoryMB = openFilesMemory_->value();
     s.readInPartsPercent = readInParts_->value();
     s.wholeReadPercent = wholeRead_->value();
+    // Left unticked before the question was answered, it is still to be asked.
+    if (sendReports_ && sendReports_->isChecked() != (settings_.sendReports == "yes"))
+        s.sendReports = sendReports_->isChecked() ? "yes" : "no";
     s.pyramid = pyramid_->isChecked();
     s.pyramidMemoryMB = pyramidMemory_->value();
     s.colouredTilesMB = colouredTiles_->value();
