@@ -115,13 +115,33 @@ what they change:
   it, and *Auto* or *Box* replace it. Contrast/bias stays on top of
   whatever the levels are, as in ds9.
 
+## What the levels histogram spans
+
+The value axis scales itself, so that both the pixels and the levels can be
+seen: it covers the middle 99 % of the pixels (0.5–99.5 %) and the levels,
+with a little room. One hot pixel, or another image's levels, therefore does
+not squash the rest into a line.
+
+- Where the levels are much wider than the pixels' values, or lie elsewhere,
+  the axis shows the pixels only. *Auto* brings the levels back to them.
+- Where the levels are a thin slice of the values, as *ZScale* often gives
+  with bright stars, it shows a few widths around the levels.
+- Small arrows at the ends tell what lies beyond: `▲ max 65535` for pixels,
+  `▲ level 40000` for a level.
+
+It is worked out anew for each image, HDU and target, and when the levels
+are moved out of it, but stays put while you drag them within it. Right-click
+the histogram and untick *Automatic range* to have the axis span every value;
+the choice is kept between runs.
+
 ## Zooming the levels histogram
 
 Right-drag on it to zoom the value axis
 about the pointer (drag up to zoom in, down to zoom out) for finer level
 placement; when you let go it is recomputed with full resolution over the
 zoomed range. While zoomed, left-drag outside the level band to pan.
-Right-click (without dragging) → *Reset zoom* returns to the full range.
+Right-click (without dragging) → *Reset zoom* returns to the automatic
+range; so does going to another image.
 
 ## Stretched histogram
 

@@ -35,6 +35,10 @@ class GradientEditor;
 /// axis to switch its labels to compact scientific notation (1.25e4), which
 /// keeps the axis narrow for large or very precise values.
 ///
+/// The value axis scales itself (setAutoRange(), on by default) to the bulk
+/// of the pixels and the levels, see fv::histogramRange(); arrows at its
+/// ends tell of levels and pixels beyond it. Off, it spans every value.
+///
 /// Right-drag on the data histogram zooms its value axis about the press
 /// point (up zooms in, down out); while zoomed, left-drag outside the band
 /// pans. When a zoom or pan ends, viewRangeChanged() asks the owner for a
@@ -46,7 +50,9 @@ class FV_UI_EXPORT HistogramLUTWidget : public QWidget {
 public:
     explicit HistogramLUTWidget(QWidget* parent = nullptr);
 
-    void setHistogram(const fv::Histogram& histogram);
+    /// `bulk`: the range most of the pixels lie in (percentiles), for the
+    /// automatic range; without it, the histogram's own.
+    void setHistogram(const fv::Histogram& histogram, std::optional<fv::Levels> bulk = std::nullopt);
     void clearHistogram();
 
     /// Histogram of stretched values, drawn beside the gradient bar.
@@ -68,12 +74,20 @@ public:
     void setLogCounts(bool log);
     bool logCounts() const { return logCounts_; }
 
-    /// Value range shown on the zoomed data histogram, or nothing when not zoomed.
+    /// The value axis scales itself; saved between runs, for every view
+    /// made from then on.
+    void setAutoRange(bool on);
+    bool autoRange() const { return autoRange_; }
+
+    /// Value range shown on the data histogram when it is not all of it:
+    /// zoomed by hand or by the automatic range.
     std::optional<std::pair<double, double>> zoomRange() const;
     /// Histogram of the zoomed range, drawn instead of the full one while it
     /// covers the view. Ignored when not zoomed.
     void setDetailHistogram(const fv::Histogram& histogram);
     void resetZoom();
+    /// Another image comes: a zoom made by hand is not for it.
+    void forgetZoom() { zoomed_ = false; }
 
     /// Value-axis labels in compact scientific notation (default: plain).
     void setScientificLabels(bool scientific);
@@ -126,6 +140,14 @@ private:
     void updateLevelItems();
     fv::Stretch currentStretch() const;
     void updateValueAxis();
+    /// Works out the automatic range. Unless `anew`, the one there stays
+    /// while the levels lie well inside it, so that it does not jump about
+    /// as they are dragged.
+    void fitRange(bool anew);
+    /// Only part of the values is shown: viewLow_ to viewHigh_.
+    bool partShown() const { return zoomed_ || fitted_; }
+    /// The arrows for levels and pixels beyond what is shown.
+    void updateBeyond();
     /// Rebuilds the data-histogram curve and count axis from histogram_.
     void updateCurve();
     void showMenu(const QPoint& globalPos);
@@ -166,7 +188,12 @@ private:
     Drag drag_ = Drag::None;
     double dragOffset_ = 0.0;
 
-    bool zoomed_ = false;
+    QwtPlotMarker* above_ = nullptr;
+    QwtPlotMarker* below_ = nullptr;
+    bool autoRange_ = true;
+    bool zoomed_ = false;   // by hand
+    bool fitted_ = false;   // by the automatic range, while not by hand
+    std::optional<fv::Levels> bulk_;
     double viewLow_ = 0.0;
     double viewHigh_ = 1.0;
     fv::Histogram detail_;
