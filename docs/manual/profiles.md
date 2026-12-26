@@ -146,6 +146,10 @@ pitch_um = 15                    # one frame pixel (default: the types' pitch)
   readout order: `true`, `false`, a header keyword holding T or F, or
   `{ keyword, is, default }` (reversed when the keyword equals `is`;
   `default` when it is missing). They can also be given per output.
+- **`exclude`** keeps HDUs that are not images of the detector out of the
+  mosaic, so they don't affect the view, the levels or the histogram.
+  They stay in the HDU list; click one there to see it on its own. (If
+  every image in a file is excluded, they are all shown.)
 - If any HDU (not excluded) can't be named, or doesn't hold its output's
   pixels, the profile doesn't apply and the DETSEC or grid layout is
   used instead; the status bar says so.

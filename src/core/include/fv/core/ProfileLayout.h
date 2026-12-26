@@ -121,6 +121,9 @@ public:
     };
     /// Which detector and output a source is; nullopt if unknown.
     std::optional<Slot> slot(const LayoutInput& input) const;
+    /// Whether the profile's `exclude` names it: no part of the focal
+    /// plane, so left out of mosaics (io::LeaveOut); place() then does
+    /// not apply.
     bool excluded(const LayoutInput& input) const;
     /// Where a mosaic would put one source, for the scan order and CCD
     /// sections of a source shown on its own; nullopt if the profile does

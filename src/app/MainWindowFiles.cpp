@@ -462,6 +462,7 @@ MainWindow::LoadedMosaic MainWindow::loadMosaic(const std::vector<io::ImageFile*
         std::make_shared<fv::DetsecLayout>(ignoredSections), std::make_shared<fv::GridLayout>()};
     std::vector<std::shared_ptr<fv::ILayoutProvider>> providers = fallback;
     std::string profileLayout;
+    io::LeaveOut leaveOut;   // what the profile says is no image of the detector
     if (profile) {
         try {
             if (fv::ProfileLayout::hasLayout(*profile)) {
@@ -469,10 +470,12 @@ MainWindow::LoadedMosaic MainWindow::loadMosaic(const std::vector<io::ImageFile*
                 layout->setTrimmed(!untrimmed);
                 profileLayout = layout->name();
                 providers.insert(providers.begin(), layout);
+                leaveOut = [layout](const fv::LayoutInput& input) { return layout->excluded(input); };
             }
             out.world = fv::profileWorld(*profile);
         } catch (const std::exception& e) {
             providers = fallback;
+            leaveOut = {};
             out.world.reset();
             notes << tr("profile %1 not used: %2")
                          .arg(QString::fromStdString(profile->name()), QString::fromLocal8Bit(e.what()));
@@ -483,7 +486,7 @@ MainWindow::LoadedMosaic MainWindow::loadMosaic(const std::vector<io::ImageFile*
     for (io::ImageFile* f : files)
         for (int hdu : io::mosaicHdus(*f)) inParts = inParts || io::readsInParts(*f, hdu);
     std::optional<fv::Frame> planned;
-    if (inParts || (plan && worthPlanning(files))) planned = io::planMosaic(files, providers);
+    if (inParts || (plan && worthPlanning(files))) planned = io::planMosaic(files, providers, leaveOut);
     if (planned && inParts) {
         for (fv::Layer& layer : planned->layers())
             for (io::ImageFile* f : files)
@@ -502,7 +505,7 @@ MainWindow::LoadedMosaic MainWindow::loadMosaic(const std::vector<io::ImageFile*
             }
         }
     }
-    out.frame = planned ? std::move(*planned) : io::loadMosaic(files, providers);
+    out.frame = planned ? std::move(*planned) : io::loadMosaic(files, providers, leaveOut);
     out.profilePlaced = profile && !profileLayout.empty() && out.frame.layoutName() == profileLayout;
     if (profile && !profileLayout.empty() && !out.profilePlaced) {
         if (out.world && !out.world->fixed) out.world->map.reset();

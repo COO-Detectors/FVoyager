@@ -708,7 +708,10 @@ As written (step 2):
 - The layout applies only if every source (not `exclude`d by EXTNAME) is
   named a known detector and output and holds the output's pixels;
   otherwise the next layout (DETSEC, then grid) is tried. Excluded
-  sources (DEIMOS's `ARCHON_RAW`) go to the right of the focal plane.
+  sources (DEIMOS's `ARCHON_RAW`) are left out of the mosaic whichever
+  layout places it: `loadMosaic` and `planMosaic` take a `LeaveOut`
+  predicate and never read them, unless nothing else would be left. They
+  can still be opened by themselves from the HDU list.
 - `profileWorld(profile)`: a `LinearWorld` in mm (or `unit = "um"`)
   with frame pixel centre k at (k + ½) × pitch, axis names from
   `world.names`, and `world.use_header`.
