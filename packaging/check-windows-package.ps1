@@ -19,12 +19,15 @@ $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x6
 if (-not $dumpbin) { throw 'dumpbin.exe not found (Visual Studio C++ tools)' }
 
 # A build machine's System32 also has DLLs that other programs put there; only
-# Microsoft's count as Windows, and not the MSVC runtime.
+# Microsoft's count as Windows, and not the MSVC runtime. Some of Windows' own
+# name another company (icuuc.dll, which Qt uses, the ICU project), so files
+# signed as part of Windows count too.
 function Test-WindowsDll($name) {
   if ($name -match '^(api|ext)-ms-') { return $true }
   if ($name -match '^(msvcp|vcruntime|vcomp|concrt)\d') { return $false }
   $path = Join-Path $system32 $name
-  return (Test-Path $path) -and ((Get-Item $path).VersionInfo.CompanyName -match 'Microsoft')
+  if (-not (Test-Path $path)) { return $false }
+  return ((Get-Item $path).VersionInfo.CompanyName -match 'Microsoft') -or (Get-AuthenticodeSignature $path).IsOSBinary
 }
 
 $files = @(Get-ChildItem $root -Recurse -File -Include *.exe, *.dll)

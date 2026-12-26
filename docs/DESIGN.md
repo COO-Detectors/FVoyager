@@ -3678,7 +3678,7 @@ Everything packaging-specific lives in `packaging/`.
   redirected output alone, so `--version` and the like still print, though
   the shell does not wait. Rejected: a second, console executable
   (`fvoyager.com`), one more file to explain. Not signed.
-- **macOS app (as written, 2026-12-26, not yet run):** `FVoyager.app` in a
+- **macOS app (written 2026-12-26; built and checked in CI):** `FVoyager.app` in a
   `.dmg` (DragNDrop), Apple silicon, macOS 14. The bundle is an install
   layout only: `CMakeLists.txt` gives GNUInstallDirs the bundle's folders,
   and RPATHs and the plugin and profile paths follow from them as for any
