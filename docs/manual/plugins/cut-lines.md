@@ -19,6 +19,26 @@ same distance along each; a shorter line has none past its end. A line has a gap
 image has no data. *Copy* puts the profiles plotted on the
 clipboard as text and *Export…* saves them as CSV.
 
+## Distance or pixel coordinates
+
+*Plot against* sets what the profiles are plotted against, for every line:
+
+- **Distance** (at first): from the line's start, so a line drawn from right
+  to left is plotted the other way round from one drawn left to right. An
+  arrowhead on the image shows which way each line runs. (A line too short on
+  screen has none.)
+- **Pixel:** the image's x or y coordinate, whichever the line runs along
+  most, as in the line's position below the plot. It makes no difference
+  which way the line was drawn, so there are no arrowheads. A slanted line
+  covers fewer pixels in x or y than its length, so features on it look
+  narrower than against *Distance*, by up to 30% at 45°. Lines along x
+  and lines along y share the axis, and its title names both. Copies made with
+  *Every layer* are each at their own place in the mosaic; use *Distance* to
+  lay them over one another.
+
+*Copy*, *Export…* and the mark on the image follow this choice. The Plot and
+FFT panels and Python always use the distance.
+
 ## Which image a line is measured on
 
 A line follows the view at first: it stays when another image is shown and is
@@ -45,13 +65,16 @@ curve; it is in italics for a line that follows the view.
 
 Tick *Every layer* to repeat the selected line on every other visible layer
 of a mosaic, for example on each amplifier. Moving, widening or hiding the
-line does the same to its copies.
+line does the same to its copies. The box is greyed out when the image has
+only one visible layer, such as one HDU shown by itself; **Ctrl+M** shows
+all of a file's HDUs as a mosaic. Draw the line within one amplifier: it
+belongs to the one under its middle, and its curve stops at that one's edge.
 
 - **Colour:** the copies have the line's colour. Tick *Colour by layer* to
   give each layer a colour of its own.
 - **The same place** is counted from the first pixel each layer read out,
   so a copy is mirrored where the readout is, and prescans and overscans line
-  up in the plot. The readout order comes from the
+  up in the plot against *Distance*. The readout order comes from the
   [instrument profile](../profiles.md) (or the Archon plugin). A layer
   without one is counted from its pixel (0, 0), as if stored in the order it
   was read. Files on a server are always counted this way for now.

@@ -76,6 +76,7 @@ struct CutLine {
     QString target;                                  ///< the profile's: the first of `targets`, or the one shown
     bool closed = false;                             ///< that one is; the profile is the last one
     std::vector<Copy> copies;                        ///< on each other visible layer and target
+    std::size_t layers = 0;                          ///< visible where it is measured (the most of its targets); 0: not known
     QString error;                                   ///< why the profile is empty (e.g. a server's error)
 };
 
@@ -116,6 +117,7 @@ public:
     /// target keep their profiles until new ones arrive. True if others are
     /// listed now.
     bool setPlaces(int index, QString target, bool closed, QString layer, std::vector<Copy> copies);
+    void setLayers(int index, std::size_t visible);   ///< CutLine::layers
     /// Of line `index`'s copy with this key and layer, if it (still) has one.
     void setCopyProfile(int index, const QString& key, std::optional<std::size_t> layer, fv::LineProfile profile, QString error);
     void renameTarget(const QString& from, const QString& to);
@@ -157,6 +159,9 @@ public:
     /// Draws all but these in grey; nullopt: each in its colour.
     void setStandOut(std::optional<std::set<Index>> parts);
     const std::optional<std::set<Index>>& standOut() const { return standOut_; }
+    /// Whether an arrowhead at a line's end says which way it runs.
+    void setArrows(bool on);
+    bool arrows() const { return arrows_; }
     /// The target the current view shows: lines kept to others are not drawn.
     void setTarget(const QString& target);
     std::vector<Part> parts(const CutLine& line) const { return partsOn(line, target_, true); }
@@ -199,12 +204,18 @@ private:
     };
     std::optional<Drag> drag_;
     std::optional<std::set<Index>> standOut_;
+    bool arrows_ = true;
     QString target_;
     std::vector<Marker> markers_;
 };
 
-/// A line's profile, or that of one of its copies, against the distance along it.
-fv::Series profileSeries(const CutLine& line, const Copy* copy = nullptr);
+/// What profiles are plotted against.
+enum class Along {
+    Distance,   ///< from the line's start: the way it was drawn
+    Pixel       ///< the coordinate the line runs along most, x or y: the same whichever way it was drawn
+};
+/// A line's profile, or that of one of its copies; positions always ascend.
+fv::Series profileSeries(const CutLine& line, const Copy* copy = nullptr, Along along = Along::Distance);
 
 class Panel : public QWidget {
     Q_OBJECT
@@ -228,6 +239,8 @@ protected:
 private:
     void rebuild();          ///< list and plot after lines changed
     void updatePlot();       ///< curves from the profiles
+    void updateEveryLayer(); ///< whether there is another layer to repeat the selected line on
+    void setAlong(Along along);
     void showSelected();     ///< controls for the selected line
     /// Changes every selected line.
     void editSelected(const std::function<void(CutLine&)>& change);
@@ -247,6 +260,8 @@ private:
     fv::ui::CurveList* list_ = nullptr;
     QSpinBox* width_ = nullptr;
     QComboBox* reduce_ = nullptr;
+    QComboBox* alongBox_ = nullptr;
+    Along along_ = Along::Distance;   ///< for every line; kept in the settings
     QCheckBox* everyLayer_ = nullptr;
     QCheckBox* layerColors_ = nullptr;
     fv::ui::TargetPicker* targets_ = nullptr;
