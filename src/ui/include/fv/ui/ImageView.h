@@ -194,6 +194,8 @@ signals:
     void displayChanged();
     /// world() changed: another source, map or description.
     void worldChanged();
+    /// What the canvas axes show changed: world(), or setWorldAxes().
+    void axesChanged();
     /// Levels were set from a box dragged with the box levels tool; false if
     /// it covered no valid pixels. `coarse`: from a remote overview.
     void boxLevelsApplied(bool applied, bool coarse);

@@ -361,11 +361,11 @@ int main(int argc, char** argv) {
         FV_CHECK(!f.button("Copy")->isEnabled());
     });
 
-    fv::test::run("plotted against pixels: the same whichever way it was drawn", [] {
+    fv::test::run("plotted against the image axis: the same whichever way it was drawn", [] {
         Fixture f;
         QComboBox* against = nullptr;
         for (auto* c : f.panel->findChildren<QComboBox*>())
-            if (c->findText("Pixel") >= 0) against = c;
+            if (c->findText("Image axis") >= 0) against = c;
         FV_CHECK(against && against->currentText() == "Distance");
         if (!against) return;
         const Tool* tool = f.plugin.findChild<Tool*>();
@@ -412,6 +412,79 @@ int main(int argc, char** argv) {
         }
         against->setCurrentIndex(0);
         FV_CHECK(tool->arrows() && title() == "distance along line [px]" && f.curves()[1].series.values[0] == pixel(20, 9));
+    });
+
+    fv::test::run("plotted against the axes the image has", [] {
+        // As the FFT panel's autocorrelation: lag 0 at pixel (32, 24).
+        const auto lags = [](const std::string& name) {
+            auto image = fv::test::makeImage(kWidth, kHeight, pixel);
+            Metadata& m = image->metadata();
+            const auto axis = [&](const std::string& n, const std::string& type, const std::string& zero, const std::string& step) {
+                m.append({"CTYPE" + n, type, ""});
+                m.append({"CUNIT" + n, "pixel", ""});
+                m.append({"CRPIX" + n, zero, ""});
+                m.append({"CRVAL" + n, "0", ""});
+                m.append({"CDELT" + n, step, ""});
+            };
+            axis("1", name + "-X", "33", "1");
+            axis("2", name + "-Y", "25", "-2");
+            return image;
+        };
+        Fixture f;
+        f.open("raw", fv::test::makeImage(kWidth, kHeight, pixel));
+        f.open("auto", lags("LAG"));
+        f.show("auto");
+        if (!f.view->world().axisAligned()) return;   // built without wcslib
+        QComboBox* against = nullptr;
+        for (auto* c : f.panel->findChildren<QComboBox*>())
+            if (c->findText("Image axis") >= 0) against = c;
+        if (!against) return;
+        against->setCurrentIndex(1);
+        f.draw({22, 24}, {42, 24});
+        f.draw({32, 20}, {32, 30});
+        const auto title = [&] { return f.plot()->axisTitle(QwtAxis::XBottom).text(); };
+        FV_CHECK(f.view->canvas()->axisTitle(QwtAxis::XBottom).text().startsWith("LAG"));
+        FV_CHECK(title() == f.view->canvas()->axisTitle(QwtAxis::XBottom).text());   // both are called that
+        {
+            const Series &x = f.curves()[0].series, &y = f.curves()[1].series;
+            FV_CHECK_NEAR(x.at(0), -10.0, 1e-9);
+            FV_CHECK_NEAR(x.at(20), 10.0, 1e-9);
+            FV_CHECK(x.values[10] == pixel(32, 24));
+            // Runs down as the pixels go up: turned round, still ascending.
+            FV_CHECK_NEAR(y.at(0), -12.0, 1e-9);
+            FV_CHECK_NEAR(y.at(10), 8.0, 1e-9);
+            FV_CHECK(y.values[0] == pixel(32, 30) && y.values[10] == pixel(32, 20));
+        }
+        // The mark on the image is at that lag.
+        f.plot()->setAxisScale(QwtAxis::XBottom, -15, 15);
+        f.plot()->replot();
+        fv::test::mouse(f.plot()->canvas(), QEvent::MouseMove,
+                        {f.plot()->canvasMap(QwtAxis::XBottom).transform(-10), 20}, Qt::NoButton);
+        const auto marks = f.plugin.findChild<Tool*>()->markers();
+        FV_CHECK(marks.size() == 2 && std::abs(marks[0].at.x() - 22) < 0.3 && std::abs(marks[1].at.y() - 29) < 0.3);
+
+        // View ▸ Axes ▸ Pixels: in pixels, as the canvas; and back.
+        f.view->setWorldAxes(false);
+        FV_CHECK(title() == "x [px], y [px]" && f.curves()[0].series.at(0) == 22.0);
+        f.view->setWorldAxes(true);
+        FV_CHECK_NEAR(f.curves()[0].series.at(0), -10.0, 1e-9);
+
+        // Another image, without them; and each target's own when kept to it.
+        f.show("raw");
+        FV_CHECK(title() == "x [px], y [px]" && f.curves()[0].series.at(0) == 22.0);
+        Model* model = f.plugin.findChild<Model*>();
+        CutLine l = *model->line(0);
+        l.targets = {"raw", "auto"};
+        model->set(0, l);
+        settle();
+        const CutLine& on = *model->line(0);
+        FV_CHECK(on.copies.size() == 1 && profileSeries(on, nullptr, Along::Image).x.label() == "x [px]");
+        const Series other = profileSeries(on, &on.copies.at(0), Along::Image);
+        FV_CHECK(other.x.name == "LAG");
+        FV_CHECK_NEAR(other.at(0), -10.0, 1e-9);
+        f.close("auto");   // its last profile keeps its axis
+        FV_CHECK(model->line(0)->copies.at(0).closed && model->line(0)->copies.at(0).axes.x.quantity.name == "LAG");
+        against->setCurrentIndex(0);
     });
 
     fv::test::run("an arrowhead at the end", [] {

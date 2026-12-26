@@ -43,6 +43,19 @@ class TargetPicker;
 
 namespace fv::plugins::cutline {
 
+/// What an image's canvas axes show: pixels, or world coordinates that are a
+/// scale and an offset of them ("LAG" in an autocorrelation).
+struct ImageAxis {
+    fv::Quantity quantity;
+    double scale = 1.0, offset = 0.0;
+    double at(double pixel) const { return scale * pixel + offset; }
+    friend bool operator==(const ImageAxis&, const ImageAxis&) = default;
+};
+struct ImageAxes {
+    ImageAxis x{{"x", "px"}}, y{{"y", "px"}};
+    friend bool operator==(const ImageAxes&, const ImageAxes&) = default;
+};
+
 /// A line repeated on another layer, or measured on another target.
 struct Copy {
     QString target;                     ///< one of the line's; empty: what the view shows
@@ -54,6 +67,7 @@ struct Copy {
     QPointF p0, p1;
     QColor color;
     fv::LineProfile profile;
+    ImageAxes axes;                     ///< of its target
     QString error;
 };
 
@@ -76,6 +90,7 @@ struct CutLine {
     QString target;                                  ///< the profile's: the first of `targets`, or the one shown
     bool closed = false;                             ///< that one is; the profile is the last one
     std::vector<Copy> copies;                        ///< on each other visible layer and target
+    ImageAxes axes;                                  ///< of the target
     std::size_t layers = 0;                          ///< visible where it is measured (the most of its targets); 0: not known
     QString error;                                   ///< why the profile is empty (e.g. a server's error)
 };
@@ -117,6 +132,9 @@ public:
     /// target keep their profiles until new ones arrive. True if others are
     /// listed now.
     bool setPlaces(int index, QString target, bool closed, QString layer, std::vector<Copy> copies);
+    /// The axes of target `target`, for what is measured on it (empty: for the
+    /// lines that follow the view). Emits axesChanged if a profile had others.
+    void setAxes(const QString& target, const ImageAxes& axes);
     void setLayers(int index, std::size_t visible);   ///< CutLine::layers
     /// Of line `index`'s copy with this key and layer, if it (still) has one.
     void setCopyProfile(int index, const QString& key, std::optional<std::size_t> layer, fv::LineProfile profile, QString error);
@@ -130,6 +148,8 @@ signals:
     void selectionChanged(int index);
     /// Copies moved, came or went.
     void copiesChanged(bool relisted);
+    /// Positions on the image axes are other ones than before.
+    void axesChanged();
     /// Profiles were recomputed.
     void profilesChanged();
 
@@ -212,7 +232,8 @@ private:
 /// What profiles are plotted against.
 enum class Along {
     Distance,   ///< from the line's start: the way it was drawn
-    Pixel       ///< the coordinate the line runs along most, x or y: the same whichever way it was drawn
+    Image       ///< the image axis the line runs along most, x or y, as the canvas labels it (ImageAxes):
+                ///< the same whichever way it was drawn
 };
 /// A line's profile, or that of one of its copies; positions always ascend.
 fv::Series profileSeries(const CutLine& line, const Copy* copy = nullptr, Along along = Along::Distance);
@@ -288,6 +309,7 @@ private:
     /// Where each line is measured: the copies of those repeated on every
     /// layer and of those with several targets.
     void placeCopies();
+    void refreshAxes();   ///< the image axes of every target measured on
     void targetsChanged();
     /// For a server's target in the background (applied when they arrive)
     /// unless `wait`.

@@ -599,9 +599,11 @@ std::optional<ui::PluginHost::TargetView> MainWindow::targetView(const std::stri
     if (view && !view->frame().empty()) {
         out.frame = view->frame();
         out.plane = view->plane();
+        out.world = view->worldSettings();
         return out;
     }
     out.frame = remote::TargetStore::frameAsShown(*t);
+    out.world = t->settings.world.value_or(fv::WorldSettings{});
     const auto record = records_.find(targetKey(name));
     if (record == records_.end()) return out;
     if (record->second.visible)

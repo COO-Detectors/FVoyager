@@ -5,6 +5,7 @@
 
 #include "fv/core/Frame.h"
 #include "fv/core/Region.h"
+#include "fv/core/World.h"
 #include "fv/core/Series.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/export.h"
@@ -62,6 +63,7 @@ public:
         std::size_t plane = 0;
         std::vector<fv::Region> rois;   ///< the target's own
         std::uint64_t revision = 0;     ///< of its pixels
+        fv::WorldSettings world;        ///< for fv::resolveWorld on `frame`
     };
     /// A remote method: JSON parameters in, PluginResult out. Throw
     /// remote::RemoteError for bad parameters.
@@ -268,6 +270,9 @@ signals:
     /// Levels, stretch or colour map may have changed (the image was redrawn).
     void displayChanged();
     void viewChanged();
+    /// The current view's axes show other coordinates (ImageView::world(),
+    /// worldAxes()).
+    void axesChanged();
     /// ROIs or other regions (header sections, plugin regions) changed.
     void roisChanged();
     /// Targets were opened, closed or changed, also ones not on screen:
