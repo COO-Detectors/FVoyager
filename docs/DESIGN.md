@@ -3744,6 +3744,14 @@ own. User's side in `docs/manual/crash-reports.md`, building in
 - **Python** uses a Sentry client of its own, never `sentry_sdk.init()`, which
   would take over the user's program, and builds its events by hand: no variables,
   no source, only this package's frames.
+- **To do first: the sentry.io side is not set up yet** (2026-12-26). Until it is,
+  every package is built without crash reports. Needed: an organisation (its data
+  region, US or EU, is chosen when it is made); three projects (`fvoyager-viewer`,
+  `fvoyager-server` and one for Python), set not to store IP addresses; and in the
+  GitHub repository the variables `SENTRY_DSN_VIEWER`, `SENTRY_DSN_SERVER` and
+  `SENTRY_ORG` and the secret `SENTRY_AUTH_TOKEN` (`docs/BUILDING.md`, "Crash
+  reports"). Then run the *Packages* workflow by hand, and crash a package with
+  `--crash-test` to see the first report arrive with its functions named.
 - **Open:** the Windows and macOS packages (their jobs need the DSNs,
   `FV_DEBUG_SYMBOLS`, the helper installed and signed, and the symbol upload); the
   Python package's DSN (`python/src/fvoyager/_dsn.py`), to be written when a
