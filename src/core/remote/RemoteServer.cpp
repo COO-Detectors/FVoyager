@@ -694,6 +694,13 @@ void RemoteServer::Impl::handleCommand() {
             cmd.target = req.open_file().target();
             if (req.open_file().has_hdu()) cmd.hdu = req.open_file().hdu();
             cmd.hduName = req.open_file().hdu_name();
+            if (req.open_file().has_profiles()) {
+                const auto& texts = req.open_file().profiles().texts();
+                cmd.profiles.emplace(texts.begin(), texts.end());
+            }
+            if (req.open_file().has_profile()) cmd.profile = req.open_file().profile();
+            if (req.open_file().has_untrimmed()) cmd.untrimmed = req.open_file().untrimmed();
+            if (req.open_file().has_values_as_stored()) cmd.valuesAsStored = req.open_file().values_as_stored();
             hostCall(env, id, [a, cmd = std::move(cmd)](fvpb::Reply& r, std::vector<zmq::message_t>&) {
                 toPb(a->openFile(cmd), r.mutable_targets()->add_targets());
             });

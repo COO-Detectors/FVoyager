@@ -325,6 +325,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     // Servers whose data is pulled as it is viewed.
     serverPanel_ = new ServerPanel(this);
+    serverPanel_->setProfiles([this] { return profiles_ ? profiles_->texts() : std::vector<std::string>{}; });
     serverDock_ = new QDockWidget(tr("Servers"), this);
     serverDock_->setObjectName(QStringLiteral("serverDock"));
     serverDock_->setWidget(serverPanel_);
@@ -1309,6 +1310,8 @@ void MainWindow::showWorldStatus() {
                                                      .arg(QString::fromStdString(world.description()),
                                                           notes.join(QStringLiteral("; "))),
                                  15000);
+    else if (const Mirror* m = displayedMirror(); m && m->profile && world.source() == fv::WorldSource::Profile)
+        return;   // they come just after the file, whose message names the profile
     else if (!world.empty())
         statusBar()->showMessage(tr("World coordinates from %1").arg(QString::fromStdString(world.description())), 8000);
 }
@@ -1522,6 +1525,7 @@ QString MainWindow::enterShown(const QString& key, bool allowKeep) {
     shownKey_ = key;
 
     fv::ViewRecord record = recordFor(key);
+    if (record.values != fv::appliedValues(imageView_->frame())) record.levels.reset();   // for other values
     carried_.reset();
     QString note;
     if (keepView_ && allowKeep && leaving_) {
@@ -1723,6 +1727,7 @@ void MainWindow::addShownToTargets() {
     from.hdu = t->fileHdu;
     from.mosaicFiles = t->mosaicFiles;
     from.regions = t->remoteRegions;
+    from.profile = t->profile;
     // One entry of several says which; else the copy is named after the original.
     const bool entryOfSeveral = !t->file.empty() && t->fileHdu && fileListing(t->file)->mosaic.size() > 1;
     const QString base = entryOfSeveral ? hduTargetName(t->file, *t->fileHdu) : QString::fromStdString(t->name);
@@ -1737,6 +1742,7 @@ void MainWindow::addLayersToTargets(const std::vector<std::size_t>& layers) {
     const remote::Target* shownTarget = displayedMirror() ? nullptr : remote_->displayedTarget();
     if (!shownTarget) return;
     const QString owner = QString::fromStdString(shownTarget->name);   // the pointer moves as targets are added
+    const fv::ProfileUse profileUse = shownTarget->profile;
     const ShownLook look = captureShownLook();
     std::vector<std::size_t> todo;
     for (const std::size_t i : layers)
@@ -1753,6 +1759,7 @@ void MainWindow::addLayersToTargets(const std::vector<std::size_t>& layers) {
             // A file's HDU: linked to it, as Duplicate Target on that HDU would be.
             from.file = layer.source.path;
             from.hdu = layer.source.hdu;
+            from.profile = profileUse;
             name = remote_->freeName(hduTargetName(layer.source.path, layer.source.hdu),
                                      QString::fromStdString(layer.source.path), layer.source.hdu);
         } else {
@@ -2575,7 +2582,7 @@ void MainWindow::updateTargetList() {
 void MainWindow::openServerTarget(ServerConnection* connection, const QString& target) {
     const QString name = connection->label() + QLatin1Char('/') + target;
     fv::Frame frame;
-    const std::uint64_t revision = serverRevision(connection, target.toStdString());
+    const std::optional<remote::TargetSummary> summary = serverSummary(connection, target.toStdString());
     try {
         frame = connection->frame(target.toStdString());
     } catch (const std::exception& e) {
@@ -2590,8 +2597,7 @@ void MainWindow::openServerTarget(ServerConnection* connection, const QString& t
         m.connection = connection;
         m.target = target.toStdString();
     }
-    m.revision = revision;
-    remote_->showFrame(name, std::move(frame), /*display=*/true);
+    showMirrorFrame(name, std::move(frame), summary, /*display=*/true);
     fetchMirrorFile(name);
     fetchMirrorSettings(name);
 }
@@ -2634,11 +2640,12 @@ void MainWindow::refreshMirrors() {
         const auto it = mirrors_.find(name);
         if (it == mirrors_.end() || !it->second.connection || !remote_->store().find(name.toStdString())) continue;
         try {
-            const std::uint64_t revision = serverRevision(it->second.connection, it->second.target);
+            const std::optional<remote::TargetSummary> summary =
+                serverSummary(it->second.connection, it->second.target);
             fv::Frame frame = it->second.connection->frame(it->second.target);
-            it->second.revision = revision;
-            remote_->showFrame(name, std::move(frame), /*display=*/false);
+            showMirrorFrame(name, std::move(frame), summary, /*display=*/false);
             fetchMirrorFile(name);   // which entry it shows now
+            if (std::exchange(it->second.settingsWaiting, false)) fetchMirrorSettings(name);
         } catch (const remote::RemoteError& e) {
             if (e.code() != remote::RemoteError::Code::NotFound) {
                 statusBar()->showMessage(tr("Could not update %1: %2").arg(name, QString::fromLocal8Bit(e.what())), 8000);
@@ -2654,13 +2661,46 @@ void MainWindow::refreshMirrors() {
     }
 }
 
-std::uint64_t MainWindow::serverRevision(ServerConnection* connection, const std::string& target) {
+std::optional<remote::TargetSummary> MainWindow::serverSummary(ServerConnection* connection, const std::string& target) {
     try {
-        for (const remote::TargetSummary& t : connection->targets())
-            if (t.name == target) return t.revision;
+        for (remote::TargetSummary& t : connection->targets())
+            if (t.name == target) return std::move(t);
     } catch (const std::exception&) {
     }
-    return 0;
+    return std::nullopt;
+}
+
+void MainWindow::showMirrorFrame(const QString& name, fv::Frame frame, const std::optional<remote::TargetSummary>& summary,
+                                 bool display) {
+    Mirror& m = mirrors_[name];
+    const std::optional<fv::ProfileUse> before = m.profile;
+    m.revision = summary ? summary->revision : 0;
+    if (summary) m.profile = summary->profile;
+    const fv::ProfileUse was = before.value_or(fv::ProfileUse{}), now = m.profile.value_or(fv::ProfileUse{});
+    const std::string key = targetKey(name.toStdString()).toStdString();
+    const bool shown = shownKey_ == QString::fromStdString(key);
+    if (before && (was.id != now.id || was.untrimmed != now.untrimmed)) {
+        // Placed, labelled and hidden anew: the old view does not fit.
+        std::map<std::string, bool> visible;
+        for (std::size_t i = 0; i < frame.layers().size(); ++i)
+            visible[fv::turnKey(frame.layers()[i], i)] = frame.layers()[i].visible;
+        if (shown) {
+            leaveShown();
+            reenterTarget_ = true;
+        }
+        fv::ViewRecord& record = records_[QString::fromStdString(key)];
+        record.view.reset();
+        record.visible = std::move(visible);
+        m.settingsExpected = true;
+    }
+    if ((display || shown) && was != now) {
+        QStringList said;
+        if (!now.name.empty()) said << tr("profile %1").arg(QString::fromStdString(now.name));
+        else if (!was.id.empty()) said << tr("no profile");
+        for (const std::string& note : now.notes) said << QString::fromStdString(note);
+        if (!said.isEmpty()) nextTargetNote_ = name + QStringLiteral(": ") + said.join(QStringLiteral("; "));
+    }
+    remote_->showFrame(name, std::move(frame), display);
 }
 
 void MainWindow::serverReconnected(ServerConnection* connection, bool restarted) {
@@ -2762,6 +2802,11 @@ remote::FrameSettings settingsToSend(const remote::FrameSettings& shown, const r
     return out;
 }
 
+/// The world map of the server's instrument profile.
+std::optional<fv::LinearWorld> profileMap(const remote::FrameSettings& s) {
+    return s.world ? s.world->profile : std::nullopt;
+}
+
 bool hasParts(const remote::FrameSettings& s) { return s.trims || s.turns || s.world; }
 
 } // namespace
@@ -2787,7 +2832,7 @@ void MainWindow::fetchMirrorSettings(const QString& name) {
                         8000);
                 };
             }
-            return [this, name, fetch, settings] {
+            return [this, name, fetch, settings]() mutable {
                 const auto m = mirrors_.find(name);
                 if (m == mirrors_.end() || m->second.settingsFetches != fetch) {
                     qCDebug(lcMirror) << "settings of" << name << "fetched, but a newer fetch is under way";
@@ -2799,16 +2844,26 @@ void MainWindow::fetchMirrorSettings(const QString& name) {
                     qCDebug(lcMirror) << "settings of" << name << "fetched, but the mirror is closed";
                     return;
                 }
+                m->second.settingsWaiting = staleMirrors_.contains(name);
+                if (m->second.settingsWaiting) return;   // for layers still to come: fetched again after them
                 m->second.serverSettings = settings;
+                const bool expected = std::exchange(m->second.settingsExpected, false);
                 const remote::Target* shown = remote_->displayedTarget();
                 qCDebug(lcMirror) << "settings of" << name << "fetched:" << (settings.trims ? int(settings.trims->size()) : -1)
                                   << "trims," << (settings.turns ? int(settings.turns->size()) : -1) << "turns,"
                                   << (settings.world ? "world set" : "no world") << "; on screen:"
                                   << (shown && shown->name == local);
                 if (shown && shown->name == local) {
-                    if (hasParts(settingsToSend(settings, shownFrameSettings()))) {
+                    const remote::FrameSettings here = shownFrameSettings();
+                    if (hasParts(settingsToSend(settings, here)) || profileMap(settings) != profileMap(here)) {
+                        if (!settings.world && here.world) {   // only the profile's map is gone
+                            settings.world = here.world;
+                            settings.world->profile.reset();
+                        }
+                        const QString said = statusBar()->currentMessage();
                         applyClientSettings(local, settings);
-                        statusBar()->showMessage(tr("Trims, orientation or world coordinates of %1 set on its server")
+                        if (expected) statusBar()->showMessage(said, 10000);
+                        else statusBar()->showMessage(tr("Trims, orientation or world coordinates of %1 set on its server")
                                                      .arg(name),
                                                  5000);
                     }
@@ -2991,14 +3046,23 @@ void MainWindow::selectMirrorHdu(int hdu) {
     reopenMirror(QString::fromStdString(remote_->displayedTarget()->name), hdu);
 }
 
-void MainWindow::reopenMirror(const QString& name, std::optional<int> hdu) {
+MainWindow::Mirror* MainWindow::displayedFileMirror() {
+    Mirror* m = displayedMirror();
+    return m && m->connection && !m->file.empty() ? m : nullptr;
+}
+
+void MainWindow::reopenMirror(const QString& name, std::optional<int> hdu, const remote::OpenFileCommand& choice) {
     const auto it = mirrors_.find(name);
     if (it == mirrors_.end() || !it->second.connection || it->second.file.empty() || it->second.reopening) return;
     Mirror& m = it->second;
     m.reopening = true;
     updateModeActions();
     statusBar()->showMessage(tr("Opening %1 of %2 on its server…").arg(hdu ? tr("HDU %1").arg(*hdu) : tr("all HDUs"), name));
-    const remote::OpenFileCommand command{m.file, m.target, hdu, {}};
+    remote::OpenFileCommand command = choice;
+    command.path = m.file;
+    command.target = m.target;
+    command.hdu = hdu;
+    if (profiles_) command.profiles = profiles_->texts();
     // Reading a big file takes a while; the new geometry arrives with the
     // server's update event (refreshMirrors).
     m.connection->inBackground(
@@ -3089,8 +3153,12 @@ void MainWindow::reloadProfiles(bool relayout) {
         }
     profiles_ = std::move(library);
 
-    if (relayout)
-        if (const remote::Target* t = shownFileTarget(); t && !t->fileHdu) relayoutShown(/*forgetView=*/false);
+    if (!relayout) return;
+    if (const remote::Target* t = shownFileTarget()) {
+        if (!t->fileHdu) relayoutShown(/*forgetView=*/false);
+    } else if (const Mirror* m = displayedFileMirror(); m && !m->hdu) {   // its server has the old ones
+        reopenMirror(QString::fromStdString(remote_->displayedTarget()->name), std::nullopt);
+    }
 }
 
 } // namespace fv::app

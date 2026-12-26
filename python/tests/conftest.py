@@ -35,7 +35,8 @@ def server(request, tmp_path):
     files = tmp_path / "files"
     files.mkdir()
     proc = subprocess.Popen(
-        [str(exe), "--runtime-dir", str(runtime), "--root", str(files), *getattr(request, "param", [])],
+        [str(exe), "--runtime-dir", str(runtime), "--root", str(files),
+         "--profiles", str(Path(__file__).parent / "profiles"), *getattr(request, "param", [])],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,

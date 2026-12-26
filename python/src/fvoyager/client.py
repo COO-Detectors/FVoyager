@@ -1016,7 +1016,9 @@ class TargetInfo:
     (computed by Image Math); for a file, `hdu` is the entry shown (None:
     several as one frame).
     `world_source` says where its world coordinates come from: "manual",
-    "profile", "header" or "" (none)."""
+    "profile", "header" or "" (none). For a file, `profile` is the id of the
+    instrument profile it was opened with ("": none), and `profile_notes`
+    say what went differently than the profile says."""
 
     name: str
     layers: List[str] = field(default_factory=list)
@@ -1025,11 +1027,16 @@ class TargetInfo:
     source: str = ""
     hdu: Optional[int] = None
     world_source: str = ""
+    profile: str = ""
+    profile_notes: List[str] = field(default_factory=list)
 
     @classmethod
     def _from_pb(cls, t: "pb.TargetInfo") -> "TargetInfo":
         hdu = int(t.hdu) if t.HasField("hdu") else None
-        return cls(t.name, list(t.layers), t.layout, t.displayed, t.source, hdu, t.world_source)
+        return cls(
+            t.name, list(t.layers), t.layout, t.displayed, t.source, hdu, t.world_source,
+            t.profile.id, list(t.profile.notes),
+        )
 
 
 @dataclass
@@ -1852,7 +1859,13 @@ class Viewer:
         reply, _ = self._call(request)
         return [(r.key, r.value, r.comment) for r in reply.header.records]
 
-    def open_file(self, path: Union[str, Path], name: str = "", hdu: Optional[Union[int, str]] = None) -> "Target":
+    def open_file(
+        self,
+        path: Union[str, Path],
+        name: str = "",
+        hdu: Optional[Union[int, str]] = None,
+        profile: Union[None, bool, str] = None,
+    ) -> "Target":
         """Opens a file (FITS, HDF5, MAT, .npy, Archon .raw) as a target, named
         `name`; opening it again reloads it. On fvoyager-server: a file under
         its --root folders, named by default after the file. On a viewer:
@@ -1864,7 +1877,15 @@ class Viewer:
         frame if there are several (by DETSEC, else a grid), else the
         default image. An entry without an image (a table, an HDF5 group)
         gives a target with no layers. Pixels stay on the server: use the target's tiles(),
-        histogram(), raster() etc., or data() to fetch them all."""
+        histogram(), raster() etc., or data() to fetch them all.
+
+        `profile`: the instrument profile to open it with, which places,
+        labels and corrects the images (Image > Profile in the viewer): an
+        id such as "deimos-dtu", True for the best match, or False for none
+        (images as stored). None keeps what was chosen for the file before,
+        else takes the best match. A viewer uses its own profiles; a server
+        those the file was opened with by a viewer, else its own. The
+        target's info() says which was used."""
         request = pb.Request()
         o = request.open_file
         o.path = str(path)
@@ -1873,6 +1894,10 @@ class Viewer:
             o.hdu_name = hdu
         elif hdu is not None:
             o.hdu = int(hdu)
+        if profile is True:
+            o.profile = "*"
+        elif profile is not None:
+            o.profile = profile or ""
         reply, _ = self._call(request)
         return Target(self, reply.targets.targets[0].name)
 

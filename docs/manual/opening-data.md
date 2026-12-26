@@ -249,7 +249,16 @@ memory_mb = 8192
 `FVOYAGER_SERVER_ROOTS=/data:/scratch` (`;` on Windows) or
 `fvoyager-server --set files.memory_mb=8192` do the same for one run;
 `fvoyager-server --help` lists the keys, and `--print-config` shows the
-values in effect and where each came from. In the viewer, File ▸
+values in effect and where each came from.
+
+Files you open are shown by your viewer's
+[instrument profiles](profiles.md#files-on-a-server). For scripts that open
+files on the server directly, it uses profiles of its own: those installed
+with it (the portable one has none) and those in
+`~/.local/share/FVoyager/FVoyager/profiles` there, or only the folders the
+key `profiles` lists (`profiles = ["/data/profiles"]`).
+
+In the viewer, File ▸
 Connect to Server… takes a *Host* as `ssh` knows it (`user@host`, or a
 Host from `~/.ssh/config`, jump hosts included; key or agent login is
 needed), *Find Servers* lists what runs there, and *Connect* opens the

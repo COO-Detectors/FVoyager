@@ -591,9 +591,7 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
   split, the same as *Split again* (§7) but without a first split by
   hand.
 
-**Files on a server** (step 6; agreed, the loader written, the rest not).
-Until it is, a server's files show as stored: a DTU frame reads 65536
-times higher through a server than from the local disk.
+**Files on a server** (step 6; written: see "As written (step 6)").
 - The profile is applied **on the server**, as it is the one with the
   pixels: its histograms, cut lines and tiles must be of the corrected
   image, without what the profile excludes. The loading code is one for
@@ -656,9 +654,37 @@ times higher through a server than from the local disk.
 6. Files on a server, and Python's `profile=` (above): (a) the loading
    code out of the window into fvcore (written: `fv::loadFile`, tested in
    core.file_load); (b) the server, what it sends back, Image ▸ Profile
-   and Python (not started).
+   and Python. (Written: see "As written (step 6)".)
 7. Instrument plugins registering layout providers, section syntaxes,
    groupers and profiles. (Not started.)
+
+As written (step 6):
+- `OpenFileRequest` carries the viewer's library as TOML texts
+  (`ProfileLibrary::texts()`: each with its id and the shared detector
+  types it uses; `fromTexts` reads them) and, each optional, `profile`
+  ("*": the best match, "": none, else an id), `untrimmed` and
+  `values_as_stored`. What is left out stays as it is while the file is
+  open, so a script that opens it again changes nothing. The server keeps
+  the texts with the target (`Target::profiles`).
+- `TargetStore::loadFile` goes through `fv::loadFile`. Trims and turns set
+  by hand stay when the file is opened again by the same profile; another
+  profile, or a mosaic trimmed or not, starts afresh with its defaults.
+- `TargetInfo.profile` (`fv::ProfileUse`) says what was used and the
+  notes; `LayerGeometry` has each layer's scan order, CCD sections,
+  ignored header sections, values and whether it starts hidden;
+  `WorldSettings.profile` the focal-plane map. That one only goes from the
+  server to clients: a client that sends it is refused, and one that sets
+  world settings without it leaves it in place (on a viewer as well).
+- The viewer keeps the server's `ProfileUse` with the mirror. When the
+  profile changed, the mirror is entered afresh (view, hidden layers);
+  when only the values did, its levels are made anew. Settings that arrive
+  before the frame they are for are fetched again after it, so the old
+  frame's turns are never sent back over the new ones.
+- `fvoyager-server` has the key `profiles` (folders) for clients that send
+  none; by default the shipped folder beside it, if any, then the user's.
+  It still reads files whole (`ReadLimits::partsPercent` 0).
+- Tested in core.file_load ("on a server"), core.profile and
+  test_server_access.py.
 
 As written (step 1):
 - `fv/core/Profile.h`: `Profile::parse(text, source)` / `read(file)` read

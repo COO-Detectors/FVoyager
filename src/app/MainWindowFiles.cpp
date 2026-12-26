@@ -433,6 +433,19 @@ std::string MainWindow::openFileForClient(const remote::OpenFileCommand& command
     std::optional<int> hdu = command.hdu;
     if (!command.hduName.empty())   // by name: which number that is
         hdu = remote::TargetStore::entryOf(*io::FileCache::shared().open(command.path), std::nullopt, command.hduName);
+    // As Image ▸ Profile would choose; the profiles are the viewer's own.
+    if (command.profile || command.untrimmed || command.valuesAsStored) {
+        FileState& s = fileState(QFile::encodeName(path).toStdString());
+        if (command.profile) {
+            const std::string& id = *command.profile;
+            if (id == remote::OpenFileCommand::kBestProfile) s.profile.reset();
+            else if (id.empty() || (profiles_ && profiles_->find(id))) s.profile = id;
+            else throw remote::RemoteError(remote::RemoteError::Code::BadRequest, "no instrument profile has the id '" + id + "'");
+        }
+        if (command.untrimmed) s.untrimmed = *command.untrimmed;
+        if (command.valuesAsStored) s.valuesAsStored = *command.valuesAsStored;
+        saveFileState(QFile::encodeName(path).toStdString());
+    }
     QStringList notes;
     const QString name = addFileAsTarget(path, hdu, QString::fromStdString(command.target), /*display=*/true, notes);
     nextTargetNote_ = tr("Python opened %1 as target %2").arg(QFileInfo(path).fileName(), name) +
@@ -535,6 +548,7 @@ MainWindow::LoadedTarget MainWindow::loadTarget(const fv::LoadContext& context, 
     out.from.file = std::move(loaded.file);
     out.from.hdu = loaded.hdu;
     out.from.mosaicFiles = std::move(loaded.mosaicFiles);
+    out.from.profile = std::move(loaded.profile);
     out.from.settings = std::exchange(loaded.start.settings, {});   // the store keeps those for a target
     out.record = std::move(loaded.start);
     out.base = QString::fromStdString(loaded.name);
@@ -1070,14 +1084,28 @@ void MainWindow::fillProfileMenu() {
     auto* group = new QActionGroup(profileMenu_);
     std::string path;
     io::ImageFile* file = profileFile(&path);
-    const bool open = file != nullptr;
+    // A file on a server: chosen for it there. Its server found the match.
+    const Mirror* mirror = file ? nullptr : displayedFileMirror();
+    if (mirror && (mirror->reopening || !mirror->profile)) mirror = nullptr;   // on its way, or not known
+    const bool open = file || mirror;
     std::vector<fv::ProfileLibrary::Match> matches;
-    if (open && profiles_) {
+    if (file && profiles_) {
         std::vector<fv::Metadata> headers;
         matches = profiles_->matches(fv::matchInput(*file, headers));
     }
-    const std::optional<std::string> chosen = open ? fileState(path).profile : std::nullopt;
-    auto label = [](const fv::Profile& p) { return QString::fromStdString(p.name()).replace(u'&', QStringLiteral("&&")); };
+    const fv::ProfileUse there = mirror ? *mirror->profile : fv::ProfileUse{};
+    std::optional<std::string> chosen;
+    bool untrimmed = there.untrimmed, valuesAsStored = there.valuesAsStored;
+    if (file) {
+        const FileState& s = fileState(path);
+        chosen = s.profile;
+        untrimmed = s.untrimmed;
+        valuesAsStored = s.valuesAsStored;
+    } else if (there.byHand) {
+        chosen = there.id;
+    }
+    auto escaped = [](const std::string& s) { return QString::fromStdString(s).replace(u'&', QStringLiteral("&&")); };
+    auto label = [&](const fv::Profile& p) { return escaped(p.name()); };
     auto add = [&](QMenu* menu, const QString& text, const std::optional<std::string>& choice) {
         QAction* action = menu->addAction(text);
         action->setCheckable(true);
@@ -1088,8 +1116,11 @@ void MainWindow::fillProfileMenu() {
         return action;
     };
 
-    const QString best = matches.empty() ? tr("none matches") : label(*matches.front().profile);
-    add(profileMenu_, tr("&Automatic (%1)").arg(best), std::nullopt)
+    const QString best = !matches.empty()        ? label(*matches.front().profile)
+                         : !there.name.empty() ? escaped(there.name)
+                                               : tr("none matches");
+    // Its server is only asked for the best match when that is wanted.
+    add(profileMenu_, mirror && there.byHand ? tr("&Automatic") : tr("&Automatic (%1)").arg(best), std::nullopt)
         ->setToolTip(tr("The profile that best matches the file's headers and name"));
     if (!matches.empty()) {
         profileMenu_->addSection(tr("Matching This File"));
@@ -1113,32 +1144,33 @@ void MainWindow::fillProfileMenu() {
     profileMenu_->addSeparator();
     QAction* trim = profileMenu_->addAction(tr("&Trim to Image Area"));
     trim->setCheckable(true);
-    trim->setChecked(!open || !fileState(path).untrimmed);
+    trim->setChecked(!untrimmed);
     trim->setEnabled(open);
     trim->setToolTip(tr("Show each output's image area where it is on the focal plane; untick to show the outputs "
                         "whole, prescans and overscans too, spread apart so none overlaps"));
     connect(trim, &QAction::toggled, this, &MainWindow::setProfileTrimmed);
-    if (const fv::Profile* used = open ? profileFor(*file) : nullptr) {
-        std::optional<fv::ProfileValues> values;
+    std::string values;   // the profile's expression for them
+    if (const fv::Profile* used = file ? profileFor(*file) : nullptr) {
         try {
-            values = fv::ProfileValues::of(*used);
+            if (const auto v = fv::ProfileValues::of(*used)) values = v->expression;
         } catch (const std::exception&) {   // the status bar says what is wrong with it
         }
-        if (values) {
-            const QString expression = QString::fromStdString(values->expression);
-            QAction* apply = profileMenu_->addAction(
-                tr("Apply &Expression (%1)").arg(QString(expression).replace(u'&', QStringLiteral("&&"))));
-            apply->setCheckable(true);
-            apply->setChecked(!fileState(path).valuesAsStored);
-            apply->setToolTip(tr("Change the file's values x to %1, as the profile says; untick to read the file again "
-                                 "and see them as stored, until it is closed").arg(expression));
-            connect(apply, &QAction::toggled, this, &MainWindow::setProfileValuesApplied);
-        }
+    } else if (mirror) {
+        for (const fv::Layer& l : imageView_->frame().layers())
+            if (l.values && l.values->problem.empty()) values = l.values->expression;
+    }
+    if (!values.empty()) {
+        QAction* apply = profileMenu_->addAction(tr("Apply &Expression (%1)").arg(escaped(values)));
+        apply->setCheckable(true);
+        apply->setChecked(!valuesAsStored);
+        apply->setToolTip(tr("Change the file's values x to %1, as the profile says; untick to read the file again "
+                             "and see them as stored, until it is closed").arg(QString::fromStdString(values)));
+        connect(apply, &QAction::toggled, this, &MainWindow::setProfileValuesApplied);
     }
 
     profileMenu_->addSeparator();
     QAction* save = profileMenu_->addAction(tr("&Save Current Settings as Profile…"), this, &MainWindow::saveSettingsAsProfile);
-    save->setEnabled(open && !imageView_->frame().empty());
+    save->setEnabled(file && !imageView_->frame().empty());
     save->setToolTip(tr("Write a profile to your profile folder with the trims, turns, hidden layers and world "
                         "coordinates shown, and the layout of the profile in use"));
     profileMenu_->addAction(tr("Open Profile &Folder"), this, [] {
@@ -1165,9 +1197,21 @@ void MainWindow::relayoutShown(bool forgetView) {
     reloadFileTarget(name, paths, hdu, hdu ? file : QString(), forgetView && !hdu);
 }
 
+bool MainWindow::changeMirrorProfile(const remote::OpenFileCommand& choice) {
+    const Mirror* m = displayedFileMirror();
+    if (!m) return false;
+    reopenMirror(QString::fromStdString(remote_->displayedTarget()->name), m->hdu, choice);
+    return true;
+}
+
 void MainWindow::chooseProfile(std::optional<std::string> choice) {
     std::string path;
-    if (!profileFile(&path)) return;
+    if (!profileFile(&path)) {
+        remote::OpenFileCommand command;
+        command.profile = choice.value_or(remote::OpenFileCommand::kBestProfile);
+        changeMirrorProfile(command);
+        return;
+    }
     FileState& s = fileState(path);
     s.profile = std::move(choice);
     saveFileState(path);
@@ -1176,7 +1220,12 @@ void MainWindow::chooseProfile(std::optional<std::string> choice) {
 
 void MainWindow::setProfileTrimmed(bool trimmed) {
     std::string path;
-    if (!profileFile(&path)) return;
+    if (!profileFile(&path)) {
+        remote::OpenFileCommand command;
+        command.untrimmed = !trimmed;
+        changeMirrorProfile(command);
+        return;
+    }
     FileState& s = fileState(path);
     if (s.untrimmed == !trimmed) return;
     s.untrimmed = !trimmed;
@@ -1188,7 +1237,12 @@ void MainWindow::setProfileTrimmed(bool trimmed) {
 
 void MainWindow::setProfileValuesApplied(bool applied) {
     std::string path;
-    if (!profileFile(&path)) return;
+    if (!profileFile(&path)) {
+        remote::OpenFileCommand command;
+        command.valuesAsStored = !applied;
+        changeMirrorProfile(command);
+        return;
+    }
     FileState& s = fileState(path);
     if (s.valuesAsStored == !applied) return;
     s.valuesAsStored = !applied;

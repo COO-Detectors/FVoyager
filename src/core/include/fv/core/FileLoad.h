@@ -57,6 +57,7 @@ struct LoadedFile {
     /// world coordinates. Nothing else is set.
     ViewRecord start;
     std::string name;                        ///< a name for it, from the file's
+    ProfileUse profile;                      ///< what was used, and `notes`
 };
 
 /// Loads what `request` asks for. `notes` (UTF-8) gets what went

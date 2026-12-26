@@ -84,6 +84,17 @@ struct LayerValues {
     friend bool operator==(const LayerValues&, const LayerValues&) = default;
 };
 
+/// How a file was opened, as to instrument profiles (loadFile).
+struct ProfileUse {
+    std::string id = {};           ///< the profile used; empty: none
+    std::string name = {};
+    bool byHand = false;           ///< chosen (also none), not the best match
+    bool untrimmed = false;        ///< outputs shown whole (FileChoices)
+    bool valuesAsStored = false;   ///< its expression left out (FileChoices)
+    std::vector<std::string> notes = {};   ///< what went differently than the profile says, and why
+    friend bool operator==(const ProfileUse&, const ProfileUse&) = default;
+};
+
 struct FV_CORE_EXPORT Layer {
     std::string name;   ///< e.g. EXTNAME "Segment05"
     SourceRef source;

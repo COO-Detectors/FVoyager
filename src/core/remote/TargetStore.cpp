@@ -2,9 +2,11 @@
 
 #include "fv/core/ColorMap.h"
 #include "fv/core/ColorMapLibrary.h"
+#include "fv/core/FileLoad.h"
 #include "fv/core/ImageMath.h"
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Layout.h"
+#include "fv/core/Profile.h"
 #include "fv/core/Pyramid.h"
 #include "fv/core/Trim.h"
 #include "fv/core/World.h"
@@ -19,6 +21,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -248,6 +251,7 @@ void TargetStore::addFileFrame(const std::string& name, Frame frame, FileTarget 
     t.file = std::move(from.file);
     t.fileHdu = from.hdu;
     t.mosaicFiles = std::move(from.mosaicFiles);
+    t.profile = std::move(from.profile);
     t.settings = std::move(from.settings);
     for (Region& r : from.rois) r.source = kRoiSource;
     t.rois = std::move(from.rois);
@@ -298,6 +302,7 @@ std::vector<TargetSummary> TargetStore::targets() {
         s.source = !t.expression.empty() ? "math:" + t.expression : t.file.empty() ? "remote" : "file:" + t.file;
         s.hdu = t.fileHdu;
         s.revision = t.revision;
+        if (!t.file.empty() && t.expression.empty()) s.profile = t.profile;
         s.worldSource =
             describeSettings(t.frame, t.settings, [&t](const Frame& turned) { return targetRegions(t, turned); })
                 .worldSource;
@@ -631,7 +636,10 @@ void TargetStore::setFrameSettings(const FrameSettingsCommand& command) {
     Target& t = resolve(command.target);
     if (given.trims) t.settings.trims = given.trims;
     if (given.turns) t.settings.turns = given.turns;
-    if (given.world) t.settings.world = given.world;
+    if (given.world) {   // the profile's map stays: a client never sends one
+        given.world->profile = t.settings.world ? t.settings.world->profile : std::nullopt;
+        t.settings.world = given.world;
+    }
     if (t.name == displayed_ && windowSettings_.set) windowSettings_.set(t.name, given);
     notifyEvent(t.name, TargetEvent::Settings);
 }
@@ -774,6 +782,19 @@ const Frame& TargetStore::pullFrame(const std::string& target) {
     return resolvePixels(target).frame;
 }
 
+namespace {
+
+/// What the file's profile says of a layer, for LayerInfo.
+void fromProfile(const Layer& layer, LayerInfo& info) {
+    info.scan = layer.scan;
+    info.ccd = layer.ccd;
+    info.ignoredSections = layer.ignoredSections;
+    info.values = layer.values;
+    info.hidden = !layer.visible;
+}
+
+} // namespace
+
 std::vector<LayerInfo> TargetStore::geometry(const std::string& target) {
     std::vector<LayerInfo> out;
     for (const Layer& l : pullFrame(target).layers()) {
@@ -789,6 +810,7 @@ std::vector<LayerInfo> TargetStore::geometry(const std::string& target) {
             info.toFrame = l.toFrame;
             info.crop = l.crop;
             info.shown = l.shownPixels();
+            fromProfile(l, info);
             out.push_back(std::move(info));
             continue;
         }
@@ -806,6 +828,7 @@ std::vector<LayerInfo> TargetStore::geometry(const std::string& target) {
         info.crop = l.crop;
         info.shown = l.shownPixels();
         info.blank = doc.blankValue();
+        fromProfile(l, info);
         out.push_back(std::move(info));
     }
     return out;
@@ -925,17 +948,36 @@ TargetSummary TargetStore::openFile(const OpenFileCommand& given) {
     throw RemoteError(RemoteError::Code::Internal, "the opened target vanished");
 }
 
-std::string TargetStore::loadFile(const OpenFileCommand& command) {
-    Frame frame;
-    std::optional<int> shown;   // the entry shown; unset for several as one frame
-    {
-        io::FileCache::Lease f = io::FileCache::shared().open(command.path);
-        shown = entryToOpen(*f, command.hdu, command.hduName, /*together=*/true);
-        if (!shown)
-            frame = io::loadMosaic(*f);   // its header sections come with regions()
-        else if (f->hdus()[static_cast<std::size_t>(*shown)].hasImageData())
-            frame = Frame::single(f->readImage(*shown));
+namespace {
+
+/// The settings of a target whose file was opened again (or for the first
+/// time: `before` is all unset): what was set by hand stays, unless the file
+/// is now shown by another profile (`anew`), and `start` is what the profile
+/// says. `had`: the layers it had, by turnKey.
+FrameSettings settingsOnOpening(const FrameSettings& before, FrameSettings start, bool anew,
+                                const std::set<std::string>& had) {
+    FrameSettings out = before;
+    if (anew || !out.trims) out.trims = std::move(start.trims);
+    if (anew) out.turns.reset();
+    if (start.turns)
+        for (const auto& [layer, turn] : *start.turns)
+            if (anew || !had.contains(layer)) {   // else as it was left
+                if (!out.turns) out.turns.emplace();
+                out.turns->emplace(layer, turn);
+            }
+    const bool hadMap = before.world && before.world->profile;
+    const bool hasMap = start.world && start.world->profile;
+    if (hadMap || hasMap) {
+        if (!out.world) out.world.emplace();
+        out.world->profile = hasMap ? start.world->profile : std::nullopt;
+        if (anew || hadMap != hasMap) out.world->useHeader = hasMap ? start.world->useHeader : true;
     }
+    return out;
+}
+
+} // namespace
+
+std::string TargetStore::loadFile(const OpenFileCommand& command) {
     // The file's name, unless another file (or a script's data) has it.
     std::string name = command.target;
     if (name.empty()) {
@@ -946,11 +988,72 @@ std::string TargetStore::loadFile(const OpenFileCommand& command) {
             name = base + " (" + std::to_string(k) + ")";
         }
     }
-    showFrame(name, std::move(frame), true, true, true);
+    const Target* open = find(name);
+    if (open && open->file != command.path) open = nullptr;
+
+    LoadContext context;
+    std::shared_ptr<const ProfileLibrary> sent;   // by a client: kept with the target
+    if (command.profiles) sent = std::make_shared<const ProfileLibrary>(ProfileLibrary::fromTexts(*command.profiles));
+    else if (open) sent = open->profiles;
+    context.profiles = sent ? sent : profiles_;
+    FileChoices choices;
+    if (open) {
+        if (open->profile.byHand) choices.profile = open->profile.id;
+        choices.untrimmed = open->profile.untrimmed;
+        choices.valuesAsStored = open->profile.valuesAsStored;
+    }
+    if (command.profile) {
+        choices.profile = command.profile;
+        if (*command.profile == OpenFileCommand::kBestProfile) choices.profile.reset();
+        else if (!command.profile->empty() && !(context.profiles && context.profiles->find(*command.profile)))
+            throw badRequest("no instrument profile has the id '" + *command.profile + "'");
+    }
+    if (command.untrimmed) choices.untrimmed = *command.untrimmed;
+    if (command.valuesAsStored) choices.valuesAsStored = *command.valuesAsStored;
+
+    LoadedFile loaded;
+    {
+        io::FileCache::Lease f = io::FileCache::shared().open(command.path);
+        context.choices[f->path()] = choices;
+        LoadRequest request;
+        request.files = {f.get()};
+        request.hdu = entryToOpen(*f, command.hdu, command.hduName, /*together=*/true);
+        std::vector<std::string> notes;
+        loaded = fv::loadFile(context, request, notes);
+    }
+    if (const auto& problems = context.profiles ? context.profiles->problems() : std::vector<ProfileLibrary::Problem>{};
+        command.profiles && !problems.empty())
+        loaded.profile.notes.push_back("a profile sent was not taken in: " + problems.front().message);
+
+    FrameSettings before;
+    ProfileUse usedBefore;
+    std::set<std::string> had;
+    if (const Target* t = find(name)) {
+        before = t->settings;
+        usedBefore = t->profile;
+        for (std::size_t i = 0; i < t->frame.layers().size(); ++i) had.insert(turnKey(t->frame.layers()[i], i));
+    }
+    // Placed anew: by another profile, or a mosaic trimmed or not.
+    const bool anew = usedBefore.id != loaded.profile.id ||
+                      (!loaded.hdu && usedBefore.untrimmed != loaded.profile.untrimmed);
+    showFrame(name, std::move(loaded.frame), true, true, true);
     Target& t = *find(name);
     t.file = command.path;
-    t.fileHdu = shown;
+    t.fileHdu = loaded.hdu;
     t.mosaicFiles.clear();
+    t.profile = std::move(loaded.profile);
+    t.profiles = std::move(sent);
+    for (std::size_t i = 0; i < t.frame.layers().size(); ++i) {   // the profile's hidden layers
+        Layer& layer = t.frame.layers()[i];
+        const std::string key = turnKey(layer, i);
+        if (!anew && had.contains(key)) continue;   // as it was left
+        layer.visible = true;
+        if (loaded.start.visible)
+            if (const auto v = loaded.start.visible->find(key); v != loaded.start.visible->end())
+                layer.visible = v->second;
+    }
+    t.settings = settingsOnOpening(before, std::move(loaded.start.settings), anew, had);
+    if (t.settings != before) notifyEvent(name, TargetEvent::Settings);
     emitRegions(name);
     return name;
 }

@@ -282,9 +282,10 @@ LoadedFile loadFile(const LoadContext& context, const LoadRequest& request, std:
     const std::string fileName = shownName(main);
     std::string profileNote;
     const Profile* profile = profileFor(context, main, &profileNote);
-    if (!profileNote.empty()) notes.push_back(profileNote);
     std::vector<std::string> ignoredSections;
     std::optional<ProfileWorld> world;
+    const std::size_t notesBefore = notes.size();
+    if (!profileNote.empty()) notes.push_back(profileNote);
     out.name = io::fileStem(main.path());
     if (files.size() > 1)
         for (const io::ImageFile* f : files) out.mosaicFiles.push_back(f->path());
@@ -330,6 +331,15 @@ LoadedFile loadFile(const LoadContext& context, const LoadRequest& request, std:
         w.useHeader = world->useHeader;
         out.start.settings.world = w;
     }
+    const FileChoices choices = context.choicesFor(out.file);
+    if (profile) {
+        out.profile.id = profile->id();
+        out.profile.name = profile->name();
+    }
+    out.profile.byHand = choices.profile.has_value();
+    out.profile.untrimmed = choices.untrimmed;
+    out.profile.valuesAsStored = choices.valuesAsStored;
+    out.profile.notes.assign(notes.begin() + static_cast<std::ptrdiff_t>(notesBefore), notes.end());
     return out;
 }
 

@@ -9,9 +9,14 @@
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImagePlane.h"
 #include "fv/core/io/FitsFile.h"
+#include "fv/core/remote/RemoteClient.h"
+#include "fv/core/remote/RemoteServer.h"
+#include "fv/core/remote/TargetStore.h"
 
 #include <fitsio.h>
 
+#include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -103,6 +108,17 @@ LoadContext context(const std::vector<std::string>& profiles = {kProfile}) {
 
 double pixel(const Layer& layer, std::size_t x, std::size_t y) {
     return layer.document ? sampleAt(planeView(*layer.document), x, y).value_or(-1.0) : -1.0;
+}
+
+/// Whether `f` fails with a request error.
+template <typename F>
+bool errorOf(F&& f) {
+    try {
+        f();
+    } catch (const remote::RemoteError&) {
+        return true;
+    }
+    return false;
 }
 
 bool mentions(const std::vector<std::string>& notes, const std::string& what) {
@@ -251,6 +267,128 @@ void testSeveralFiles() {
     FV_CHECK(out.frame.layoutName() == "Two outputs" && out.frame.layers().size() == 2 && notes.empty());
 }
 
+// Files opened on a server: by the profiles a viewer sends, or its own.
+void testOnServer() {
+    using namespace fv::remote;
+    const std::string path = writeFile("two.fits", kExposure);
+    TargetStore store;
+    store.setFileRoots({tempDir()});
+    std::vector<TargetEvent> events;
+    store.setListener([&](const std::string&, TargetEvent e) { events.push_back(e); });
+    ServerOptions options;
+    options.publishConnectionFile = false;
+    RemoteServer server(store, {}, options);
+    RemoteClient client(server.connection(), std::chrono::milliseconds(5000));
+    const auto open = [&](OpenFileCommand command) {
+        command.path = path;
+        return client.openFile(command);
+    };
+    const auto value = [&](const char* layer) {   // pixel (3, 1)
+        for (const LayerData& d : client.data("two.fits", layer)) return d.image.At(3, 1).As<double>();
+        return -1.0;
+    };
+
+    // No profiles at all: as stored, RAW included.
+    TargetSummary s = open({});
+    FV_CHECK(s.layers.size() == 3 && s.profile && s.profile->id.empty() && !s.profile->byHand);
+    FV_CHECK_NEAR(value("AMPA"), 113.0, 1e-9);
+
+    // A viewer's.
+    OpenFileCommand command;
+    command.profiles = context().profiles->texts();
+    events.clear();
+    s = open(command);
+    FV_CHECK((s.layers == std::vector<std::string>{"AMPA", "AMPB"}) && s.layout == "Two outputs");
+    FV_CHECK(s.profile && s.profile->id == "two" && s.profile->name == "Two outputs" && s.profile->notes.empty());
+    FV_CHECK(s.worldSource == WorldSource::Profile);
+    FV_CHECK(std::find(events.begin(), events.end(), TargetEvent::Settings) != events.end());
+    FV_CHECK_NEAR(value("AMPA"), 56.5, 1e-6);
+    std::vector<LayerInfo> g = client.geometry("two.fits");
+    FV_CHECK(g.size() == 2);
+    if (g.size() != 2) return;
+    FV_CHECK(g[1].label == "out B" && g[1].hidden && !g[0].hidden && (g[1].crop == PixelRect{2, 5, 0, 2}));
+    FV_CHECK(g[1].scan == ScanOrder{});   // stored as read out
+    Target& kept = *store.find("two.fits");
+    kept.frame.layers()[1].scan = ScanOrder{true, false, true};
+    FV_CHECK((client.geometry("two.fits")[1].scan == ScanOrder{true, false, true}));
+    FV_CHECK(g[0].ccd && g[0].ccd->serialPrescan == 2 && g[0].ccd->columns == 4 && g[0].ccd->rows == 3);
+    FV_CHECK(g[0].ignoredSections == std::vector<std::string>{"BIASSEC"});
+    FV_CHECK((g[0].values == LayerValues{"x / 2", "Two outputs", true, ""}));
+
+    // The profile's map is said, never taken from a client, and stays.
+    FrameSettings settings = client.frameSettings("two.fits").settings;
+    FV_CHECK(settings.world && settings.world->profile);
+    FV_CHECK(errorOf([&] { client.setFrameSettings({"two.fits", settings}); }));
+    const auto map = settings.world ? settings.world->profile : std::nullopt;
+    settings.world->profile.reset();
+    settings.world->headerAlt = 'A';
+    settings.turns = {{"AMPA", Affine2D{-1, 0, 0, 1, 0, 0}}};
+    settings.trims = {{TrimMode::ShowOnly, "SOMEWHERE"}};
+    client.setFrameSettings({"two.fits", settings});
+    settings = client.frameSettings("two.fits").settings;
+    FV_CHECK(settings.world->headerAlt == 'A' && settings.world->profile == map);
+
+    // Opened again by a script that sends none: the same profile, and what was set stays.
+    s = open({});
+    FV_CHECK(s.profile->id == "two" && client.frameSettings("two.fits").settings == settings);
+    // One entry and back.
+    command = {};
+    command.hdu = 2;
+    s = open(command);
+    FV_CHECK(s.hdu == 2 && s.profile->id == "two" && s.worldSource != WorldSource::Profile);
+    FV_CHECK_NEAR(value("AMPB"), 106.5, 1e-6);
+    s = open({});
+    settings = client.frameSettings("two.fits").settings;
+    FV_CHECK(!s.hdu && settings.world->profile == map && settings.trims && settings.trims->size() == 1);
+
+    // As stored, until told otherwise.
+    command = {};
+    command.valuesAsStored = true;
+    s = open(command);
+    FV_CHECK(s.profile->valuesAsStored && s.layers.size() == 2);
+    s = open({});
+    FV_CHECK(s.profile->valuesAsStored);
+    FV_CHECK_NEAR(value("AMPA"), 113.0, 1e-9);
+    g = client.geometry("two.fits");
+    FV_CHECK(g[0].values && !g[0].values->applied && g[0].values->problem.empty());
+
+    // Whole and spread apart; none; the best again.
+    command = {};
+    command.untrimmed = true;
+    command.valuesAsStored = false;
+    s = open(command);
+    FV_CHECK(s.profile->untrimmed && !s.profile->notes.empty() && !client.geometry("two.fits")[0].crop);
+    FV_CHECK(!client.frameSettings("two.fits").settings.trims.has_value());   // placed anew
+    command = {};
+    command.profile = "";
+    s = open(command);
+    FV_CHECK(s.profile->byHand && s.profile->id.empty() && s.layers.size() == 3);
+    FV_CHECK(open({}).profile->id.empty());
+    command.profile = "two";
+    command.untrimmed = false;
+    s = open(command);
+    FV_CHECK(s.profile->byHand && s.profile->id == "two");
+    command.profile = OpenFileCommand::kBestProfile;
+    s = open(command);
+    FV_CHECK(!s.profile->byHand && s.profile->id == "two");
+    command.profile = "other";
+    FV_CHECK(errorOf([&] { open(command); }));
+    FV_CHECK(open({}).profile->id == "two");   // as it was
+
+    // A bad profile is said; the server's own are for those who send none.
+    command = {};
+    command.profiles = std::vector<std::string>{"nonsense"};
+    s = open(command);
+    FV_CHECK(s.profile->id.empty() && mentions(s.profile->notes, "not taken in"));
+    TargetStore own;
+    own.setFileRoots({tempDir()});
+    own.setProfiles(context().profiles);
+    FV_CHECK(own.openFile({path, "", {}, {}}).profile->id == "two");
+    command.profiles->clear();
+    command.path = path;
+    FV_CHECK(own.openFile(command).profile->id.empty());
+}
+
 } // namespace
 
 int main() {
@@ -259,6 +397,7 @@ int main() {
     fv::test::run("what was chosen by hand", testChoices);
     fv::test::run("what could not be used", testProblems);
     fv::test::run("several files", testSeveralFiles);
+    fv::test::run("on a server", testOnServer);
     std::error_code ec;
     fs::remove_all(tempDir(), ec);
     return fv::test::report();

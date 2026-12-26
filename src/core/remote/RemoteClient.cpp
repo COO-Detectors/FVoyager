@@ -328,6 +328,13 @@ TargetSummary RemoteClient::openFile(const OpenFileCommand& command) {
     o->set_target(command.target);
     if (command.hdu) o->set_hdu(*command.hdu);
     o->set_hdu_name(command.hduName);
+    if (command.profiles) {
+        fvpb::ProfileTexts* p = o->mutable_profiles();
+        for (const std::string& text : *command.profiles) p->add_texts(text);
+    }
+    if (command.profile) o->set_profile(*command.profile);
+    if (command.untrimmed) o->set_untrimmed(*command.untrimmed);
+    if (command.valuesAsStored) o->set_values_as_stored(*command.valuesAsStored);
     const fvpb::Reply r = impl_->call(req);
     if (r.targets().targets_size() != 1) throw RemoteError(RemoteError::Code::Internal, "open_file: no target in reply");
     return fromPb(r.targets().targets(0));

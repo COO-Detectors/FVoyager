@@ -212,9 +212,13 @@ private:
     /// A server's dropped tunnel is back: its events were missed, so every
     /// mirror of it is fetched again (geometry, file entry, settings).
     void serverReconnected(ServerConnection* connection, bool restarted);
-    /// The server's revision of `target` (0 if unknown); read before its
+    /// What the server says of `target` (nullopt if unknown); read before its
     /// geometry, so a later change is never taken as seen.
-    static std::uint64_t serverRevision(ServerConnection* connection, const std::string& target);
+    static std::optional<remote::TargetSummary> serverSummary(ServerConnection* connection, const std::string& target);
+    /// Shows a mirror's new frame, `summary` read before it: afresh when
+    /// its server now shows the file by another instrument profile.
+    void showMirrorFrame(const QString& name, fv::Frame frame, const std::optional<remote::TargetSummary>& summary,
+                         bool display);
     /// Asks the server (in the background) for the mirrored target's trims,
     /// turns and world settings and applies them here (docs/DESIGN.md §8,
     /// "Target settings and Keep View").
@@ -230,7 +234,10 @@ private:
     /// What the canvas says when it shows `entry`, which has no image.
     static QString noImageText(const io::ImageFileEntry& entry);
     /// Reopens the mirror's file on its server: `hdu` only, or unset: all.
-    void reopenMirror(const QString& name, std::optional<int> hdu);
+    /// `choice`: what its profile menu changes (profile, untrimmed, valuesAsStored).
+    void reopenMirror(const QString& name, std::optional<int> hdu, const remote::OpenFileCommand& choice = {});
+    /// The mirror on screen if it is a file on its server, else null.
+    Mirror* displayedFileMirror();
 
     /// The canvas view for the remote API, and changing it (centre, zoom, plane).
     remote::ViewState currentView() const;
@@ -471,6 +478,8 @@ private:
     /// Image ▸ Profile ▸ Trim to Image Area: remembers it and lays a shown
     /// mosaic out again.
     void setProfileTrimmed(bool trimmed);
+    /// The same for a file on a server, which opens it again; false if none is shown.
+    bool changeMirrorProfile(const remote::OpenFileCommand& choice);
     void setProfileValuesApplied(bool applied);   // Image ▸ Profile ▸ Apply Expression
     /// Settings ▸ Forget All: empties the store and this run's file records.
     void forgetAllFileMemory();
@@ -699,6 +708,9 @@ private:
         // fetched (and for a server too old to have them): nothing is sent back.
         std::optional<remote::FrameSettings> serverSettings;
         std::uint64_t settingsFetches = 0;                // fetchMirrorSettings calls: only the latest applies
+        std::optional<fv::ProfileUse> profile;            // how its server opened the file; unset: not known
+        bool settingsWaiting = false;                     // came before the frame they are for: to be fetched again
+        bool settingsExpected = true;                     // the next settings fetched come with the file: not announced
         std::uint64_t revision = 0;                       // the server's TargetSummary::revision of the
                                                           // frame shown; 0: not known (an older server)
     };

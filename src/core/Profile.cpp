@@ -426,11 +426,40 @@ ProfileLibrary::ProfileLibrary(const std::vector<fs::path>& folders) {
         }
     }
 
+    take(std::move(byId), types);
+}
+
+ProfileLibrary ProfileLibrary::fromTexts(const std::vector<std::string>& texts) {
+    ProfileLibrary out;
+    std::map<std::string, Profile> byId;
+    for (const std::string& text : texts) {
+        try {
+            Profile profile = Profile::parse(text);
+            byId.insert_or_assign(profile.id(), std::move(profile));
+        } catch (const std::exception& e) {
+            out.problems_.push_back({{}, e.what()});
+        }
+    }
+    out.take(std::move(byId), {});
+    return out;
+}
+
+std::vector<std::string> ProfileLibrary::texts() const {
+    std::vector<std::string> out;
+    for (const Profile& p : profiles_) {
+        QJsonObject data = p.data();
+        data.insert(QStringLiteral("id"), qstr(p.id()));   // it may come from the file's name
+        out.push_back(Profile::toToml(data));
+    }
+    return out;
+}
+
+void ProfileLibrary::take(std::map<std::string, Profile> byId, const std::map<std::string, QJsonObject>& shared) {
     for (auto& [id, profile] : byId) {
         bool complete = true;
         for (const std::string& type : profile.detectorTypesUsed()) {
             if (profile.hasDetectorType(type)) continue;
-            if (const auto it = types.find(type); it != types.end()) {
+            if (const auto it = shared.find(type); it != shared.end()) {
                 profile.addDetectorType(type, it->second);
             } else {
                 problems_.push_back({profile.file(), "detector type \"" + type +

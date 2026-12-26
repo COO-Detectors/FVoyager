@@ -37,6 +37,26 @@ A profile can also give **defaults**: trims, layer turns and hidden
 layers, used the first time each HDU or mosaic of a file is shown.
 Whatever you change is remembered with the file and wins from then on.
 
+## Files on a server
+
+A file opened through a [server](opening-data.md#servers) is shown by
+your viewer's profiles too: it sends them along when it opens the file,
+so nothing needs installing on the server, and a profile you edit works
+everywhere. The status bar, the *CCD Regions* and *Overscan* panels and
+*Every layer* in Cut Lines then work as for a file on your own disk.
+
+Image ▸ Profile works as well, with a few differences:
+
+- Each choice makes the server read the file again. The file is shared:
+  **anyone else looking at it on that server sees the change too**.
+- A choice lasts while the file is open on the server; it is not
+  remembered after that.
+- The profiles are in *Other Profiles*, without a list of those that match,
+  and *Save Current Settings as Profile…* needs a file on your own disk.
+
+The server can have profiles of its own, for Python scripts that open
+files on it directly; see [Servers](opening-data.md#servers).
+
 ## Saving the current settings as a profile
 
 Image ▸ Profile ▸ *Save Current Settings as Profile…* writes a profile to
@@ -226,9 +246,8 @@ expression = "x / 65536"
 - Images too large to hold in memory are corrected as they are read. They
   are read as float32, so in 32-bit integers the lowest bits are rounded
   before the expression sees them, which can change `x >> 16` by 1.
-- Profiles are not used for files opened from a
-  [server](opening-data.md#servers), so those are always shown as stored. Plugins that read
-  the file themselves, such as the Table panel, also get what is stored.
+- Plugins that read the file themselves, such as the Table panel, get
+  what is stored.
 
 ### `[labels]`: short names for the layers
 
