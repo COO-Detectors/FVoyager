@@ -4593,8 +4593,8 @@ Steps:
       as stored when debugging, beside *Trim to Image Area*. It is there
       only when the profile in use has an expression, and changing it reads
       the file again. While it is off the viewer says so where it would
-      show the expression. Suggested: not remembered with the file, unlike
-      the trim, so that it cannot be left off by accident.
+      show the expression. It is not remembered with the file, unlike the
+      trim, so that it cannot be left off by accident.
     - No condition on which images it is for: a profile is for one kind of
       file, so files that need no correction get a profile without the
       expression. `[match]` can tell them apart where a header does, such
