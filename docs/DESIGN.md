@@ -3664,7 +3664,7 @@ Everything packaging-specific lives in `packaging/`.
   connections (otherwise one must be built in, or `flatpak-spawn --host`
   used); wcslib; screenshots in the AppStream file for Flathub; a raise to
   a newer KDE runtime.
-- **Windows installer and ZIP (as written, 2026-12-26, not yet run):** CPack's
+- **Windows installer and ZIP (written 2026-12-26; built and checked in CI):** CPack's
   NSIS and ZIP from one install tree. `windeployqt` brings in Qt;
   `cmake/FVInstallDlls.cmake` then follows the imports of everything in
   `bin/`, Qt's plugins included, and copies what is missing from Conan's
