@@ -4579,21 +4579,29 @@ Steps:
     does it by dividing by 65536. It is for any instrument: a gain, an
     offset, or bits to mask or shift. Image Math's parser and kernel
     (`ImageMath.h`) are in the core already, so what is missing is the
-    profile's key and running it on load. To decide:
-    - whether it changes the values of the image itself, so that cursor,
-      histogram, ROIs, plots and Python all see them, or makes a second
-      target beside the original, as Image Math does; and how the values
-      as stored are still reached;
+    profile's key and running it on load. Decided (2026-12-26):
+    - It changes the image itself, not a second target: no second copy in
+      memory, and the cursor, histogram, ROIs, plots, plugins and Python
+      see the corrected values with no work of their own. The values as
+      stored are not kept. Choosing another profile, or none, therefore
+      has to read the file again.
+    - The viewer shows clearly that an expression has been applied, and
+      which one. Where is to be decided: the status bar beside the
+      profile's name, and the header list (as the Archon plugin notes its
+      own rescaling), would also reach Python and saved copies.
+    - No condition on which images it is for: a profile is for one kind of
+      file, so files that need no correction get a profile without the
+      expression. `[match]` can tell them apart where a header does, such
+      as `BITPIX` in FITS; otherwise the profile is chosen by hand.
+    To decide:
     - the result's type: float32 in 16-bit units keeps the fraction (as the
       Archon plugin does), uint16 is half the size but rounds and clips;
-    - which images it is for: every one, or by HDU name or pixel type, so
-      that a frame saved as 16-bit is not divided too;
     - what it may use besides the pixels: header values, and other HDUs;
     - large images read in parts, where it has to run on each tile and
       overview, so only expressions that work pixel by pixel fit; and files
       on a server, where the server or the viewer could run it;
     - the order: before overscan and trimming, which then see corrected
-      values; and what a saved copy's header says was done.
+      values.
   - **1-D plots as objects of their own (asked for 2026-12-26, to be
     discussed before it is designed).** Four wishes that belong together:
     - *Several histograms in one panel,* to compare HDUs, targets or ROIs
