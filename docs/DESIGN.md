@@ -554,7 +554,7 @@ profile with a shipped one's `id` replaces it. A profile that fails to
 read is skipped and listed with the reason (Image ▸ Profile ▸ *Profile
 Problems*). The
 library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
-`fvoyager-server` uses the profiles on its own host for its files.
+`fvoyager-server` can use profiles too (below, Files on a server).
 
 **Choosing one.**
 - On open, every profile is tried against the file; the most specific
@@ -591,14 +591,35 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
   split, the same as *Split again* (§7) but without a first split by
   hand.
 
-**Remote and Python** (planned: step 6).
-- The server matches its files against its own profiles; the viewer
-  shows which one in the Servers dock. Plugin parts (CCD Regions, Archon)
-  apply in the viewer; Archon's split stays viewer-side until its core
-  (plain C++ already) moves to fvcore.
-- `viewer.profiles()` lists them; `open(path, profile="deimos-dtu")`
-  and `show(..., profile=...)` pick one; `target.info().profile` says
-  which is in use.
+**Files on a server** (step 6; agreed, the loader written, the rest not).
+Until it is, a server's files show as stored: a DTU frame reads 65536
+times higher through a server than from the local disk.
+- The profile is applied **on the server**, as it is the one with the
+  pixels: its histograms, cut lines and tiles must be of the corrected
+  image, without what the profile excludes. The loading code is one for
+  both sides, `fv::loadFile` in fvcore (`fv/core/FileLoad.h`).
+- The **viewer's profiles** are used: it sends its library (small TOML
+  texts, with the shared detector types they use) with the request to
+  open a file, and the server picks the best match from the file's
+  headers. A profile edited on one's own machine then works everywhere,
+  with nothing to install where the server runs. A server can have a
+  profile folder of its own as well, for clients that send none (Python
+  connected to it directly).
+- The server says what it did: the profile's name, whether the
+  expression was applied or why not, and for each layer its scan order,
+  CCD sections, label and ignored header sections, and the focal-plane
+  coordinates. The status bar, CCD Regions, Overscan and Every layer then
+  work as on local files.
+- Image ▸ Profile on a server's file (another profile, None, Apply
+  Expression, Trim to Image Area) makes the server load it again. The
+  file is shared, so everyone viewing it there sees the change, as when
+  another HDU is picked. The choice lasts while the file is open there.
+- Python: `open_file` on a server applies the matching profile, as on a
+  viewer; `profile=` picks one, or none, on both.
+- Later: Open Whole Exposure on a server (it opens one file at a time),
+  and reading very large files there in parts (it loads them whole, so
+  correcting a 16-bit file to float32 doubles its memory). Archon's split
+  stays viewer-side until its core (plain C++ already) moves to fvcore.
 
 **Open questions.**
 - DEIMOS DTU: the focus CCDs (`FPTYPE = "FCS"`) are not described yet,
@@ -632,8 +653,10 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
 5. Several files: grouping from a profile, multi-selection in Open
    Mosaic…, *Add Files as Layers…* (above). (Written: see "As written
    (step 5)".)
-6. Server and Python: the server's own library, `profiles()`,
-   `profile=`. (Not started.)
+6. Files on a server, and Python's `profile=` (above): (a) the loading
+   code out of the window into fvcore (written: `fv::loadFile`, tested in
+   core.file_load); (b) the server, what it sends back, Image ▸ Profile
+   and Python (not started).
 7. Instrument plugins registering layout providers, section syntaxes,
    groupers and profiles. (Not started.)
 
@@ -3068,7 +3091,7 @@ files), and remember a renamed target's name per file.
 answering `open_file` from its own disk, through the same loader, so
 `v.open_file("flat1.fits", name="flat1")` works on a viewer as it does
 on `fvoyager-server` (which keeps its `--root` folders and its plain
-loader, without profiles, until servers read profiles). A client of the
+loader, without profiles, until step 6 (b) of Instrument profiles). A client of the
 viewer already holds the connection key and runs as the user, so any
 path the user can read is allowed (`~` expanded, relative paths from the
 viewer's working folder). Renaming from Python (`Target.rename()`) would

@@ -14,6 +14,7 @@
 #include "fv/core/BuildInfo.h"
 #include "fv/core/ColorMap.h"
 #include "fv/core/ColorMapLibrary.h"
+#include "fv/core/FileLoad.h"
 #include "fv/core/Ds9Regions.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/io/FileCache.h"
@@ -1449,7 +1450,7 @@ fv::ViewRecord MainWindow::captureRecord() const {
     // Auto levels of a mosaic still being read are no one's choice: made
     // afresh when it is shown again.
     if (!imageView_->autoLevelsPending()) r.levels = d.levels;
-    r.values = appliedValues(frame);
+    r.values = fv::appliedValues(frame);
     r.perLayerLevels = imageView_->perLayerLevels();
     r.stretch = d.stretch;
     r.colorMap = d.colorMap;
@@ -1526,7 +1527,7 @@ QString MainWindow::enterShown(const QString& key, bool allowKeep) {
     if (keepView_ && allowKeep && leaving_) {
         // The same image with its values corrected otherwise: the levels
         // were for the old values.
-        const bool otherValues = same && leaving_->record.values != appliedValues(imageView_->frame());
+        const bool otherValues = same && leaving_->record.values != fv::appliedValues(imageView_->frame());
         const unsigned parts = otherValues ? keepParts_ & ~static_cast<unsigned>(fv::KeepPart::Levels) : keepParts_;
         const fv::KeepResult kept =
             fv::keepView(record, leaving_->record, leaving_->frame, parts, keepFrame(imageView_->frame()));

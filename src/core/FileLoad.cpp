@@ -1,0 +1,383 @@
+#include "fv/core/FileLoad.h"
+
+#include "fv/core/ImageDocument.h"
+#include "fv/core/ImageMath.h"
+#include "fv/core/Layout.h"
+#include "fv/core/ProfileLayout.h"
+#include "fv/core/Trim.h"
+#include "fv/core/io/FilePixels.h"
+#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/Mosaic.h"
+#include "fv/core/remote/TargetStore.h"
+
+#include <QFile>
+#include <QFileInfo>
+
+#include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace fv {
+
+namespace {
+
+using Notes = std::vector<std::string>;
+
+/// A file's name without its folder, as UTF-8.
+std::string shownName(const io::ImageFile& file) {
+    return QFileInfo(QFile::decodeName(QByteArray::fromStdString(file.path()))).fileName().toStdString();
+}
+
+const io::ImageFileEntry& entryAt(const io::ImageFile& file, int hdu) {
+    return file.hdus()[static_cast<std::size_t>(hdu)];
+}
+
+/// The header of the file's first entry; nullopt if there is none to read.
+std::optional<Metadata> primaryHeader(io::ImageFile& file) {
+    if (file.hdus().empty()) return std::nullopt;
+    try {
+        return file.readHeader(file.hdus().front().index);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+/// A mosaic big enough to show placed before its pixels are read: 32 MB
+/// of pixels (a few tenths of a second to read, more if compressed).
+bool worthPlanning(const std::vector<io::ImageFile*>& files) {
+    std::size_t bytes = 0;
+    for (io::ImageFile* f : files)
+        for (int hdu : io::mosaicHdus(*f)) bytes += io::imageBytes(entryAt(*f, hdu));
+    return bytes >= std::size_t{32} << 20;
+}
+
+/// The planned layers' pixels, read here and now.
+void readNow(Frame& planned, const std::vector<io::ImageFile*>& files) {
+    std::vector<std::pair<std::size_t, std::shared_ptr<ImageDocument>>> read;
+    std::mutex mutex;
+    io::readPlannedLayers(planned, files, [&](std::size_t i, std::shared_ptr<ImageDocument> d) {
+        const std::lock_guard lock(mutex);
+        read.emplace_back(i, std::move(d));
+    });
+    for (auto& [i, d] : read) {
+        planned.layers()[i].document = std::move(d);
+        planned.layers()[i].remote.reset();
+    }
+}
+
+/// The layers' `[labels]`, from each one's header, then its file's primary.
+void labelLayers(Frame& frame, const Profile& profile, const std::vector<io::ImageFile*>& files) {
+    const auto labels = ProfileLabels::of(profile);
+    if (!labels) return;
+    std::map<std::string, Metadata> primaries;
+    for (io::ImageFile* f : files)
+        if (auto header = primaryHeader(*f)) primaries[f->path()] = std::move(*header);
+    for (Layer& layer : frame.layers()) {
+        const auto p = primaries.find(layer.source.path);
+        if (const auto label = labels->layerLabel(layer.hasPixels() ? &layer.metadata() : nullptr,
+                                                  p != primaries.end() ? &p->second : nullptr))
+            layer.label = *label;
+    }
+}
+
+struct LoadedMosaic {
+    Frame frame;
+    std::optional<ProfileWorld> world;
+    const Profile* profile = nullptr;   ///< null if it could not be used
+};
+
+/// The files' images as one mosaic: placed by `profile` if it fits
+/// (outputs shown whole when `untrimmed`), else by DETSEC or in a grid,
+/// with the profile's labels and world.
+LoadedMosaic loadMosaic(const std::vector<io::ImageFile*>& files, const Profile* profile,
+                        const std::vector<std::string>& ignoredSections, bool untrimmed, bool plan, Notes& notes) {
+    LoadedMosaic out;
+    // The profile, if any, places the layers first; the DETSEC and grid
+    // layouts remain for files it does not fit.
+    const std::vector<std::shared_ptr<ILayoutProvider>> fallback = {std::make_shared<DetsecLayout>(ignoredSections),
+                                                                    std::make_shared<GridLayout>()};
+    std::vector<std::shared_ptr<ILayoutProvider>> providers = fallback;
+    std::string profileLayout;
+    io::LeaveOut leaveOut;   // what the profile says is no image of the detector
+    if (profile) {
+        try {
+            if (ProfileLayout::hasLayout(*profile)) {
+                auto layout = std::make_shared<ProfileLayout>(*profile);
+                layout->setTrimmed(!untrimmed);
+                profileLayout = layout->name();
+                providers.insert(providers.begin(), layout);
+                leaveOut = [layout](const LayoutInput& input) { return layout->excluded(input); };
+            }
+            out.world = profileWorld(*profile);
+        } catch (const std::exception& e) {
+            providers = fallback;
+            leaveOut = {};
+            out.world.reset();
+            notes.push_back("profile " + profile->name() + " not used: " + e.what());
+            profile = nullptr;
+        }
+    }
+    bool inParts = false;   // a layer too large to hold
+    for (io::ImageFile* f : files)
+        for (int hdu : io::mosaicHdus(*f)) inParts = inParts || io::readsInParts(*f, hdu);
+    std::optional<Frame> planned;
+    if (inParts || (plan && worthPlanning(files))) planned = io::planMosaic(files, providers, leaveOut);
+    if (planned && inParts) {
+        for (Layer& layer : planned->layers())
+            for (io::ImageFile* f : files)
+                if (f->path() == layer.source.path && io::readsInParts(*f, layer.source.hdu))
+                    layer.remote = io::FilePixels::open(*f, layer.source.hdu);
+        if (!plan) readNow(*planned, files);
+    }
+    out.frame = planned ? std::move(*planned) : io::loadMosaic(files, providers, leaveOut);
+    if (profile && !profileLayout.empty()) {
+        if (out.frame.layoutName() != profileLayout) {
+            if (out.world && !out.world->fixed) out.world->map.reset();
+            notes.push_back("profile " + profile->name() + " does not fit this file");
+        } else if (untrimmed && out.world && out.world->map) {
+            // Spread apart, the layout is no longer to scale.
+            out.world->map.reset();
+            notes.emplace_back("outputs shown whole and spread apart, so no focal-plane coordinates");
+        }
+    }
+    if (profile) {
+        try {
+            labelLayers(out.frame, *profile, files);
+        } catch (const std::exception& e) {
+            notes.push_back(std::string("layer labels not used: ") + e.what());
+        }
+    }
+    out.profile = profile;
+    return out;
+}
+
+/// One entry of a file as a frame, with its readout when `profile` knows
+/// it (for CCD Regions).
+Frame entryFrame(io::ImageFile& file, int hdu, const Profile* profile) {
+    Frame frame;
+    if (io::readsInParts(file, hdu)) {   // too large to hold: its tiles are read as they are shown
+        Layer layer;
+        const io::ImageFileEntry& e = entryAt(file, hdu);
+        layer.name = e.extName.empty() ? "HDU " + std::to_string(hdu) : e.extName;
+        layer.source = SourceRef{file.path(), hdu};
+        layer.remote = io::FilePixels::open(file, hdu);
+        frame.layers().push_back(std::move(layer));
+    } else {
+        frame = Frame::single(file.readImage(hdu));
+    }
+    if (!profile || frame.layers().size() != 1 || !ProfileLayout::hasLayout(*profile)) return frame;
+    // Its scan order and CCD sections when the profile knows them (e.g. for CCD Regions).
+    try {
+        std::optional<Metadata> primary;
+        if (!file.hdus().empty()) primary = file.readHeader(file.hdus().front().index);
+        const ProfileLayout layout(*profile);
+        Layer& l = frame.layers().front();
+        if (const auto p = layout.placement({&l.metadata(), l.width(), l.height(), primary ? &*primary : nullptr})) {
+            l.scan = p->scan;
+            l.ccd = p->ccd;
+        }
+    } catch (const std::exception&) {
+        // A malformed profile, or an unreadable primary header: no readout.
+    }
+    return frame;
+}
+
+/// The profile's `[values]` expression put through `frame`'s pixels (those
+/// still to be read: by whoever reads them), or with `asStored` only noted
+/// on its layers. Images its layout excludes are left alone. One that
+/// cannot be used is noted there and in `notes`.
+void applyValues(Frame& frame, const Profile& profile, bool asStored, const std::string& fileName, Notes& notes) {
+    LayerValues values;
+    values.profile = profile.name();
+    std::shared_ptr<const math::PixelExpression> expression;
+    try {
+        const auto given = ProfileValues::of(profile);
+        if (!given) return;
+        values.expression = given->expression;
+        expression = std::make_shared<const math::PixelExpression>(given->expression);
+    } catch (const std::exception& e) {
+        values.applied = false;
+        values.problem = e.what();
+        notes.push_back(fileName + ": values are as stored, as the profile's expression was not used: " + e.what());
+        for (Layer& l : frame.layers()) l.values = values;
+        return;
+    }
+    std::optional<ProfileLayout> layout;
+    try {
+        if (ProfileLayout::hasLayout(profile)) layout.emplace(profile);
+    } catch (const std::exception&) {   // reported where it is used
+    }
+    values.applied = !asStored;
+    for (Layer& l : frame.layers()) {
+        if (!l.hasPixels()) continue;
+        // Not an image of the detector, so not in its units either.
+        if (layout && layout->excluded({&l.metadata(), l.width(), l.height(), nullptr})) continue;
+        l.values = values;
+        if (asStored) continue;
+        if (const auto parts = io::filePixels(l)) l.remote = parts->corrected(expression);
+        else if (l.pending())   // its pixels when they are read
+            l.remote = std::make_shared<PendingPixels>(l.width(), l.height(), l.planeCount(),
+                                                       expression->header(l.metadata()), l.remote->displayName());
+        else if (l.document) l.document = expression->apply(*l.document);
+    }
+}
+
+/// Header sections the profile says are wrong in these files.
+std::vector<std::string> ignoredBy(const Profile* profile, const std::string& fileName, Notes& notes) {
+    if (!profile) return {};
+    try {
+        if (auto sections = ProfileSections::of(*profile)) return std::move(sections->ignore);
+    } catch (const std::exception& e) {
+        notes.push_back(fileName + ": the profile's sections were not used: " + e.what());
+    }
+    return {};
+}
+
+/// What the profile's `[defaults]` say, for the frame's layers.
+void startWithDefaults(ViewRecord& start, const Frame& frame, const Profile& profile, const std::string& fileName,
+                       Notes& notes) {
+    try {
+        const auto defaults = ProfileDefaults::of(profile);
+        if (!defaults) return;
+        std::vector<std::string> names;
+        for (std::size_t i = 0; i < frame.layers().size(); ++i) names.push_back(turnKey(frame.layers()[i], i));
+        ViewRecord d = defaults->record(names);
+        start.settings.trims = std::move(d.settings.trims);
+        start.settings.turns = std::move(d.settings.turns);
+        start.visible = std::move(d.visible);
+    } catch (const std::exception& e) {
+        notes.push_back(fileName + ": the profile's defaults were not used: " + e.what());
+    }
+}
+
+/// Layers too large to hold: said, as some tools then work on parts.
+void noteReadInParts(const Frame& frame, const std::string& fileName, Notes& notes) {
+    std::size_t n = 0, bytes = 0;
+    for (const Layer& l : frame.layers())
+        if (const auto p = io::filePixels(l)) {
+            ++n;
+            bytes += p->bytes();
+        }
+    if (n)
+        notes.push_back((n == 1 ? fileName : std::to_string(n) + " layer(s)") + " (" + io::formatBytes(bytes) +
+                        ") read in parts from disk, as shown");
+}
+
+} // namespace
+
+FileChoices LoadContext::choicesFor(const std::string& path) const {
+    const auto it = choices.find(path);
+    return it != choices.end() ? it->second : FileChoices{};
+}
+
+LoadedFile loadFile(const LoadContext& context, const LoadRequest& request, std::vector<std::string>& notes) {
+    if (request.files.empty()) throw std::invalid_argument("loadFile: no file");
+    LoadedFile out;
+    const std::vector<io::ImageFile*>& files = request.files;
+    io::ImageFile& main = *files.front();
+    const std::string fileName = shownName(main);
+    std::string profileNote;
+    const Profile* profile = profileFor(context, main, &profileNote);
+    if (!profileNote.empty()) notes.push_back(profileNote);
+    std::vector<std::string> ignoredSections;
+    std::optional<ProfileWorld> world;
+    out.name = io::fileStem(main.path());
+    if (files.size() > 1)
+        for (const io::ImageFile* f : files) out.mosaicFiles.push_back(f->path());
+    out.hdu = request.hdu;
+    if (!out.hdu && files.size() == 1)
+        out.hdu = remote::TargetStore::entryToOpen(main, std::nullopt, {}, /*together=*/true);
+    if (out.hdu) {   // that entry alone
+        io::ImageFile& file = request.hdu && request.entryFile ? *request.entryFile : main;
+        remote::TargetStore::entryToOpen(file, out.hdu, {}, /*together=*/false);   // throws if there is none
+        const io::ImageFileEntry& entry = entryAt(file, *out.hdu);
+        if (&file != &main) {
+            profile = profileFor(context, file);
+            out.name = io::fileStem(file.path());
+        }
+        // Else a table or a group: no image; the HDU list, the header and
+        // the Table panel show it.
+        if (entry.hasImageData()) out.frame = entryFrame(file, *out.hdu, profile);
+        out.file = file.path();
+        if (io::mosaicHdus(file).size() > 1)
+            out.name += "[" + (entry.extName.empty() ? std::to_string(*out.hdu) : entry.extName) + "]";
+        ignoredSections = ignoredBy(profile, fileName, notes);
+    } else {   // several images as one, as Ctrl+M would show them
+        ignoredSections = ignoredBy(profile, fileName, notes);
+        Notes said;
+        LoadedMosaic m = loadMosaic(files, profile, ignoredSections, context.choicesFor(main.path()).untrimmed,
+                                    request.plan, said);
+        out.frame = std::move(m.frame);
+        world = m.world;
+        profile = m.profile;
+        std::string together;
+        for (const std::string& note : said) together += (together.empty() ? "" : "; ") + note;
+        if (!together.empty()) notes.push_back(fileName + ": " + together);
+        out.file = main.path();
+        if (files.size() > 1) out.name += " +" + std::to_string(files.size() - 1) + " file(s)";
+    }
+    for (Layer& l : out.frame.layers()) l.ignoredSections = ignoredSections;
+    if (profile) applyValues(out.frame, *profile, context.choicesFor(out.file).valuesAsStored, fileName, notes);
+    if (profile && !out.frame.empty()) startWithDefaults(out.start, out.frame, *profile, fileName, notes);
+    noteReadInParts(out.frame, fileName, notes);
+    if (world && world->map) {
+        WorldSettings w;
+        w.profile = world->map;
+        w.useHeader = world->useHeader;
+        out.start.settings.world = w;
+    }
+    return out;
+}
+
+const Profile* profileFor(const LoadContext& context, io::ImageFile& file, std::string* note) {
+    if (note) note->clear();
+    if (!context.profiles) return nullptr;
+    if (const auto chosenName = context.choicesFor(file.path()).profile) {
+        if (chosenName->empty()) return nullptr;   // none, by hand
+        if (const Profile* chosen = context.profiles->find(*chosenName)) return chosen;
+        if (note)
+            *note = "the profile chosen for " + shownName(file) + " (" + *chosenName + ") is gone; using the best match";
+    }
+    std::vector<Metadata> headers;
+    const ProfileLibrary::Choice choice = context.profiles->best(matchInput(file, headers));
+    if (note && note->empty() && choice.profile && choice.tie)
+        *note = "other profiles match as well (Image ▸ Profile to choose)";
+    return choice.profile;
+}
+
+ProfileMatchInput matchInput(io::ImageFile& file, std::vector<Metadata>& headers) {
+    ProfileMatchInput in;
+    headers.clear();
+    if (file.hdus().empty()) return in;
+    in.fileName = shownName(file);
+    const std::vector<int> images = io::mosaicHdus(file);
+    headers.reserve(images.size() + 1);
+    auto read = [&](int hdu) {
+        try {
+            headers.push_back(file.readHeader(hdu));
+        } catch (const std::exception&) {   // matched without it
+        }
+    };
+    const int primary = file.hdus().front().index;
+    read(primary);
+    for (int hdu : images) {
+        if (hdu != primary) read(hdu);
+        const std::vector<long long>& axes = entryAt(file, hdu).axes;
+        if (axes.size() >= 2)
+            in.imageSizes.push_back({static_cast<std::size_t>(axes[0]), static_cast<std::size_t>(axes[1])});
+    }
+    for (const Metadata& header : headers) in.headers.push_back(&header);
+    return in;
+}
+
+std::string appliedValues(const Frame& frame) {
+    for (const Layer& l : frame.layers())
+        if (l.values && l.values->applied) return l.values->expression;
+    return {};
+}
+
+} // namespace fv

@@ -10,6 +10,7 @@
 #include "RemoteController.h"
 #include "SaveProfileDialog.h"
 
+#include "fv/core/FileLoad.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImageMath.h"
 #include "fv/core/io/FileCache.h"
@@ -44,6 +45,7 @@
 #include <mutex>
 #include <filesystem>
 #include <system_error>
+#include <utility>
 
 namespace fv::app {
 
@@ -98,7 +100,7 @@ bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace
     const QString fileName = QFileInfo(paths.front()).fileName();
     lastDirectory_ = QFileInfo(paths.back()).absolutePath();
     const bool oneEntry = !asMosaic && paths.size() == 1;
-    LoadContext context = loadContext(paths);
+    fv::LoadContext context = loadContext(paths);
     const QPointer<MainWindow> self(this);
     const std::uint64_t serial = ++openSerial_;
     auto work = [context, paths, oneEntry, picked, self](LoadOutcome& out, LoadSink& sink) {
@@ -183,7 +185,7 @@ void MainWindow::openAsTargets() {
 void MainWindow::addFilesAsTargets(const QStringList& paths, bool showLast, const QString& note) {
     if (paths.isEmpty()) return;
     lastDirectory_ = QFileInfo(paths.back()).absolutePath();
-    LoadContext context = loadContext(paths);
+    fv::LoadContext context = loadContext(paths);
     auto work = [context, paths](LoadOutcome& out, LoadSink&) {
         for (const QString& path : paths) {   // one after another; a failed one does not stop the rest
             try {
@@ -368,7 +370,7 @@ void MainWindow::readPending(const fv::Frame& planned, LoadSink& sink, QPointer<
         leases.push_back(io::FileCache::shared().open(layer.source.path));
         files.push_back(leases.back().get());
     }
-    // The profile's expression for each layer still to read (applyProfileValues).
+    // The profile's expression for each layer still to read (Layer::values).
     std::vector<std::shared_ptr<const fv::math::PixelExpression>> values;
     for (const fv::Layer& layer : planned.layers())
         values.push_back(layer.pending() && layer.values && layer.values->applied
@@ -440,138 +442,8 @@ std::string MainWindow::openFileForClient(const remote::OpenFileCommand& command
 
 // --- loading ---------------------------------------------------------------------
 
-namespace {
-/// A mosaic big enough to show placed before its pixels are read: 32 MB
-/// of pixels (a few tenths of a second to read, more if compressed).
-bool worthPlanning(const std::vector<io::ImageFile*>& files) {
-    std::size_t bytes = 0;
-    for (io::ImageFile* f : files)
-        for (int hdu : io::mosaicHdus(*f)) bytes += io::imageBytes(f->hdus()[static_cast<std::size_t>(hdu)]);
-    return bytes >= std::size_t{32} << 20;
-}
-} // namespace
-
-MainWindow::LoadedMosaic MainWindow::loadMosaic(const std::vector<io::ImageFile*>& files, const fv::Profile* profile,
-                                                const std::vector<std::string>& ignoredSections,
-                                                bool untrimmed, bool plan) {
-    LoadedMosaic out;
-    QStringList notes;
-    // The profile, if any, places the layers first; the DETSEC and grid
-    // layouts remain for files it does not fit.
-    const std::vector<std::shared_ptr<fv::ILayoutProvider>> fallback = {
-        std::make_shared<fv::DetsecLayout>(ignoredSections), std::make_shared<fv::GridLayout>()};
-    std::vector<std::shared_ptr<fv::ILayoutProvider>> providers = fallback;
-    std::string profileLayout;
-    io::LeaveOut leaveOut;   // what the profile says is no image of the detector
-    if (profile) {
-        try {
-            if (fv::ProfileLayout::hasLayout(*profile)) {
-                auto layout = std::make_shared<fv::ProfileLayout>(*profile);
-                layout->setTrimmed(!untrimmed);
-                profileLayout = layout->name();
-                providers.insert(providers.begin(), layout);
-                leaveOut = [layout](const fv::LayoutInput& input) { return layout->excluded(input); };
-            }
-            out.world = fv::profileWorld(*profile);
-        } catch (const std::exception& e) {
-            providers = fallback;
-            leaveOut = {};
-            out.world.reset();
-            notes << tr("profile %1 not used: %2")
-                         .arg(QString::fromStdString(profile->name()), QString::fromLocal8Bit(e.what()));
-            profile = nullptr;
-        }
-    }
-    bool inParts = false;   // a layer too large to hold
-    for (io::ImageFile* f : files)
-        for (int hdu : io::mosaicHdus(*f)) inParts = inParts || io::readsInParts(*f, hdu);
-    std::optional<fv::Frame> planned;
-    if (inParts || (plan && worthPlanning(files))) planned = io::planMosaic(files, providers, leaveOut);
-    if (planned && inParts) {
-        for (fv::Layer& layer : planned->layers())
-            for (io::ImageFile* f : files)
-                if (f->path() == layer.source.path && io::readsInParts(*f, layer.source.hdu))
-                    layer.remote = io::FilePixels::open(*f, layer.source.hdu);
-        if (!plan) {   // read the rest here and now
-            std::vector<std::pair<std::size_t, std::shared_ptr<fv::ImageDocument>>> read;
-            std::mutex m;
-            io::readPlannedLayers(*planned, files, [&](std::size_t i, std::shared_ptr<fv::ImageDocument> d) {
-                const std::lock_guard<std::mutex> lock(m);
-                read.emplace_back(i, std::move(d));
-            });
-            for (auto& [i, d] : read) {
-                planned->layers()[i].document = std::move(d);
-                planned->layers()[i].remote.reset();
-            }
-        }
-    }
-    out.frame = planned ? std::move(*planned) : io::loadMosaic(files, providers, leaveOut);
-    out.profilePlaced = profile && !profileLayout.empty() && out.frame.layoutName() == profileLayout;
-    if (profile && !profileLayout.empty() && !out.profilePlaced) {
-        if (out.world && !out.world->fixed) out.world->map.reset();
-        notes << tr("profile %1 does not fit this file").arg(QString::fromStdString(profile->name()));
-    } else if (out.profilePlaced && untrimmed && out.world && out.world->map) {
-        // Spread apart, the layout is no longer to scale.
-        out.world->map.reset();
-        notes << tr("outputs shown whole and spread apart, so no focal-plane coordinates");
-    }
-    if (profile) {
-        try {
-            if (const auto labels = fv::ProfileLabels::of(*profile)) {
-                // Each layer's header, then its file's primary header.
-                std::map<std::string, fv::Metadata> primaries;
-                for (io::ImageFile* f : files)
-                    if (!f->hdus().empty()) try {
-                            primaries[f->path()] = f->readHeader(f->hdus().front().index);
-                        } catch (const std::exception&) {
-                        }
-                for (fv::Layer& layer : out.frame.layers()) {
-                    const auto p = primaries.find(layer.source.path);
-                    if (const auto label = labels->layerLabel(layer.hasPixels() ? &layer.metadata() : nullptr,
-                                                              p != primaries.end() ? &p->second : nullptr))
-                        layer.label = *label;
-                }
-            }
-        } catch (const std::exception& e) {
-            notes << tr("layer labels not used: %1").arg(QString::fromLocal8Bit(e.what()));
-        }
-    }
-    out.profile = profile;
-    out.note = notes.join(QStringLiteral("; "));
-    return out;
-}
-
-fv::Frame MainWindow::entryFrame(io::ImageFile& file, int hdu, const fv::Profile* profile) {
-    fv::Frame frame;
-    if (io::readsInParts(file, hdu)) {   // too large to hold: its tiles are read as they are shown
-        fv::Layer layer;
-        const io::ImageFileEntry& e = file.hdus()[static_cast<std::size_t>(hdu)];
-        layer.name = e.extName.empty() ? "HDU " + std::to_string(hdu) : e.extName;
-        layer.source = fv::SourceRef{file.path(), hdu};
-        layer.remote = io::FilePixels::open(file, hdu);
-        frame.layers().push_back(std::move(layer));
-    } else {
-        frame = fv::Frame::single(file.readImage(hdu));
-    }
-    if (!profile || frame.layers().size() != 1 || !fv::ProfileLayout::hasLayout(*profile)) return frame;
-    // Its scan order and CCD sections when the profile knows them (e.g. for CCD Regions).
-    try {
-        std::optional<fv::Metadata> primary;
-        if (!file.hdus().empty()) primary = file.readHeader(file.hdus().front().index);
-        const fv::ProfileLayout layout(*profile);
-        fv::Layer& l = frame.layers().front();
-        if (const auto p = layout.placement({&l.metadata(), l.width(), l.height(), primary ? &*primary : nullptr})) {
-            l.scan = p->scan;
-            l.ccd = p->ccd;
-        }
-    } catch (const std::exception&) {
-        // A malformed profile, or an unreadable primary header: no readout.
-    }
-    return frame;
-}
-
-MainWindow::LoadContext MainWindow::loadContext(const QStringList& paths, const QString& entryFile) {
-    LoadContext c;
+fv::LoadContext MainWindow::loadContext(const QStringList& paths, const QString& entryFile) {
+    fv::LoadContext c;
     c.profiles = profiles_;
     QStringList all = paths;
     if (!entryFile.isEmpty()) all << entryFile;
@@ -585,55 +457,9 @@ MainWindow::LoadContext MainWindow::loadContext(const QStringList& paths, const 
                        std::find(t.mosaicFiles.begin(), t.mosaicFiles.end(), narrow) != t.mosaicFiles.end();
             }))
             s.valuesAsStored = false;
-        c.chosenProfile[narrow] = s.profile;
-        c.untrimmed[narrow] = s.untrimmed;
-        c.valuesAsStored[narrow] = s.valuesAsStored;
+        c.choices[narrow] = {s.profile, s.untrimmed, s.valuesAsStored};
     }
     return c;
-}
-
-void MainWindow::applyProfileValues(fv::Frame& frame, const fv::Profile& profile, bool asStored,
-                                    const QString& fileName, QStringList& notes) {
-    fv::LayerValues values;
-    values.profile = profile.name();
-    std::shared_ptr<const fv::math::PixelExpression> expression;
-    try {
-        const auto given = fv::ProfileValues::of(profile);
-        if (!given) return;
-        values.expression = given->expression;
-        expression = std::make_shared<const fv::math::PixelExpression>(given->expression);
-    } catch (const std::exception& e) {
-        values.applied = false;
-        values.problem = e.what();
-        notes << tr("%1: values are as stored, as the profile's expression was not used: %2")
-                     .arg(fileName, QString::fromUtf8(e.what()));
-        for (fv::Layer& l : frame.layers()) l.values = values;
-        return;
-    }
-    std::optional<fv::ProfileLayout> layout;
-    try {
-        if (fv::ProfileLayout::hasLayout(profile)) layout.emplace(profile);
-    } catch (const std::exception&) {   // reported where it is used
-    }
-    values.applied = !asStored;
-    for (fv::Layer& l : frame.layers()) {
-        if (!l.hasPixels()) continue;
-        // Not an image of the detector, so not in its units either.
-        if (layout && layout->excluded({&l.metadata(), l.width(), l.height(), nullptr})) continue;
-        l.values = values;
-        if (asStored) continue;
-        if (const auto parts = io::filePixels(l)) l.remote = parts->corrected(expression);
-        else if (l.pending())   // its pixels when they are read
-            l.remote = std::make_shared<fv::PendingPixels>(l.width(), l.height(), l.planeCount(),
-                                                           expression->header(l.metadata()), l.remote->displayName());
-        else if (l.document) l.document = expression->apply(*l.document);
-    }
-}
-
-std::string MainWindow::appliedValues(const fv::Frame& frame) {
-    for (const fv::Layer& l : frame.layers())
-        if (l.values && l.values->applied) return l.values->expression;
-    return {};
 }
 
 void MainWindow::updateValuesInfo() {
@@ -678,110 +504,40 @@ std::shared_ptr<const remote::HduListing> listingOf(const std::string& path, con
 }
 } // namespace
 
-MainWindow::LoadedTarget MainWindow::loadTarget(const LoadContext& context, const QStringList& paths,
+MainWindow::LoadedTarget MainWindow::loadTarget(const fv::LoadContext& context, const QStringList& paths,
                                                 std::optional<int> hdu, const QString& entryFile, QStringList& notes,
                                                 bool plan) {
     LoadedTarget out;
     std::vector<io::FileCache::Lease> files;   // open files stay open for the next load (FileCache)
-    for (const QString& p : paths) files.push_back(io::FileCache::shared().open(QFile::encodeName(p).toStdString()));
-    for (std::size_t i = 0; i < files.size(); ++i)
-        out.listings.push_back(listingOf(QFile::encodeName(paths[static_cast<qsizetype>(i)]).toStdString(), *files[i]));
-    io::ImageFile& main = *files.front();
-    const QString fileName = QFileInfo(paths.front()).fileName();
-    QString profileNote;
-    const fv::Profile* profile = profileFor(context, main, paths.front(), &profileNote);
-    if (!profileNote.isEmpty()) notes << profileNote;
-    // Header sections the profile says are wrong in these files.
-    const auto ignoredBy = [&](const fv::Profile* p) -> std::vector<std::string> {
-        if (p) try {
-                if (auto sections = fv::ProfileSections::of(*p)) return std::move(sections->ignore);
-            } catch (const std::exception& e) {
-                notes << tr("%1: the profile's sections were not used: %2").arg(fileName, QString::fromUtf8(e.what()));
-            }
-        return {};
-    };
-    std::vector<std::string> ignoredSections;
-    std::optional<fv::ProfileWorld> world;
-    out.base = QString::fromStdString(io::fileStem(main.path()));
-    if (files.size() > 1) out.from.mosaicFiles.reserve(files.size());
-    for (std::size_t i = 0; files.size() > 1 && i < files.size(); ++i) out.from.mosaicFiles.push_back(files[i]->path());
-    const bool asked = hdu.has_value();
-    if (!asked && files.size() == 1) hdu = remote::TargetStore::entryToOpen(main, std::nullopt, {}, /*together=*/true);
-    if (hdu) {   // that entry alone, of `entryFile` (one of the files) or the first
-        io::FileCache::Lease other;
-        io::ImageFile* file = &main;
-        if (asked && !entryFile.isEmpty()) {
-            const auto it = std::find_if(files.begin(), files.end(), [&](const auto& f) {
-                return samePath(decoded(f->path()), entryFile);
-            });
-            if (it != files.end()) file = it->get();
-            else file = (other = io::FileCache::shared().open(QFile::encodeName(entryFile).toStdString())).get();
-        }
-        remote::TargetStore::entryToOpen(*file, hdu, {}, /*together=*/false);   // throws if there is none
-        const io::ImageFileEntry& entry = file->hdus()[static_cast<std::size_t>(*hdu)];
-        const fv::Profile* entryProfile =
-            file == &main ? profile : profileFor(context, *file, decoded(file->path()), nullptr);
-        // Else a table or a group: no image; the HDU list, the header and
-        // the Table panel show it.
-        if (entry.hasImageData()) out.frame = entryFrame(*file, *hdu, entryProfile);
-        out.from.file = file->path();
-        if (file != &main) out.base = QString::fromStdString(io::fileStem(file->path()));
-        if (io::mosaicHdus(*file).size() > 1)
-            out.base += QStringLiteral("[%1]").arg(entry.extName.empty() ? QString::number(*hdu)
-                                                                         : QString::fromStdString(entry.extName));
-        profile = entryProfile;
-        ignoredSections = ignoredBy(profile);
-    } else {   // several images as one, as Ctrl+M would show them
-        std::vector<io::ImageFile*> pointers;
-        for (const auto& f : files) pointers.push_back(f.get());
-        const auto untrimmed = context.untrimmed.find(main.path());
-        ignoredSections = ignoredBy(profile);
-        LoadedMosaic m =
-            loadMosaic(pointers, profile, ignoredSections, untrimmed != context.untrimmed.end() && untrimmed->second, plan);
-        out.frame = std::move(m.frame);
-        world = m.world;
-        profile = m.profile;
-        if (!m.note.isEmpty()) notes << tr("%1: %2").arg(fileName, m.note);
-        out.from.file = main.path();
-        if (files.size() > 1) out.base += tr(" +%n file(s)", "", static_cast<int>(files.size() - 1));
+    fv::LoadRequest request;
+    for (const QString& p : paths) {
+        const std::string narrow = QFile::encodeName(p).toStdString();
+        files.push_back(io::FileCache::shared().open(narrow));
+        request.files.push_back(files.back().get());
+        out.listings.push_back(listingOf(narrow, *files.back()));
     }
-    out.from.hdu = hdu;
-    for (fv::Layer& l : out.frame.layers()) l.ignoredSections = ignoredSections;
-    if (profile) {
-        const auto asStored = context.valuesAsStored.find(out.from.file);
-        applyProfileValues(out.frame, *profile, asStored != context.valuesAsStored.end() && asStored->second, fileName,
-                           notes);
-    }
-    if (profile && !out.frame.empty()) {   // what the profile's [defaults] say
-        try {
-            if (const auto defaults = fv::ProfileDefaults::of(*profile)) {
-                const fv::ViewRecord d = defaults->record(keepFrame(out.frame).layerNames);
-                out.from.settings.trims = d.settings.trims;
-                out.from.settings.turns = d.settings.turns;
-                out.record.visible = d.visible;
-            }
-        } catch (const std::exception& e) {
-            notes << tr("%1: the profile's defaults were not used: %2").arg(fileName, QString::fromUtf8(e.what()));
+    request.hdu = hdu;
+    request.plan = plan;
+    if (hdu && !entryFile.isEmpty()) {
+        const auto it = std::find_if(files.begin(), files.end(),
+                                     [&](const auto& f) { return samePath(decoded(f->path()), entryFile); });
+        if (it != files.end()) {
+            request.entryFile = it->get();
+        } else {
+            files.push_back(io::FileCache::shared().open(QFile::encodeName(entryFile).toStdString()));
+            request.entryFile = files.back().get();
         }
     }
-    {   // too large to hold: say so, as some tools then work on parts
-        std::size_t n = 0, bytes = 0;
-        for (const fv::Layer& l : out.frame.layers())
-            if (const auto p = io::filePixels(l)) {
-                ++n;
-                bytes += p->bytes();
-            }
-        if (n)
-            notes << tr("%1 (%2) read in parts from disk, as shown")
-                         .arg(n == 1 ? fileName : tr("%n layer(s)", "", static_cast<int>(n)),
-                              QString::fromStdString(io::formatBytes(bytes)));
-    }
-    if (world && world->map) {
-        fv::WorldSettings w;
-        w.profile = world->map;
-        w.useHeader = world->useHeader;
-        out.from.settings.world = w;
-    }
+    std::vector<std::string> said;
+    fv::LoadedFile loaded = fv::loadFile(context, request, said);
+    for (const std::string& note : said) notes << QString::fromStdString(note);
+    out.frame = std::move(loaded.frame);
+    out.from.file = std::move(loaded.file);
+    out.from.hdu = loaded.hdu;
+    out.from.mosaicFiles = std::move(loaded.mosaicFiles);
+    out.from.settings = std::exchange(loaded.start.settings, {});   // the store keeps those for a target
+    out.record = std::move(loaded.start);
+    out.base = QString::fromStdString(loaded.name);
     return out;
 }
 
@@ -851,7 +607,7 @@ bool MainWindow::takeEntryMemory(const QString& name, LoadedTarget& loaded) {
             if (!record.visible) record.visible = loaded.record.visible;
             // Levels for other values (the profile's expression changed, or
             // was switched on or off): made afresh.
-            if (record.values != appliedValues(loaded.frame)) record.levels.reset();
+            if (record.values != fv::appliedValues(loaded.frame)) record.levels.reset();
             // Its own trims, turns and world settings, over the profile's;
             // the profile's map belongs to the placement made now.
             remote::FrameSettings& to = loaded.from.settings;
@@ -1006,7 +762,7 @@ void MainWindow::reloadFileTarget(const QString& name, const QStringList& paths,
             pluginFilePath_.clear();
         }
     }
-    LoadContext context = loadContext(paths, entryFile);
+    fv::LoadContext context = loadContext(paths, entryFile);
     pendingEntry_[name] = hdu;
     const QPointer<MainWindow> self(this);
     auto work = [context, paths, hdu, entryFile, self](LoadOutcome& out, LoadSink& sink) {
@@ -1247,7 +1003,7 @@ void MainWindow::openWholeExposure() {
     const fv::Profile* profile = nullptr;
     try {
         const auto file = io::FileCache::shared().open(mainPath);
-        profile = profileFor(*file, decoded(mainPath), nullptr);
+        profile = profileFor(*file);
     } catch (const std::exception& e) {
         statusBar()->showMessage(QString::fromLocal8Bit(e.what()), 10000);
         return;
@@ -1288,54 +1044,8 @@ void MainWindow::openWholeExposure() {
 
 // --- instrument profiles --------------------------------------------------------
 
-const fv::Profile* MainWindow::profileFor(io::ImageFile& file, const QString& path, QString* note) {
-    return profileFor(loadContext({decoded(file.path())}), file, path, note);
-}
-
-const fv::Profile* MainWindow::profileFor(const LoadContext& context, io::ImageFile& file, const QString& path,
-                                          QString* note) {
-    if (note) note->clear();
-    if (!context.profiles) return nullptr;
-    const auto it = context.chosenProfile.find(file.path());
-    if (it != context.chosenProfile.end() && it->second) {
-        const std::string& chosenName = *it->second;
-        if (chosenName.empty()) return nullptr;   // none, by hand
-        if (const fv::Profile* chosen = context.profiles->find(chosenName)) return chosen;
-        if (note)
-            *note = tr("the profile chosen for %1 (%2) is gone; using the best match")
-                        .arg(QFileInfo(path).fileName(), QString::fromStdString(chosenName));
-    }
-    std::vector<fv::Metadata> headers;
-    const fv::ProfileLibrary::Choice choice = context.profiles->best(matchInput(file, path, headers));
-    if (note && note->isEmpty() && choice.profile && choice.tie)
-        *note = tr("other profiles match as well (Image ▸ Profile to choose)");
-    return choice.profile;
-}
-
-fv::ProfileMatchInput MainWindow::matchInput(io::ImageFile& file, const QString& path,
-                                             std::vector<fv::Metadata>& headers) {
-    fv::ProfileMatchInput in;
-    headers.clear();
-    if (file.hdus().empty()) return in;
-    in.fileName = QFileInfo(path).fileName().toStdString();
-    const std::vector<int> images = io::mosaicHdus(file);
-    headers.reserve(images.size() + 1);
-    auto read = [&](int hdu) {
-        try {
-            headers.push_back(file.readHeader(hdu));
-        } catch (const std::exception&) {
-        }
-    };
-    const int primary = file.hdus().front().index;
-    read(primary);
-    for (int hdu : images) {
-        if (hdu != primary) read(hdu);
-        const std::vector<long long>& axes = file.hdus()[static_cast<std::size_t>(hdu)].axes;
-        if (axes.size() >= 2)
-            in.imageSizes.push_back({static_cast<std::size_t>(axes[0]), static_cast<std::size_t>(axes[1])});
-    }
-    for (const fv::Metadata& header : headers) in.headers.push_back(&header);
-    return in;
+const fv::Profile* MainWindow::profileFor(io::ImageFile& file) {
+    return fv::profileFor(loadContext({decoded(file.path())}), file);
 }
 
 io::ImageFile* MainWindow::profileFile(std::string* path) {
@@ -1364,7 +1074,7 @@ void MainWindow::fillProfileMenu() {
     std::vector<fv::ProfileLibrary::Match> matches;
     if (open && profiles_) {
         std::vector<fv::Metadata> headers;
-        matches = profiles_->matches(matchInput(*file, decoded(path), headers));
+        matches = profiles_->matches(fv::matchInput(*file, headers));
     }
     const std::optional<std::string> chosen = open ? fileState(path).profile : std::nullopt;
     auto label = [](const fv::Profile& p) { return QString::fromStdString(p.name()).replace(u'&', QStringLiteral("&&")); };
@@ -1408,7 +1118,7 @@ void MainWindow::fillProfileMenu() {
     trim->setToolTip(tr("Show each output's image area where it is on the focal plane; untick to show the outputs "
                         "whole, prescans and overscans too, spread apart so none overlaps"));
     connect(trim, &QAction::toggled, this, &MainWindow::setProfileTrimmed);
-    if (const fv::Profile* used = open ? profileFor(*file, decoded(path), nullptr) : nullptr) {
+    if (const fv::Profile* used = open ? profileFor(*file) : nullptr) {
         std::optional<fv::ProfileValues> values;
         try {
             values = fv::ProfileValues::of(*used);
@@ -1492,7 +1202,7 @@ void MainWindow::saveSettingsAsProfile() {
     const remote::Target* t = shownFileTarget();
     SaveProfileDialog::Input in;
     in.fileName = QFileInfo(decoded(path)).fileName();
-    in.profile = profileFor(*file, decoded(path), nullptr);
+    in.profile = profileFor(*file);
     in.record = captureRecord();
     if (t && !t->fileHdu) in.world = imageView_->worldSettings().manual;
     in.folder = fv::ProfileLibrary::userDirectory();

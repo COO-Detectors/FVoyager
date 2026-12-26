@@ -20,6 +20,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/Profile.h
   include/fv/core/ProfileLayout.h
   include/fv/core/Display.h
+  include/fv/core/FileLoad.h
   include/fv/core/Frame.h
   include/fv/core/Geometry.h
   include/fv/core/ImageDocument.h
@@ -70,6 +71,7 @@ add_library(fvcore ${_fv_core_type}
   Profile.cpp
   ProfileLayout.cpp
   Display.cpp
+  FileLoad.cpp
   Frame.cpp
   ImageDocument.cpp
   ImageMath.cpp
