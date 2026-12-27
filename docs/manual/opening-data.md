@@ -182,7 +182,7 @@ by side there while you open other files.
   beside the others. The box remembers its last state. To show it, the
   dialog is Qt's own rather than the desktop's. Opening a file that is
   already open shows its target again.
-- **Dropping files** replaces the file shown, unless File ▸ Settings ▸
+- **Dropping files** replaces the file shown, unless File ▸ Settings ▸ Files ▸
   *Dropped files* says *Add to targets*. Hold Ctrl while dropping to do
   the other one for that drop.
 - **File ▸ Open as Targets…** opens one or more files, each as its own
@@ -249,7 +249,9 @@ memory_mb = 8192
 `FVOYAGER_SERVER_ROOTS=/data:/scratch` (`;` on Windows) or
 `fvoyager-server --set files.memory_mb=8192` do the same for one run;
 `fvoyager-server --help` lists the keys, and `--print-config` shows the
-values in effect and where each came from.
+values in effect and where each came from. The server can send
+[crash reports](crash-reports.md#fvoyager-server) to the developers; it does not
+unless you turn that on.
 
 Files you open are shown by your viewer's
 [instrument profiles](profiles.md#files-on-a-server). For scripts that open

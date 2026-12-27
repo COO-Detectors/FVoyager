@@ -10,21 +10,21 @@
 // Not read here: the GUI's raw ADC captures (*_raw.raw, RAWSAMPLES x lines
 // of 16-bit samples), whose size is not in the name.
 
+#include "fv/core/Error.h"
 #include "fv/core/export.h"
 #include "fv/core/io/ImageFile.h"
 
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace fv::io {
 
-class FV_CORE_EXPORT ArchonRawError : public std::runtime_error {
+class FV_CORE_EXPORT ArchonRawError : public Failure {
 public:
-    using std::runtime_error::runtime_error;
+    using Failure::Failure;
 };
 
 /// What the name of a .raw frame says.

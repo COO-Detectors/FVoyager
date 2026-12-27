@@ -1,5 +1,6 @@
 #include "fv/core/Fourier.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/FrameServer.h"
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Roi.h"
@@ -171,7 +172,7 @@ public:
 
     SegmentPowers(std::size_t w, std::size_t h, std::size_t segments) : w_(w), h_(h), half_(w / 2 + 1) {
         if (static_cast<double>(half_ * h_) * static_cast<double>(segments) > kMaxValues)
-            throw std::invalid_argument("too many segments (" + std::to_string(segments) +
+            throw InvalidInput("too many segments (" + std::to_string(segments) +
                                         ") for a median; use the mean, a smaller overlap or a smaller ROI");
         values_.reserve(half_ * h_ * segments);
     }
@@ -249,9 +250,9 @@ SegmentLayout layOut(std::size_t n, const SpectralSpec& spec) {
 
 void checkSpec(const SpectralSpec& spec) {
     if (spec.method == SpectralMethod::Periodogram) return;
-    if (spec.segment < 2) throw std::invalid_argument("segments need at least 2 samples");
+    if (spec.segment < 2) throw InvalidInput("segments need at least 2 samples");
     if (!(spec.overlap >= 0.0 && spec.overlap <= SpectralSpec::kMaxOverlap))
-        throw std::invalid_argument("the overlap must be from 0 to 0.95");
+        throw InvalidInput("the overlap must be from 0 to 0.95");
 }
 
 /// `rows(y, h)`: rows y to y + h - 1 of the input, contiguous doubles `width` wide, NaN for no data.
@@ -264,10 +265,10 @@ SpectralEstimate estimate(std::size_t width, std::size_t height, const SpectralS
     const std::size_t w = lx.size, h = ly.size;
     const std::size_t pw = lags ? paddedSize(w) : w, ph = lags ? paddedSize(h) : h;
     if (static_cast<double>(pw) * static_cast<double>(ph) > static_cast<double>(maxPixels))
-        throw std::invalid_argument("the area is too large (" + std::to_string(w) + " × " + std::to_string(h) +
+        throw InvalidInput("the area is too large (" + std::to_string(w) + " × " + std::to_string(h) +
                                     " pixels) for one transform; average over segments or choose a smaller ROI");
     if (static_cast<double>(width) * static_cast<double>(h) > 4.0 * static_cast<double>(maxPixels))
-        throw std::invalid_argument("the segments are too large for so wide an area");
+        throw InvalidInput("the segments are too large for so wide an area");
 
     const std::vector<double> wx = windowValues(spec.window, w), wy = windowValues(spec.window, h);
     struct Segment {
@@ -488,12 +489,12 @@ dip::Image fft2D(const dip::Image& image, const FftOptions& options, std::size_t
     if (image.Dimensionality() != 2 || !image.IsScalar())
         throw std::invalid_argument("FFT: expected a 2-D scalar image");
     if (image.NumberOfPixels() > maxPixels)
-        throw std::invalid_argument("FFT: the area is too large (" + std::to_string(image.Size(0)) + " × " +
+        throw InvalidInput("FFT: the area is too large (" + std::to_string(image.Size(0)) + " × " +
                                     std::to_string(image.Size(1)) + " pixels); choose a smaller ROI");
     dip::Image work({image.Size(0), image.Size(1)}, 1, dip::DT_DFLOAT);
     work.Copy(image);   // converts; a fresh contiguous buffer
     if (fillAndCentre(static_cast<double*>(work.Origin()), work.NumberOfPixels(), options.subtractMean) == 0)
-        throw std::invalid_argument("FFT: no valid pixels");
+        throw InvalidInput("FFT: no valid pixels");
     applyWindow(values(work), work.Size(0), work.Size(1), options.window);
     return transform(work);
 }
@@ -567,7 +568,7 @@ SpectralEstimate frameSpectral(const Frame& frame, std::size_t plane, const std:
     if (const std::shared_ptr<FrameServer> server = frameServer(frame))
         if (std::optional<SpectralEstimate> done = server->spectral(frame, plane, area, spec)) return *std::move(done);
     const PixelRect box = rasterPixels(frame, area);
-    if (box.empty()) throw std::invalid_argument("no pixels with data there");
+    if (box.empty()) throw InvalidInput("no pixels with data there");
     const auto width = static_cast<std::size_t>(box.width()), height = static_cast<std::size_t>(box.height());
     // One row of segments at a time. Overlapping rows are kept from the last.
     dip::Image strip;
@@ -599,7 +600,7 @@ SpectralEstimate frameSpectral(const Frame& frame, std::size_t plane, const std:
         return strip;
     };
     SpectralEstimate out = estimate(width, height, spec, maxPixels, rows);
-    if (!out.values.IsForged()) throw std::invalid_argument("no pixels with data there");
+    if (!out.values.IsForged()) throw InvalidInput("no pixels with data there");
     out.x0 = box.x0;
     out.y0 = box.y0;
     return out;

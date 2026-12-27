@@ -1,5 +1,6 @@
 #include "fv/core/remote/TargetStore.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/ColorMap.h"
 #include "fv/core/ColorMapLibrary.h"
 #include "fv/core/FileLoad.h"
@@ -435,7 +436,7 @@ std::vector<LayerData> TargetStore::roiData(const std::string& target, const std
                     const auto w = static_cast<dip::uint>(p.width()), h = static_cast<dip::uint>(p.height());
                     const std::size_t bytes = w * h * pixels->planeCount() * sizeof(float);
                     if (bytes > io::ReadLimits::current().wholeLimit())
-                        throw std::runtime_error(io::tooLargeMessage("The ROI's pixels in every plane", bytes));
+                        throw Failure(io::tooLargeMessage("The ROI's pixels in every plane", bytes));
                     dip::Image cube({w, h, static_cast<dip::uint>(pixels->planeCount())}, 1, dip::DT_SFLOAT);
                     for (std::size_t k = 0; k < pixels->planeCount(); ++k) {
                         dip::RangeArray at(3);
@@ -841,7 +842,7 @@ void TargetStore::setFileRoots(const std::vector<std::filesystem::path>& roots) 
     for (const std::filesystem::path& r : roots) {
         std::error_code ec;
         const std::filesystem::path c = std::filesystem::canonical(r, ec);
-        if (ec || !std::filesystem::is_directory(c)) throw std::runtime_error("not a directory: " + r.string());
+        if (ec || !std::filesystem::is_directory(c)) throw Failure("not a directory: " + r.string());
         if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
     }
     roots_ = std::move(out);
@@ -901,7 +902,7 @@ FileListing TargetStore::listFiles(const std::string& path) {
         }
         out.entries.push_back(std::move(f));
     }
-    if (ec) throw RemoteError(RemoteError::Code::Internal, "cannot read " + path + ": " + ec.message());
+    if (ec) throw badRequest("cannot read " + path + ": " + ec.message());
     std::sort(out.entries.begin(), out.entries.end(), [](const FileEntry& a, const FileEntry& b) {
         if (a.directory != b.directory) return a.directory;
         return a.name < b.name;

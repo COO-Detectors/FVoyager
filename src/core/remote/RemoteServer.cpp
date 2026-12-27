@@ -1,26 +1,39 @@
 #include "fv/core/remote/RemoteServer.h"
 
 #include "ProtoConvert.h"
+#include "fv/core/Error.h"
+#include "fv/core/BuildInfo.h"
 #include "fv/core/ColorMapLibrary.h"
 #include "fv/core/TileSource.h"
+#include "fv/core/remote/InternalError.h"
 
 #include <zmq.hpp>
 #include <zmq_addon.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <deque>
+#include <exception>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string>
 #include <thread>
+#include <typeinfo>
 #include <utility>
+
+#ifdef __GNUG__
+#include <cxxabi.h>
+#endif
 
 namespace fv::remote {
 
 RemoteApi::~RemoteApi() = default;
+ReplyError::~ReplyError() = default;
 
 std::vector<LayerInfo> RemoteApi::geometry(const std::string&) {
     throw RemoteError(RemoteError::Code::Unsupported, "this server does not serve geometry");
@@ -127,6 +140,7 @@ bool isLoopback(const std::string& host) { return host == "127.0.0.1" || host ==
 struct Envelope {
     std::string identity;
     bool delimiter = false;
+    std::string request = {};   ///< its name, for errors
 };
 
 struct Outgoing {
@@ -149,6 +163,31 @@ Outgoing makeError(const Envelope& env, std::uint64_t id, fvpb::Error::Code code
     reply.set_id(id);
     reply.mutable_error()->set_code(code);
     reply.mutable_error()->set_message(message);
+    return makeReply(env, reply);
+}
+
+/// The exception's class, readable ("std::out_of_range").
+std::string className(const std::exception& e) {
+    const char* name = typeid(e).name();
+#ifdef __GNUG__
+    int status = 0;
+    const std::unique_ptr<char, decltype(&std::free)> readable(abi::__cxa_demangle(name, nullptr, nullptr, &status),
+                                                               &std::free);
+    if (readable) return readable.get();
+#endif
+    return name;
+}
+
+/// An error nobody foresaw: told to this program's handler too.
+Outgoing makeInternalError(const Envelope& env, std::uint64_t id, const std::exception& e) {
+    const InternalError error{className(e), e.what(), env.request, fv::version()};
+    notifyInternalError(error);
+    fvpb::Reply reply;
+    reply.set_id(id);
+    reply.mutable_error()->set_code(fvpb::Error::INTERNAL);
+    reply.mutable_error()->set_message(error.message);
+    reply.mutable_error()->set_exception(error.exception);
+    reply.mutable_error()->set_version(error.version);
     return makeReply(env, reply);
 }
 
@@ -239,11 +278,13 @@ struct RemoteServer::Impl {
                 fn(reply, buffers);
                 return makeReply(env, reply, std::move(buffers));
             } catch (const RemoteError& e) {
+                if (e.reportable()) return makeInternalError(env, id, e);
                 return makeError(env, id, toPb(e.code()), e.what());
             } catch (const ArrayError& e) {
                 return makeError(env, id, fvpb::Error::UNSUPPORTED, e.what());
             } catch (const std::exception& e) {
-                return makeError(env, id, fvpb::Error::INTERNAL, e.what());
+                if (!isReportable(e)) return makeError(env, id, fvpb::Error::BAD_REQUEST, e.what());
+                return makeInternalError(env, id, e);
             }
         });
     }
@@ -254,7 +295,7 @@ RemoteServer::RemoteServer(RemoteApi& api, Dispatcher dispatcher, ServerOptions 
     Impl& d = *impl_;
     d.openInWindow = std::move(options.openInWindow);
     if (!isLoopback(options.bindHost))
-        throw std::runtime_error("binding to '" + options.bindHost +
+        throw Failure("binding to '" + options.bindHost +
                                  "' needs CURVE encryption, which is not implemented yet; "
                                  "use an SSH tunnel to reach a remote viewer");
 
@@ -421,6 +462,7 @@ void RemoteServer::Impl::handleCommand() {
             continue;
         }
 
+        env.request = requestName(req);
         RemoteApi* a = &api;
         switch (req.body_case()) {
         case fvpb::Request::kHello: {

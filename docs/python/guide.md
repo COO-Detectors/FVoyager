@@ -337,3 +337,29 @@ for frame in camera:                       # live data: newer frames replace
   "columns"), `skip`, `order`, `clip_sigma`. `show_overscan(...)` also
   shows the corrected image and the panel.
 - File ▸ Settings… can turn the API off.
+
+## Error reports
+
+The package can tell FVoyager's developers about bugs in it, through
+[sentry.io](https://sentry.io). It is off unless you turn it on, and needs the
+`reporting` extra, `pip install "fvoyager[reporting]"`:
+
+```python
+import fvoyager.reporting
+
+fvoyager.reporting.enable()    # until disable(), or the end of the program
+```
+
+or, for every script, the environment variable `FVOYAGER_REPORTS_SEND=yes`
+(which does nothing where reports cannot be sent).
+
+Only bugs in this package are reported, once each: not errors in your code, a
+missing file, a wrong argument, or an error the viewer answered with
+(`FVoyagerError`). A report holds the error's class and message, without what
+looks like a file name; the names and line numbers of this package's functions
+it passed through; and the versions of fvoyager, Python and the system. It
+never holds the values of variables, your source code or the names of your
+functions. If your program uses Sentry itself, that is left alone. `enable()`
+raises `RuntimeError` in a copy of the package that has nowhere to send reports
+(only released ones do); `enable(dsn)` sends them to a Sentry project of your
+own. See also [Crash reports](../manual/crash-reports.md).

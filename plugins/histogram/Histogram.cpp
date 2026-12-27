@@ -2,6 +2,7 @@
 
 #include "FitDialog.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/FrameServer.h"
 #include "fv/ui/CurveList.h"
 #include "fv/ui/ImageView.h"
@@ -1219,7 +1220,7 @@ void Panel::recallFit() {
 
 std::vector<double> Panel::guessFit() const {
     const fv::ValueHistogram& h = result_.histogram;
-    if (h.counts.empty() || h.cumulative) throw std::invalid_argument("fit: no histogram to fit");
+    if (h.counts.empty() || h.cumulative) throw fv::InvalidInput("fit: no histogram to fit");
     const double lo = fit_.range ? fit_.range->first : 0.0;
     const double hi = fit_.range ? fit_.range->second : 0.0;
     return fv::guessFit(fit_.model, h.edges, h.counts, lo, hi);

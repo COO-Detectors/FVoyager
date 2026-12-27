@@ -1,5 +1,7 @@
 #include "fv/core/ColorMap.h"
 
+#include "fv/core/Error.h"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -106,7 +108,7 @@ const std::vector<std::string>& ColorMap::presetNames() {
 }
 
 void ColorMap::setStops(std::vector<ColorStop> stops) {
-    if (stops.empty()) throw std::invalid_argument("a colour map needs at least one stop");
+    if (stops.empty()) throw InvalidInput("a colour map needs at least one stop");
     for (auto& s : stops) s.position = std::clamp(s.position, 0.0, 1.0);
     std::stable_sort(stops.begin(), stops.end(),
                      [](const ColorStop& a, const ColorStop& b) { return a.position < b.position; });

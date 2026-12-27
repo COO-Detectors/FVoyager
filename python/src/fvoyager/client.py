@@ -76,10 +76,23 @@ _EVENT_KINDS = {
 class FVoyagerError(Exception):
     """An error reported by the viewer. `code` is e.g. "not_found"."""
 
+    #: Whether errors of this class are bugs in this package, which
+    #: fvoyager.reporting reports; subclasses may differ.
+    reportable = False
+
     def __init__(self, code: str, message: str):
         super().__init__(f"{message} ({code})")
         self.code = code
         self.message = message
+
+
+class ReplyFormatError(FVoyagerError):
+    """A reply that does not hold what it should: a bug in FVoyager."""
+
+    reportable = True
+
+    def __init__(self, message: str):
+        super().__init__("internal", message)
 
 
 class RegionFileWarning(UserWarning):
@@ -1919,7 +1932,7 @@ class Viewer:
         reply, frames = self._call(request, timeout=timeout)
         headers = reply.plugin.arrays
         if len(frames) != len(headers):
-            raise FVoyagerError("internal", "reply has a different number of headers and buffers")
+            raise ReplyFormatError("reply has a different number of headers and buffers")
         result = json.loads(reply.plugin.result_json or "{}")
         return result, {h.name: arrays.decode(h, f.buffer).data for h, f in zip(headers, frames)}
 
@@ -2460,7 +2473,7 @@ class Target:
             request.get_data.plane = _plane(plane)
         reply, frames = self.viewer._call(request)
         if len(frames) != len(reply.data.arrays):
-            raise FVoyagerError("internal", "reply has a different number of headers and buffers")
+            raise ReplyFormatError("reply has a different number of headers and buffers")
         out = [arrays.decode(h, f.buffer) for h, f in zip(reply.data.arrays, frames)]
         if origin == "upper":
             for l in out:
@@ -2755,7 +2768,7 @@ class Target:
             reply, frames = self.viewer._call(request)
             headers = reply.tiles.arrays
             if len(frames) != len(headers) or len(headers) != len(reply.tiles.tiles):
-                raise FVoyagerError("internal", "reply has a different number of tiles and buffers")
+                raise ReplyFormatError("reply has a different number of tiles and buffers")
             for address, h, f in zip(reply.tiles.tiles, headers, frames):
                 out[(int(address.tx), int(address.ty))] = arrays.decode(h, f.buffer).data
         return out
@@ -2908,7 +2921,7 @@ class Target:
         x = reply.raster
         if x.HasField("array"):
             if len(frames) != 1:
-                raise FVoyagerError("internal", "raster reply without its buffer")
+                raise ReplyFormatError("raster reply without its buffer")
             data = arrays.decode(x.array, frames[0].buffer).data
         else:
             data = np.empty((0, 0), dtype=np.float64)
@@ -2929,7 +2942,7 @@ class Target:
         reply, frames = self.viewer._call(request, timeout=_SPECTRAL_TIMEOUT)
         x = reply.spectral
         if not x.HasField("array") or len(frames) != 1:
-            raise FVoyagerError("internal", "spectral reply without its buffer")
+            raise ReplyFormatError("spectral reply without its buffer")
         return arrays.decode(x.array, frames[0].buffer).data, {
             "kind": "2d",
             "method": method,

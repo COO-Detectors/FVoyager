@@ -1,5 +1,6 @@
 #include "fv/core/io/Mosaic.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/io/HeaderSections.h"
 
 #include <algorithm>
@@ -211,7 +212,7 @@ void readPlannedLayers(const Frame& planned, const std::vector<ImageFile*>& file
                     std::shared_ptr<ImageDocument> read = files[f]->readImage(layer.source.hdu);
                     // Placed by the listed size: a layer read otherwise would be misplaced.
                     if (read->width() != layer.width() || read->height() != layer.height())
-                        throw std::runtime_error(layer.source.displayName() + " is " +
+                        throw Failure(layer.source.displayName() + " is " +
                                                  std::to_string(read->width()) + " x " +
                                                  std::to_string(read->height()) + " pixels, not the " +
                                                  std::to_string(layer.width()) + " x " +

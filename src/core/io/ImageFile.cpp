@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "fv/core/Error.h"
 #include "fv/core/io/ArchonRawFile.h"
 #include "fv/core/io/FitsFile.h"
 #include "fv/core/io/Hdf5File.h"
@@ -46,7 +47,7 @@ int ImageFile::firstTableHdu() const {
 }
 
 std::unique_ptr<TableReader> ImageFile::openTable(int hdu) const {
-    throw std::runtime_error(formatName() + " entry " + std::to_string(hdu) + " of " + path() + " is not a table");
+    throw Failure(formatName() + " entry " + std::to_string(hdu) + " of " + path() + " is not a table");
 }
 
 bool ImageFile::canReadRegion(int /*hdu*/) const {
@@ -55,7 +56,7 @@ bool ImageFile::canReadRegion(int /*hdu*/) const {
 
 void ImageFile::readRegion(int hdu, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t,
                            float*) {
-    throw std::runtime_error(formatName() + " entry " + std::to_string(hdu) + " of " + path() +
+    throw Failure(formatName() + " entry " + std::to_string(hdu) + " of " + path() +
                              " cannot be read in parts");
 }
 

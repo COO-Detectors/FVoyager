@@ -38,7 +38,7 @@ map (with its contrast and bias), layers shown, trims, flips and world coordinat
 changed since (another size or modification time), its trims, flips and
 world coordinates still apply but the view and levels start afresh, and
 the status bar says so. Files are recognised by their path, so a copy or
-a moved file starts afresh too. File ▸ Settings ▸ *Memory* turns this off
+a moved file starts afresh too. File ▸ Settings ▸ Files ▸ *Memory* turns this off
 (*Remember how files were shown*), shows how many files are remembered
 and has *Forget All*. Up to 1000 files are kept, each for a year after it
 was last shown. Targets from Python and files on a server are not
