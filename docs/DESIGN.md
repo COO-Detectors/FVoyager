@@ -30,7 +30,8 @@ Status (2026-12-27), by milestone (§11):
 - **Under way:** milestone 7, large files. The file cache, loading in the
   background, mosaics that fill in as they are read, and partial
   reads in the viewer are written; partial reads on the server are next.
-- **Not started:** the embedded Python console (8) and the processing
+- **Not started:** the embedded Python console (8, planned for 2.0; see
+  "Release plan" in §11) and the processing
   graph (11).
 
 Written beside the milestones:
@@ -4009,7 +4010,8 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    5. The file cache, loading off the GUI thread, mosaics that fill
    in and partial reads in the viewer are written; partial reads on the
    server are left. See "Milestone 7" below.)*
-8. Embedded Python console + PyDIP.
+8. Embedded Python console + PyDIP. *(The first big feature of 2.0, not in
+   1.0: see "Release plan" below.)*
 9. HDF5 loader and dataset browser. *(Mostly written: the loader, with
    MATLAB v7.3 MAT-files; the HDU list shows the file as a tree, groups
    with their attributes, and tables open in the Table plugin. Large
@@ -4020,6 +4022,40 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    layout and processor plugin kinds follow with milestones 6 and 11.)*
 11. Processing graph core + executor; node editor UI. Overscan
    subtraction becomes a node here.
+
+### Release plan
+
+Decided 2026-12-27. **1.0 has every major feature planned so far except the
+embedded Python console; the console is the first big feature of 2.0.**
+
+No major feature that is not listed here is started before 1.0 is complete:
+a new wish is noted in §12 for later. Small changes to the interface, code
+clean-up, bug fixes and packaging do not count, and can be made at any time.
+
+For 1.0 (each is described in §12 unless another section is named):
+
+- *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*;
+  several named fits on one histogram; splitting an image into its
+  outputs; fits of y against x, and the gain and photon transfer plugin;
+  the further overscan methods; the plugin parts of instrument profiles and
+  instrument plugins (§3, steps 4 and 7), and saved mosaic definitions.
+- *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
+  and file formats as plugins, and writing FITS and HDF5; Tiled, plain HTTPS
+  and S3, xrootd, Zarr, the Keck Observatory Archive, and SAMP.
+- *Viewer:* exporting data from every panel through one dialog; editing
+  keyboard shortcuts; the overview panel; radial cut lines, contours and
+  image moments; the timeline (§5); compositing.
+- *Processing:* the processing graph and its editor (milestone 11, §6).
+- *For others to build on:* the plugin SDK as a CMake package; CURVE for
+  direct remote connections (§8); the compatibility checks within a major
+  version, which start with 1.0.
+
+For 2.0: the console with PyDIP (milestone 8, §9), and what needs it, namely
+plugins and processing nodes written in Python.
+
+Not planned for either: the services only suggested in §12 (EPICS
+areaDetector, ASCOM Alpaca, CARTA, a search panel for Virtual Observatory
+archives).
 
 ### Milestone 2 implementation notes
 - `fv::io::FitsFile` wraps CFITSIO directly (not CCfits) and reads pixels
