@@ -4025,12 +4025,11 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
 
 ### Release plan
 
-Decided 2026-12-27. **1.0 has every major feature planned so far except the
-embedded Python console and the processing graph with its node editor,
-left for 2.0 so that 1.0 can come sooner. The console is the first big
-feature of 2.0.**
+Decided 2026-12-27. **1.0 has the major features listed for it below; the
+rest wait, so that it can come sooner. The embedded Python console is the
+first big feature of 2.0.**
 
-No major feature that is not listed here is started before 1.0 is complete:
+No major feature that is not listed for 1.0 is started before it is complete:
 a new wish is noted in §12 for later. Small changes to the interface, code
 clean-up, bug fixes and packaging do not count, and can be made at any time.
 
@@ -4039,24 +4038,27 @@ For 1.0 (each is described in §12 unless another section is named):
 - *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*;
   several named fits on one histogram; splitting an image into its
   outputs; fits of y against x, and the gain and photon transfer plugin;
-  the further overscan methods; the plugin parts of instrument profiles and
-  instrument plugins (§3, steps 4 and 7), and saved mosaic definitions.
+  the plugin parts of instrument profiles and instrument plugins (§3, steps
+  4 and 7), and saved mosaic definitions.
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
-  and file formats as plugins, and writing FITS and HDF5; Tiled, plain HTTPS
-  and S3, xrootd, Zarr, the Keck Observatory Archive, and SAMP.
+  and file formats as plugins, and writing FITS and HDF5; Tiled and SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
-  keyboard shortcuts; the overview panel; radial cut lines, contours and
-  image moments; the timeline (§5); compositing.
+  keyboard shortcuts; the overview panel; image moments; the timeline (§5).
 - *For others to build on:* the plugin SDK as a CMake package; CURVE for
   direct remote connections (§8); the compatibility checks within a major
   version, which start with 1.0.
+
+After 1.0, in a 1.x release or 2.0 (not decided): radial cut lines;
+contours; compositing; the further overscan methods; and every remote
+source but Tiled and SAMP, that is plain HTTPS and S3, xrootd, Zarr and the
+Keck Observatory Archive.
 
 For 2.0: first the console with PyDIP (milestone 8, §9), and plugins written
 in Python, which need it; then the processing graph and its node editor
 (milestone 11, §6), nodes written in Python, and overscan and Image Math as
 nodes.
 
-Not planned for either: the services only suggested in §12 (EPICS
+Not planned: the services only suggested in §12 (EPICS
 areaDetector, ASCOM Alpaca, CARTA, a search panel for Virtual Observatory
 archives).
 
