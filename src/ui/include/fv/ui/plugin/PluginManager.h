@@ -1,6 +1,6 @@
 #pragma once
-// Finds and loads plugins (QPluginLoader), checking their metadata and API
-// version first (docs/DESIGN.md §7).
+// Finds and loads plugins (QPluginLoader), checking their metadata, API
+// version and what they were built against first (docs/DESIGN.md §7).
 
 #include "fv/ui/export.h"
 

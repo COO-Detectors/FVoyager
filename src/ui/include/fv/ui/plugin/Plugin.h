@@ -17,7 +17,9 @@
 //
 // In initialize() the plugin adds what it offers through the host: docks,
 // actions, canvas tools and methods for the remote (Python) API. Plugins
-// must be built against the same FVoyager, Qt and compiler as the app.
+// must be built against the same FVoyager, Qt and compiler as the app;
+// fv_add_plugin() (cmake/FVPlugins.cmake) stamps them with what they were
+// built against, and the app refuses others before running their code.
 
 #include <QtPlugin>
 
