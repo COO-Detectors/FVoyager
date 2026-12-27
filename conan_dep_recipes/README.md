@@ -8,7 +8,7 @@ compiling it in every build tree with CMake's `FetchContent`.
 | Recipe | Version | Status |
 |---|---|---|
 | [`diplib/`](diplib/) | 3.6.1 | Builds and passes its test package on Linux (gcc 16: shared, and static with and without OpenMP), Windows (MSVC 19.44 from Visual Studio 2022 Build Tools, shared, with the Visual Studio and Ninja generators) and macOS (Apple Clang 21 on Apple silicon, `os.version=14.0`, shared). Required by `conanfile.py` (Windows, macOS and the portable server) |
-| [`wcslib/`](wcslib/) | 8.10 | Builds and passes its test package on Linux (gcc 16 under the portable server profile, static and shared). Not yet built with MSVC or Apple Clang. Required by `conanfile.py` (Windows, macOS and the portable server) |
+| [`wcslib/`](wcslib/) | 8.10 | Builds and passes its test package on Linux (gcc 16 under the portable server profile, static and shared). CI builds it with MSVC and Apple Clang too. Required by `conanfile.py` (Windows, macOS and the portable server) |
 
 Each recipe follows ConanCenter's layout: `conanfile.py`, `conandata.yml`
 (the source tarball and its sha256 for each version, and the patches),

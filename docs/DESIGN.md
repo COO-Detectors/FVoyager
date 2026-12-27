@@ -6,7 +6,7 @@ opens FITS and HDF5 files, receives images from live coding environments
 multi-detector mosaics on a single canvas, and runs processing defined as
 editable node graphs.
 
-Status (2026-12-25), by milestone (§11):
+Status (2026-12-27), by milestone (§11):
 
 - **Written:** milestones 1–4 (4 except CURVE); the HDF5 loader with
   MATLAB v7.3 files (9); the plugin SDK (10) with the histogram, cut
@@ -22,10 +22,11 @@ Status (2026-12-25), by milestone (§11):
 - **Under way:** milestone 6, instrument profiles (§3). The viewer picks
   a profile for a file, places the detectors of one or several files on
   the focal plane in mm, groups an exposure's files (File ▸ Open Whole
-  Exposure), gives CCD Regions each output's readout and saves the
-  current settings as a profile. The DEIMOS DTU science CCDs are the
-  first profile, tried on a real exposure. Left: the plugin parts, the
-  server and Python, and instrument plugins.
+  Exposure), corrects the values with the profile's expression, gives each
+  layer its readout and saves the current settings as a profile; files on
+  a server and Python's `profile=` get the same. The DEIMOS DTU science
+  CCDs are the first profile, tried on a real exposure. Left: the plugin
+  parts and instrument plugins.
 - **Under way:** milestone 7, large files. The file cache, loading in the
   background, mosaics that fill in as they are read, and partial
   reads in the viewer are written; partial reads on the server are next.
@@ -50,7 +51,8 @@ Written beside the milestones:
 - The user guide, a Sphinx manual (`docs/index.md`) with Python and C++
   API references, built and published by CI.
 
-The Windows CI job (MSVC, Conan) passes (2026-12-25, `77fc8ed`). Large
+The Windows (MSVC, Conan) and macOS (Apple silicon, Conan) CI jobs pass
+(2026-12-27, `71e853e`). Large
 files in the GUI and the Python client have not been tried there by hand
 yet. Open items are listed at the end.
 
@@ -418,7 +420,7 @@ picked and Open Whole Exposure use the same loader (Instrument profiles,
 - No overscan/bias correction at display time: the Overscan plugin (§7)
   makes a corrected copy as a target; a processing-graph node later.
 
-### Instrument profiles (milestone 6; steps 1–3 and 5 written)
+### Instrument profiles (milestone 6; steps 1–3, 5 and 6 written)
 A profile is everything FVoyager needs to know about one instrument to
 open its files right the first time: where each detector sits, how its
 headers are written, which world coordinates to use, and the settings
@@ -807,8 +809,8 @@ As written (step 3):
   `fv::CcdSections` is for CCDs only: the prescans and image area. A layer
   can have the first without the second, as Archon's taps do. Both carry
   over to Overscan's corrected image and, when the size is unchanged, to
-  Image Math's result; like `ignoredSections`, they are not sent over the
-  remote API. CCD Regions uses them for that layer in place
+  Image Math's result; like `ignoredSections`, a server sends them with
+  each layer's geometry (step 6). CCD Regions uses them for that layer in place
   of its own corner and sizes, so DTU outputs stored in different
   directions get their regions right, and lists them whether or not CCD
   regions are enabled (that switch is for the panel's own settings); the corner box for those rows is
@@ -925,8 +927,8 @@ Archon plugin.
 - `ViewRecord::values` is the expression the recorded levels went with;
   they are dropped when it is not the one applied now, and Keep View does
   not carry them across switching it on or off.
-- Not done: files on a server (no profiles there yet, step 6), header
-  values and other HDUs in the expression.
+- Files on a server are corrected there (step 6). Not done: header values
+  and other HDUs in the expression.
 
 As written (layer outlines and labels, asked for 2026-12-24): the user
 wanted to see which layer each part of a mosaic came from, without the
@@ -964,9 +966,9 @@ full (file-prefixed) layer names crowding the canvas.
   target shows them. The Overscan plugin's corrected copy keeps them.
   Python: `Layer.label`, `LayerGeometry.label`, and `show()`/`stream()`
   `labels={layer name: label}` (naming a layer not given is a
-  ValueError). Not yet: labels from a profile on `fvoyager-server`
-  (the server does not read profiles), and showing the outlines from
-  Python (the Layers row is the window's).
+  ValueError). A profile's labels are filled in on `fvoyager-server` too
+  (step 6). Not yet: showing the outlines from Python (the Layers row is
+  the window's).
 
 ## 4. Rendering
 
@@ -3742,7 +3744,7 @@ package) has module-level functions over a **current viewer**:
   in the portable server. A wcslib DLL exports its functions but not,
   usably, its data (the headers have no `dllimport`), so fvcore uses no
   wcslib data such as `wcs_errmsg[]`. Built and tested on Linux, static
-  and shared; not yet built with MSVC or Apple Clang. Without wcslib
+  and shared, and with MSVC and Apple Clang in CI. Without wcslib
   `FV_HAVE_WCSLIB` is off and FITS headers give no world coordinates.
 
 ### Configuration
@@ -3996,11 +3998,11 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    and BIASSEC are wrong and are being fixed upstream; the DEIMOS DTU
    profile places outputs from its detector types and does not use them,
    and the core parser lists them greyed out with the reason
-   (`io::unreadableHeaderSections`). *(Profiles steps 1–3 and 5 written:
-   the format, the library, placement and world coordinates, the window,
-   and several files at once. Left: the plugin parts, the server and
-   Python, instrument plugins (§3, steps 4, 6 and 7), and saving mosaic
-   definitions.)*
+   (`io::unreadableHeaderSections`). *(Profiles steps 1–3, 5 and 6
+   written: the format, the library, placement and world coordinates, the
+   window, several files at once, and files on a server with Python's
+   `profile=`. Left: the plugin parts, instrument plugins (§3, steps 4
+   and 7), and saving mosaic definitions.)*
 7. Tile pyramid for local files, a file cache, background loading and
    partial reads, so large mosaics (ZTF, DEIMOS at full resolution) stay
    interactive. *(Formerly "3c", then 6. The pyramid came with milestone
@@ -4717,7 +4719,7 @@ Steps:
     Fedora) for FK4↔FK5, FK5↔ICRS, ICRS↔galactic and ecliptic, behind an
     `AUTO`/`SYSTEM`/`FETCH` switch like DIPlib's. Sky images are not the
     focus yet, so this waits. Celestial regions also need wcslib, which
-    the Windows and macOS (Conan) builds lack.
+    every build has (our own Conan recipe on Windows and macOS, §10).
 
     As written (2026-12-24): stage 1 (the shapes, drawn, through the API
     and Python) and stage 2 (the files) are in.
@@ -4761,8 +4763,7 @@ Steps:
       parities and its round trips) and `test_region_files`.
     - Not yet: drawing annotation shapes in the viewer (only ROIs are
       drawn: rectangles, circles and ellipses); CRTF and astropy-regions files; the shared data-export dialog.
-  - **Circular and elliptical ROIs (as written, 2026-12-24, not yet
-    built or tried in the app):** Region ▸ ROI Shape (also the arrow on the
+  - **Circular and elliptical ROIs (as written, 2026-12-24):** Region ▸ ROI Shape (also the arrow on the
     toolbar's Draw ROI button; remembered as `roi/shape`) picks rectangle,
     circle or ellipse for the ROI tool. A circle is dragged from its
     centre, an ellipse by its bounding box (angle 0); handles are a
@@ -4806,14 +4807,19 @@ Steps:
     take part in; only the changed ones are kept, in the config file. Keys
     that canvas tools read themselves (Ctrl while drawing, Delete) are not
     actions; whether they can be changed is to be decided.
-  - **1-D plots as objects of their own (asked for 2026-12-26, to be
-    discussed before it is designed).** Four wishes that belong together:
-    - *Several histograms in one panel,* to compare HDUs, targets or ROIs
-      side by side. The panel has one source and one curve now. To decide:
-      curves over one another, or small plots in a grid with linked axes,
-      or both; the same bins for all, so that counts compare; counts or
-      density; which one a fit applies to. *(Written, 2026-12-26: whether a
-      curve follows what is shown or stays with a target.)*
+  - **1-D plots as objects of their own (asked for 2026-12-26; designed,
+    and mostly written).** Four wishes that belong together:
+    - *Several histograms in one panel (written, 2026-12-26):* the panel
+      lists the whole image, the visible area and every ROI, drawn over one
+      another with the same bins, as counts or densities; each follows what
+      is shown or stays with chosen targets. Still to do:
+      - ***Fit All:*** fits every listed histogram and gives a table with
+        one row for each: for bias frames, the read noise of every
+        amplifier at once. In ADU at first; electrons need a gain, from a
+        profile or typed in.
+      - *One per layer* as a source, so that every amplifier or detector of
+        a mosaic is listed in one step; small plots in a grid with linked
+        axes.
     - *Drawing many cut lines at once:* *(one on every layer written,
       2026-12-26.)* A line with `everyLayer` is one object: its copies are
       placed anew from it whenever it or the frame changes
@@ -4821,14 +4827,17 @@ Steps:
       pixel read where the layer has a `ScanOrder`, else from its pixel
       (0, 0). Each is sampled on its own layer alone, the others hidden, so
       it cannot read a neighbour. The copies have the line's colour, or
-      one each with `layerColors`. Still to do: offsets between the curves,
-      their mean and spread; copies at a pitch on one image; the scan order
-      of layers on a server, which the protocol does not carry.
-    - *One type for 1-D data and one plot panel for it,* in place of what
-      the histogram, cut-line, FFT and overscan panels each have. The start
-      is `fv::Series` (§7), which plugins offer to each other *(written:
-      units, any x, errors, bins, points to leave out)*. It is still to
-      gain where it came from.
+      one each with `layerColors`. A server sends its layers' scan order, so
+      the same holds there. Still to do: offsets between the curves, their
+      mean and spread; copies at a pitch on one image.
+    - *One type for 1-D data and one plot widget for it (written),* shared
+      by the histogram, cut-line, FFT, overscan and Plot panels
+      (`fv::ui::SeriesPlot`). **The Histogram and Cut Lines panels stay,
+      with all they do** (decided 2026-12-26): both are primary tools for
+      detector work. The Plot panel lists what the others offer and never
+      makes any of its own, table columns apart. The type
+      is `fv::Series` (§7): units, any x, errors, bins, points to leave
+      out. It is still to gain where it came from.
       **Uneven x is part of the type from the start** (2026-12-26), as
       photon transfer curves are to be kept and exchanged this way:
       variance against mean signal, at whatever levels were taken, with
@@ -4849,10 +4858,36 @@ Steps:
       are still to do, thinned there.
 
     Python would get the same: showing arrays as plots, and reading back
-    what is plotted. Suggested order: the type and the panel, tried first
-    on table columns, where there is nothing to lose; then the cut lines
-    and the histogram moved to it; then several histograms and many cut
-    lines.
+    what is plotted; also choosing the targets a cut line or histogram is
+    measured on. Suggested order of what is left: *Fit All*; fits of y
+    against x with errors in both; then the gain plugin (above), with one
+    photon transfer curve per amplifier.
+  - **Splitting an image into its outputs (asked for 2026-12-26; design
+    agreed, not started).** A layer is taken to be one output of the
+    detector. A file whose one image holds several (the amplifiers of a
+    CCD, or the channels of a CMOS or infrared detector such as an H2RG)
+    is to become a layer for each. Nothing about it is particular to an
+    instrument, a controller or CCDs.
+    - *In the core:* a split is a list of outputs, each with a name, its
+      scan order if known, and one or more pieces (rectangles of the image
+      and where they go). Several pieces are for files that keep all
+      prescans at one side and all overscans at the other; built when there
+      is such a file to test with. Layers keep the source's header less what
+      describes the whole image. Every HDU of a mosaic can be split at once.
+    - *What gives the outputs:* the instrument profile, which already
+      describes them and only lacks a way to say that one HDU holds
+      several; an Archon configuration (`.acf`); or an even grid, columns ×
+      rows, with every other output mirrored if asked.
+    - *A profile that can split an image does so when the file opens,* or
+      when the profile is chosen (decided). That is part of loading, so the
+      outputs are layers of the file's own target; *None* shows it unsplit.
+    - *The plugins:* a general image splitter (the grid, names, *Flip to
+      readout order*, *Split again*), and Archon on top of it, which keeps
+      its own panel for the `.acf` and the tap list (decided), with its
+      gains, offsets and HDR conversion.
+    - Before it: CCD Regions handing the corners set by hand to the layers,
+      as profiles do, so that cut lines follow them.
+    - Not at first: images on a server.
   - **Compositing several images (big, future):** layers from different
     files or targets drawn over one another, each with its own levels,
     colour map, opacity and blend mode (over, add, screen, multiply,
@@ -4879,19 +4914,15 @@ Steps:
 - Auto levels (§5): for a remote layer, an ROI or box uses its overview
   rather than the most detailed level already loaded.
 - Trimming: saving trimmed data.
-- Instrument profiles (§3; steps 1, 2, 3 and 5 written: the viewer
-  picks a profile, places detectors from one or several files, groups
-  an exposure's files, gives CCD Regions the readout, applies a
-  profile's defaults and saves the current settings as one; the plugin
-  parts, the server and Python are next), and their open questions: the
-  DEIMOS DTU focus CCDs, display defaults, an
-  editor, tilted detectors.
+- Instrument profiles (§3; steps 4 and 7 left: the plugin parts and
+  instrument plugins; *Open Whole Exposure* on a server), and their open
+  questions: the DEIMOS DTU focus CCDs, display defaults, an editor,
+  tilted detectors.
 - Several views in one window (§5, written): restoring the views between
   runs; `PluginHost::views()`.
 - Large files (§11, Milestone 7): partial reads on `fvoyager-server`.
 - Several files: remembering the files added as targets between runs;
-  renaming targets from Python; profiles on `fvoyager-server` for its
-  `open_file`.
+  renaming targets from Python.
 - Archon: the GUI's raw ADC captures (`*_raw.raw`, RAWSAMPLES × lines of 16-bit
   samples); camerad's [MODE_*]
   sections; files from the downstream DAQ (taps as separate HDUs, HDR
@@ -5071,7 +5102,7 @@ Steps:
       a server is fetched to be saved, with its size shown first.
 
   Suggested order: the FITS names and the one FITS test out of the shared
-  code; the registry, with today's formats behind it; the HTTP layer;
+  code (done, 2026-12-26); the registry, with today's formats behind it; the HTTP layer;
   Tiled as the first source plugin, which tests the interface with
   something that is not a file.
 - Remote API: CURVE encryption + `authorized_keys` for direct remote
@@ -5099,6 +5130,3 @@ Steps:
   removed with the unused Python link, 2026-12-24).
   Resolve by using DIPlib's copy, or by patching/pre-defining the targets,
   before work on milestone 8 starts.
-- wcslib on Windows and macOS: FVoyager's own Conan recipe
-  (`conan_dep_recipes/wcslib/`, §10) has been built only on Linux so far;
-  the first MSVC and Apple Clang builds are still to come.
