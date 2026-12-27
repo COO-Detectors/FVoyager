@@ -1,38 +1,50 @@
 # Archon
 
-Open it with Tools ▸ Archon Taps. Splits a frame saved by the
-Archon GUI — one image of all CCD outputs, with nothing in the header
-saying where they are — into one layer per tap. *Open .acf…* (or
-*Paste…* the [CONFIG] lines) of the configuration the frame was taken
-with; the panel lists its taps (`TAPLINEn`: channel, which way each line
-is read, gain and offset) and the frame they make (`PIXELCOUNT` ×
-`LINECOUNT` per tap, side by side in tap order; `FRAMEMODE` 2 puts the
-first half of the taps in a row from FITS row 1, filled upwards, and the
-second half in the row above, filled from the last row down — the
-Archon's "top" is the start of its buffer, which the Archon GUI saves as
-FITS row 1 and draws at the top of its window). Show the
-frame on its own and press *Split Image*: the target **archon** gets a
-layer per tap, named after it (e.g. `AM37L`), each holding the tap's
-pixels in readout order (pixel (0, 0) read first) with the tap's
-details in its header (`ARCHTAP`, `TAPGAIN`, `TAPOFFS`, `TAPBLOCK`, …).
-The layers are placed where the taps were, so the detectors look as
-recorded, or with *Flip taps to readout order* unflipped in the same
-places. *Archon GUI orientation* turns the result upside down to match
-the Archon GUI, which draws the first line of its buffer (FITS row 1) at
-the top, where ds9, ginga and FVoyager draw row 1 at the bottom; only
-the layers' placement changes, not their pixels or headers. Either way, CCD Regions with readout corner *Bottom left* finds
-every tap's prescan and overscan (its table shows where that corner
-ends up for each tap), and the Overscan panel then corrects each tap.
-*Show taps as regions* outlines every tap: the layers of the split
-result, or the tap blocks of an unsplit frame of the configuration's
-size, where Regions ▸ *Show Only* views a single tap. HDR frames (`SAMPLEMODE` = 1: 32-bit words of a 16-bit value
-and a 16-bit fraction) are rescaled to 16-bit units as float32 unless
-*Rescale HDR* is unticked. A frame whose size does not match the
-configuration is refused. Only [CONFIG] is read (the Archon GUI ignores
-the [MODE_*] sections, which are camerad's). Python:
-`viewer.archon(acf="deimos.acf", regions=True)`, `viewer.archon_split()`.
-Each split is remembered with the file: with *Split again* ticked (the
-default), a frame split before is split again with the same
-configuration and options the first time it is shown after the file is
-opened, and the panel says so; going back to the raw frame afterwards
-shows it unsplit.
+The Archon GUI saves a frame as one image of all the CCD's outputs, with nothing in the
+header saying where they are. This panel (Tools ▸ Archon Taps) splits it into one layer for
+each tap.
+
+## Splitting a frame
+
+1. *Open .acf…* of the configuration the frame was taken with, or *Paste…* its [CONFIG]
+   lines. The panel lists the taps and the size of frame they make.
+2. Show the frame by itself.
+3. Press *Split Image*.
+
+The target **archon** then has a layer for each tap, named after it (`AM37L`), with the
+tap's details in its header (`ARCHTAP`, `TAPGAIN`, `TAPOFFS`, `TAPBLOCK`, …). Each layer
+holds its pixels in readout order, with pixel (0, 0) read first. The layers are placed
+where the taps were, so the detectors look as recorded.
+
+A frame whose size does not match the configuration is refused.
+
+**Prescans and overscans:** in [CCD Regions](ccd-regions.md), readout corner *Bottom left*
+finds those of every tap. The [Overscan panel](overscan.md) then corrects each one.
+
+## Options
+
+- **Flip taps to readout order** shows each tap the way it was read, in the same places.
+- **Archon GUI orientation** turns the result upside down, to match the Archon GUI. That
+  draws FITS row 1 at the top; ds9, ginga and FVoyager draw it at the bottom. Only the
+  placement changes, not the pixels or headers.
+- **Rescale HDR** (on at first) divides HDR frames (`SAMPLEMODE` = 1) by 65536, into
+  16-bit units as float32. Their 32-bit words are a 16-bit value and a 16-bit fraction.
+- **Show taps as regions** outlines every tap. On a frame that is not split, Regions ▸
+  *Show Only* then views a single tap.
+- **Split again** (on at first) splits a frame that was split before, with the same
+  configuration and options, the first time it is shown after the file is opened. The
+  panel says so; going back to the raw frame shows it unsplit. This needs *Remember how
+  files were shown* in the [settings](../settings.md#files).
+
+## How the configuration is read
+
+Only [CONFIG] is read, as in the Archon GUI; the [MODE_*] sections are camerad's.
+
+- Each `TAPLINEn` gives a channel, which way its lines are read, a gain and an offset.
+- A tap is `PIXELCOUNT` × `LINECOUNT` pixels, side by side in tap order.
+- With `FRAMEMODE` 2, the first half of the taps is a row starting at FITS row 1, filled
+  upwards. The second half is the row above it, filled from the last row down. (The
+  Archon's "top" is the start of its buffer, which is FITS row 1.)
+
+From Python: `viewer.archon(acf="deimos.acf", regions=True)` and
+`viewer.archon_split()`.

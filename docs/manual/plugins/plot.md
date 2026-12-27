@@ -10,8 +10,8 @@ line, or open the Histogram or Overscan panel, first. Until then the list is
 empty.
 
 - *Cut lines:* each line's profile.
-- *Histogram:* the counts of each histogram plotted there, with the panel's
-  bins and range.
+- *Histogram:* each histogram the panel has made, with its bins and range:
+  counts, or densities while *Density* is ticked.
 - *Overscan:* the overscan profile of the layer chosen in the
   [Overscan panel](overscan.md): the median or mean of the overscan pixels in
   each row (or column), as measured, before a constant or polynomial is
