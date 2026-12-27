@@ -4814,6 +4814,41 @@ Steps:
       another, as counts or densities; each follows what is shown or stays
       with chosen targets. The bins follow one rule but come from each one's
       own pixels, so only densities compare directly. Still to do:
+      - ***Same Bins* (asked for 2026-12-27):** one set of edges for every
+        histogram plotted, for when counts are to be compared, subtracted
+        or divided bin by bin. Today only *Integer* bins line up by
+        themselves, or a manual range with a fixed number or width of bins.
+        - A tick box beside *Density*, off by default: alone, each is best
+          shown with bins that suit it. The rule and range boxes keep
+          their meaning, and the edges follow from all plotted together.
+        - *Range:* with *Data range*, from the lowest to the highest value
+          of any of them; display levels and manual ranges are common
+          already.
+        - *Width:* the rule is asked of each one over its own range, and the
+          narrowest width is used, so that none loses detail (the largest
+          sample usually gives it; small ROIs then look noisier, which the
+          manual should say). Not the rule applied to all pixels pooled:
+          two narrow peaks far apart would give one very wide bin width.
+          For values on a grid, such as integers, the width is a whole
+          number of steps and the edges fall between them, as now.
+        - Data on very different scales (a raw image and its corrected
+          copy) may need more than `kMaxHistogramBins`; bins are then
+          merged as now, and the line below the plot says so and suggests a
+          manual range.
+        - *Two passes:* find each one's range and width, then count all with
+          the edges. The second asks for a fixed width from a given low
+          end (`BinRule::Width`), which `HistogramSpec` and the server
+          can do already. Results keep their own range and width, so that
+          adding, removing or hiding one recounts the others only if the
+          edges change. While an ROI is dragged the edges stay as they
+          were, and are chosen anew when it is let go.
+        - Counts still depend on area: *Density* works with it as before. Fits
+          are to the bins shown, so ticking it runs them again.
+        - *Fit All* does not need it. Ticked, all are fitted with the same
+          bins.
+        - Python: `histogram(same_bins=True)`, saved with the panel's
+          settings. With it, what each plotted histogram offers to other
+          panels has the same edges, for ratios and differences there.
       - ***Fit All:*** fits every listed histogram and gives a table with
         one row for each: for bias frames, the read noise of every
         amplifier at once. In ADU at first; electrons need a gain, from a
