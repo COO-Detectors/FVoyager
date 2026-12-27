@@ -822,9 +822,6 @@ void MainWindow::finishReload(const QString& name, const QStringList& paths, std
     } else {
         rememberEntry(n);
     }
-    const remote::Target* t = remote_->store().find(n);
-    loaded.from.rois = t->rois;   // the target's own, whatever it shows
-    loaded.from.regions = t->remoteRegions;
     // The new entry as it was last shown, else afresh with its profile's defaults.
     const bool changed = takeEntryMemory(name, loaded);
     fv::ViewRecord& record = records_[key];

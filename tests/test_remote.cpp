@@ -1945,6 +1945,33 @@ void testFileTargets() {
     events.clear();
     regionEvents.clear();
 
+    // The same file again, at whichever entry: what was drawn on it stays.
+    // Another file under that name starts with what it is given.
+    FileTarget again;
+    again.file = from.file;
+    again.hdu = 2;
+    store.addFileFrame("flat_001", frame, again);
+    t = store.find("flat_001");
+    FV_CHECK(t && t->fileHdu == 2 && t->rois.size() == 1 && t->remoteRegions.size() == 1);
+    store.addFileFrame("shared", frame, from, false);
+    again.file = "/data/dark_001.fits";
+    store.addFileFrame("shared", frame, again, false);
+    FV_CHECK(store.find("shared") && store.find("shared")->rois.empty() && store.find("shared")->remoteRegions.empty());
+    // A whole exposure is another set of files than its first one.
+    store.addFileFrame("shared", frame, exposure, false);
+    FV_CHECK(store.find("shared")->rois.size() == 1);
+    exposure.rois.clear();
+    exposure.file = exposure.mosaicFiles[1];   // one entry, of its second file
+    store.addFileFrame("shared", frame, exposure, false);
+    FV_CHECK(store.find("shared")->rois.size() == 1);
+    again.file = "/data/flat_001.fits";
+    store.addFileFrame("shared", frame, again, false);
+    FV_CHECK(store.find("shared")->rois.empty());
+    store.closeTarget("shared");
+    store.addFileFrame("flat_001", frame, from);
+    events.clear();
+    regionEvents.clear();
+
     // Names: the same file and entry is free (replaced), anything else is not.
     FV_CHECK(store.freeName("flat_001", "/data/flat_001.fits", 1) == "flat_001");
     FV_CHECK(store.freeName("flat_001", "/data/flat_001.fits", 2) == "flat_001 (2)");

@@ -194,7 +194,8 @@ public:
                          std::optional<int> hdu = std::nullopt) const;
     /// Creates target `name` from a file's frame (or replaces the one of
     /// that name), with the settings, ROIs and regions in `from`; then
-    /// shows it if `display`. Throws RemoteError(BadRequest) for an empty
+    /// shows it if `display`. A target that already shows the same file(s),
+    /// at whichever entry, keeps its own ROIs and regions instead. Throws RemoteError(BadRequest) for an empty
     /// name.
     virtual void addFileFrame(const std::string& name, Frame frame, FileTarget from, bool display = true);
     /// Gives target `from` the name `to`: TargetEvent::Removed for the old
