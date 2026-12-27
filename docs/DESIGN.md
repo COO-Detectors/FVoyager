@@ -4045,7 +4045,8 @@ For 1.0 (each is described in §12 unless another section is named):
   and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
-  keyboard shortcuts; the overview panel; image moments.
+  keyboard shortcuts; the overview panel; image moments; the interface in
+  other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package; CURVE for
   direct remote connections (§8); the compatibility checks within a major
   version, which start with 1.0.
@@ -4609,6 +4610,34 @@ Steps:
   - *behaviour:* the last releases' Python client and server against the
     new build and the new ones against theirs, running the client tests of
     the older side.
+- **The interface in other languages (i18n)** (asked for 2026-12-27; for
+  1.0, not designed yet). Where things stand: the text of the viewer, its
+  widgets and the plugins is already marked for translation with Qt's
+  `tr()` (about 1,600 places), but nothing loads a translation and the build
+  makes no translation files, so it is always in English. What it needs:
+    - `qt_add_translations` in the build, with a catalogue for the viewer
+      and one for each plugin, so that a plugin made outside the repository
+      can bring its own; the catalogues and Qt's own (`qtbase_*`) in every
+      package.
+    - A language setting in File ▸ Settings…, following the system by
+      default, and the choice in `fvoyager.toml`.
+    - An English catalogue as well: messages with a count (`%n region(s)`)
+      only get proper singulars and plurals from one.
+    - The core and the server have no `tr()`: their error messages are plain
+      English text, which the viewer shows as it comes. To decide: leave
+      the details in English under a translated heading, or give errors a
+      code that the viewer has words for.
+    - Numbers: some places write them the system's way (`QLocale()`) and
+      others always with a point (`QLocale::c()`). One rule is needed for
+      what is shown, typed, copied and exported. Files, the API and
+      expressions always use a point.
+    - A check in CI that new text is marked and the catalogues are current,
+      and a run with a made-up long language to find text that does not fit.
+    - Python names, API values, profile keys, header keywords and logs stay
+      in English. Translating the manual is separate, and not planned.
+
+  To decide: which languages come first, and who checks them; detector terms
+  (overscan, prescan, cut line) need someone who knows the field.
 - **Right-drag contrast/bias and window/level** (asked for 2026-12-24):
   designed (§5, "Right-drag contrast/bias and window/level"); steps 1
   (the core maths and rendering), 2 (the canvas modes) and 3 (saved per
