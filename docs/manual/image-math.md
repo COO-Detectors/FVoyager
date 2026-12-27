@@ -7,6 +7,16 @@ expression over images, such as `flat1 - flat2` or
 images from Python and earlier results, by the names the Targets panel
 shows. Nothing is changed in place: the result is always a new target.
 
+```{figure} ../images/image-math.png
+:alt: The Image Math panel with an expression over two flats
+
+The difference of two flats over their median. The line below the expression says
+what the result will be.
+```
+
+Images on a server cannot be inputs here; run the math on that server, from
+Python.
+
 ## Writing an expression
 
 The syntax is numpy's, with a few differences listed below.
@@ -41,13 +51,14 @@ The syntax is numpy's, with a few differences listed below.
   words joined by `bitwise_or(high << 16, low)`.
 - **Functions:** `sqrt`, `log`, `exp`, `abs`, `where(cond, a, b)`,
   `clip(x, lo, hi)`, `minimum`, `maximum`, `isnan` and more; F1 lists
-  them all with what they do.
+  them all with what they do. Unlike numpy, `round` takes halves away from zero.
 - **Reductions:** `mean`, `median`, `sum`, `min`, `max`, `std`, `var`,
   `percentile` and their `nan` forms. Without `axis` they give one value
   for the image; `axis=1` (or `'x'`) gives one per row, `axis=0` (or
   `'y'`) one per column, and `axis='plane'` one per pixel across a cube.
   The reduced axis is kept with size 1, so `raw - mean(raw, axis=1)`
-  subtracts each row's own mean.
+  subtracts each row's own mean. `std` and `var` take `ddof=1` for the sample
+  value; without it they give the population's.
 - **Constants:** `nan`, `inf`, `pi`.
 
 Images of different shapes combine the numpy way: a row or column
@@ -99,8 +110,9 @@ arithmetic is done in double precision either way.
 
 The **Recipes** button holds saved expressions: *Save as Recipe…*
 keeps the expression with a name, a description and what each label is
-for (from the inputs table), and choosing a recipe puts it back. It also
-lists the history of expressions run, and the function reference.
+for (from the inputs table), and choosing a recipe puts it back. Saving under a
+name in use replaces that recipe; *Delete Recipe* removes one. The button also
+lists the last 50 expressions run, and the function reference.
 Recipes and history are remembered between runs.
 
 From Python, `v.math("flat1 - flat2")` does the same (see the

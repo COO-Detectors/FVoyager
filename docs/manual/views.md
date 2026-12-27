@@ -9,7 +9,13 @@ new view.
 
 ## The current view
 
-One view is the *current* one: the last one clicked. With more than one
+```{figure} ../images/views.png
+:alt: Two images side by side in one window
+
+Two targets side by side. The current view has the highlighted border.
+```
+
+One view is the *current* one: the last one clicked or scrolled in. With more than one
 view on screen it has a thin highlighted border and a bold caption. Every
 panel follows it (the histogram and levels beside the views, HDUs, Layers,
 Header, Regions, ROIs, the plugins), and so do the menus and shortcuts.
@@ -37,8 +43,8 @@ closed.
 
 ## Arranging
 
-Window ▸ Arrange picks how the views share the window, once there are two
-of them (with one, it is greyed out):
+Window ▸ Arrange picks how the views share the window. It is greyed out until the
+main window has two of them; detached views do not count:
 
 - **Tiled:** every view at once, in a grid that follows the window's
   shape, or in *One Row* or *One Column*. Drag the dividers to resize;

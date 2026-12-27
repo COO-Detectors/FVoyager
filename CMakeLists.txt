@@ -112,6 +112,9 @@ if(FV_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
+# Only built when asked for: the helper that makes the manual's screenshots.
+add_subdirectory(docs/screenshots)
+
 # The manual (docs/): `cmake --build <dir> --target docs` writes <dir>/docs/html.
 # Needs the tools in docs/requirements.txt; doxygen (optional) adds the C++ API.
 if(FV_BUILD_DOCS)

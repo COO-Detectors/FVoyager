@@ -1,23 +1,40 @@
 # SpaceNavigator
 
-A 3Dconnexion 6-DoF mouse pans and zooms.
-On Linux and macOS it goes through
-[spacenavd](http://spacenav.sourceforge.net) — no libspnav or X11
-needed; FVoyager connects to spacenavd's socket (`/var/run/spnav.sock`,
-or `FV_SPNAV_SOCKET`) and reconnects if the daemon restarts. On Windows
-it reads the device directly (raw input), so 3Dconnexion's driver is not
-needed; *Read the device directly* in the panel turns that off. If
-3DxWare is also running, both would act on the cap: the panel says so,
-and the fix is in 3DxWare's own settings — with FVoyager in front, open
-the 3Dconnexion settings (it shows FVoyager's per-application profile)
-and turn off pan/zoom and rotation there, or untick *Read the device
-directly* to leave the device to 3DxWare. (FVoyager does not write
-3DxWare's profile files: the driver owns them and sets aside ones it did
-not make.) The Windows path has been tried with a real device. Push the cap sideways or forward/back to pan (the
-deflection sets the speed), lift it / press it down to zoom out / in (or
-twist it, if chosen); the left button fits the image, the right one zooms
-to 1:1. It drives the image under the pointer (the main view, or e.g. an
-FFT panel image) and only while FVoyager is the active application.
-Tools ▸ SpaceNavigator sets speeds, dead zone, tilt-to-pan, inversions
-and button actions (saved between runs) and shows the live axes. Python:
-`call_plugin("spacenav", "get")` / `("spacenav", "set", pan_speed=2, …)`.
+A 3Dconnexion 6-DoF mouse pans and zooms the image under the pointer: the main one, or
+for example one in the FFT panel.
+
+| Do this | For |
+|---|---|
+| Push the cap sideways, forward or back | Panning; the further, the faster |
+| Lift it, or press it down | Zooming out, or in |
+| Left button | Fitting the image |
+| Right button | Zooming to 1:1 |
+
+Tools ▸ SpaceNavigator opens its panel, which shows the live axes and sets the speeds,
+dead zone, tilt-to-pan, twist to zoom, directions and buttons. *Move the image* has the
+image follow the cap, not the view. The settings are saved between runs.
+
+From Python: `call_plugin("spacenav", "get")` and
+`call_plugin("spacenav", "set", pan_speed=2, …)`.
+
+## Linux and macOS
+
+The device is read through [spacenavd](http://spacenav.sourceforge.net), which has to be
+running; libspnav and X11 are not needed. FVoyager connects to its socket
+(`/var/run/spnav.sock`, or `FV_SPNAV_SOCKET`, or *Socket* in the panel) and reconnects if
+it is restarted.
+
+The cap works only while FVoyager is in front, unless you untick *Only while FVoyager is
+active*.
+
+## Windows
+
+The device is read directly, so 3Dconnexion's driver is not needed. It works only while
+FVoyager is in front.
+
+If the driver, 3DxWare, is running too, both would act on the cap, and the panel says so.
+Do one of these:
+
+- With FVoyager in front, open the 3Dconnexion settings, which show FVoyager's own profile,
+  and turn off pan/zoom and rotation there.
+- Untick *Read the device directly* in the panel, to leave the device to 3DxWare.

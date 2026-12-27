@@ -65,7 +65,8 @@ from.
 ## Where reports wait
 
 A report that cannot be sent, for want of a network, waits on your computer and
-is sent later (at most ten wait). They are in:
+is sent later (at most ten wait). They are in these folders, those of the viewer
+and of the server apart:
 
 | System | Folder |
 |---|---|

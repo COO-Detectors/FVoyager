@@ -2289,7 +2289,7 @@ class Viewer:
         serial_axis       "x" (default) or "y": the image axis the serial
                           register runs along; "y" for files that store
                           the detector transposed
-        corner            the readout corner of every layer, as shown:
+        corner            the readout corner of every layer, in its own pixels:
                           "bottom-left", "bottom-right", "top-left" or
                           "top-right"
         corners           {layer name: corner} for some layers of a mosaic

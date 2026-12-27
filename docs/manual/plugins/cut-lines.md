@@ -1,23 +1,32 @@
 # Cut lines
 
-Press **L** (Tools ▸ Draw Cut Line) and drag to
-draw a line; hold **Ctrl** to keep it horizontal or vertical. Ends snap to
-pixel centres. The **Cut Lines** panel (View ▸ Panels ▸ Cut Lines, **Ctrl+Shift+L**;
-it also opens when the first line is drawn) plots the values along every line
-against the distance from its start; *Width* averages an odd number of
-pixels across the line (shown as a dashed band) using the *Mean* or
-*Median*. The list beside the plot has an *Image* and a *Plot* checkbox
-per line to hide it on the image or drop its profile from the plot
-(right-click for all at once); double-click a name or right-click ▸
-*Colour…* to recolour it on both. Click a line to select it, drag an end to move it or the line
-to shift it (Ctrl constrains these too), Delete removes it. Shift+click or
-Ctrl+click in the list selects several lines, to delete them or change their
-width, colour, *Every layer* and *Colour by layer* together (see
-[Selecting curves](index.md#selecting-curves)). Hovering the
-plot marks the matching point on every line plotted, in its colour, at the
-same distance along each; a shorter line has none past its end. A line has a gap where the
-image has no data. *Copy* puts the profiles plotted on the
-clipboard as text and *Export…* saves them as CSV.
+A cut line plots the pixel values along a line drawn on the image. Press **L**
+(Tools ▸ Draw Cut Line) and drag to draw one; hold **Ctrl** to keep it horizontal or
+vertical. Its ends snap to pixel centres.
+
+```{figure} ../../images/cut-lines.png
+:alt: A cut line repeated on four amplifiers, and their profiles
+
+One line drawn on an amplifier and repeated on the three others with *Every layer*,
+each with a colour of its own.
+```
+
+The **Cut Lines** panel (View ▸ Panels ▸ Cut Lines, **Ctrl+Shift+L**) opens with the
+first line and plots all of them. Hover over the plot to mark the matching point on
+every line. A curve has a gap where the image has no data.
+
+- **Move a line:** click it to select it, then drag an end, or the line to shift it.
+  Ctrl constrains these too. Delete removes it; *Delete All* removes every line.
+- **Width** averages an odd number of pixels across the line, shown as a dashed band,
+  by their *Mean* or *Median*.
+- **The list** has a checkbox to show each line on the *Image* and one for the *Plot*.
+  Double-click a name to change its colour on both. Shift+click or Ctrl+click selects
+  several lines, to change or delete them together (see
+  [Selecting curves](index.md#selecting-curves)).
+- **Copy** puts the profiles plotted on the clipboard as text; **Export…** saves them
+  as CSV.
+
+Lines are not kept when FVoyager is closed.
 
 ## Distance or image axis
 
@@ -32,12 +41,15 @@ clipboard as text and *Export…* saves them as CSV.
   as an autocorrelation's lag, negative to positive, or a spatial
   frequency. *View ▸ Axes ▸ Pixels* gives pixels for every image, and an
   image whose axes stay in pixels, as with sky coordinates, is plotted in
-  pixels. A line kept to several targets uses each one's own axes. It makes
-  no difference which way the line was drawn, so there are no arrowheads. A slanted line
-  covers less of x or y than its length, so features on it look
-  narrower than against *Distance*, by up to 30% at 45°. Lines along x
-  and lines along y share the axis, and its title names both. Copies made with
-  *Every layer* are each at their own place in the mosaic; use *Distance* to
+  pixels. A line kept to several targets uses each one's own axes.
+
+Against the image axis it makes no difference which way a line was drawn, so there
+are no arrowheads. Some things to know:
+
+- A slanted line covers less of x or y than its length, so features on it look
+  narrower than against *Distance*, by up to 30 % at 45°.
+- Lines along x and lines along y share the axis, and its title names both.
+- Copies made with *Every layer* are each at their own place in the mosaic; use *Distance* to
   lay them over one another.
 
 *Copy*, *Export…* and the mark on the image follow this choice. The Plot and
@@ -81,7 +93,7 @@ belongs to the one under its middle, and its curve stops at that one's edge.
   up in the plot against *Distance*. The readout order comes from the
   [instrument profile](../profiles.md) (or the Archon plugin). A layer
   without one is counted from its pixel (0, 0), as if stored in the order it
-  was read. Files on a server are always counted this way for now.
+  was read.
 - **Each line reads only its own layer.** Where it runs off that, its curve
   has a gap, also if another layer lies there.
 - **In the list,** a line opens to show its copies by layer. Untick *Plot* to

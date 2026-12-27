@@ -178,7 +178,7 @@ into the Conan cache first (`deps.py export` exports each of our recipes,
 at the version its `conandata.yml` lists). The profile pins the compiler (Visual Studio 2022 17.14), C++20
 and Release, and the lockfile every dependency's version; with a different
 Visual Studio, add e.g. `-s:a compiler.version=193`. See
-[packaging/conan/README.md](../packaging/conan/README.md) for both, for
+[packaging/conan/README.md](https://github.com/weatherhead99/FVoyager/blob/main/packaging/conan/README.md) for both, for
 how to update a lockfile, and for the prebuilt dependencies CI uses, which
 you can fetch instead of building them (`packaging/conan/deps.py fetch`).
 
@@ -379,6 +379,24 @@ empty. From a CMake build configured with `-DFV_BUILD_DOCS=ON`, `cmake
 --build <dir> --target docs` does the same into `<dir>/docs/html`. The
 *Docs* CI workflow builds it on every push and publishes it to GitHub
 Pages from `main` (Settings ▸ Pages ▸ Source: *GitHub Actions*).
+
+### The manual's pictures
+
+The pictures of the viewer in `docs/images/` are made by a script, so that they
+can be made again when the window changes. It starts the viewer without a
+display for each one, with made-up data and settings of its own, and works it
+through the Python API and a small plugin built only for this:
+
+```bash
+cmake --build --preset linux-release --target fvoyager_screenshots
+```
+
+```bash
+.venv/bin/python docs/screenshots/make.py
+```
+
+Name some (`make.py histogram fft`) to make only those. Each is a function in
+`make.py`; look at the new pictures before committing them.
 
 ## Packages
 

@@ -3,6 +3,18 @@
 The analysis tools are plugins: libraries loaded at start-up, each adding a panel,
 menu items, canvas tools and methods for Python. These ship with FVoyager.
 
+| Panel | For |
+|---|---|
+| [Cut Lines](cut-lines.md) (L) | Pixel values along a line |
+| [Histogram](histogram.md) (H) | How often each value occurs, and fits to it |
+| [FFT](fft.md) (F) | Fourier transform, noise power and autocorrelation |
+| [Overscan](overscan.md) (O) | Measuring and subtracting the bias |
+| [CCD Regions](ccd-regions.md) | Where the prescans and overscans are |
+| [Archon Taps](archon.md) | Splitting Archon frames into their outputs |
+| [Table](table.md) (T) | FITS and HDF5 tables |
+| [Plot](plot.md) (P) | Curves from the other panels and from tables, together |
+| [SpaceNavigator](spacenav.md) | Panning and zooming with a 6-DoF mouse |
+
 Help ▸ Plugins… lists the plugins found, their versions and
 any loading errors. Extra plugin directories go in `FV_PLUGIN_PATH`.
 

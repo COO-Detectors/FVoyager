@@ -1,0 +1,2 @@
+{ "id": "screenshots", "name": "Screenshots", "version": "1.0",
+  "apiVersion": 1, "description": "Works the window for docs/screenshots/make.py" }

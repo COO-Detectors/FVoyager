@@ -9,7 +9,8 @@ GENERATE_XML           = YES
 XML_PROGRAMLISTING     = NO
 
 # The plugin SDK and fvcore's public headers (not the remote API's internals).
-INPUT                  = ../src/ui/include/fv/ui/plugin ../src/core/include/fv/core
+INPUT                  = ../src/ui/include/fv/ui/plugin ../src/core/include/fv/core \
+                         ../src/ui/include/fv/ui/SeriesPlot.h
 FILE_PATTERNS          = *.h
 RECURSIVE              = YES
 EXCLUDE                = ../src/core/include/fv/core/remote
