@@ -14,6 +14,9 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <map>
+#include <mutex>
+#include <string>
 #include <stdexcept>
 #include <thread>
 
@@ -159,20 +162,49 @@ bool readsInParts(const ImageFile& file, int hdu) {
 
 // --- tiles ----------------------------------------------------------------------
 
-/// The tiles of one plane, cached under two ids (exact, sampled) for all
-/// sources of that plane.
+namespace {
+
+/// Halves cw × ch pixels (both even) by `method`, with no data around the
+/// edges for one that reaches past its blocks.
+void halve(const Downsampler& method, const std::vector<float>& cur, std::size_t cw, std::size_t ch, float* out) {
+    const std::size_t m = method.margin();
+    if (m == 0) {
+        method.downsample(cur.data(), out, cw / 2, ch / 2);
+        return;
+    }
+    const std::size_t pw = cw + 2 * m;
+    std::vector<float> padded(pw * (ch + 2 * m), kNaN);
+    for (std::size_t y = 0; y < ch; ++y) std::copy_n(cur.data() + y * cw, cw, padded.data() + (y + m) * pw + m);
+    method.downsample(padded.data(), out, cw / 2, ch / 2);
+}
+
+} // namespace
+
+/// The tiles of one plane, cached for all sources of that plane: level 0
+/// and the samples once, the exact coarser levels under one id per
+/// downsampling method.
 struct FilePixels::Plane {
     std::string path;
     int hdu = -1;
     std::size_t plane = 0;
     std::shared_ptr<const math::PixelExpression> values;   // unset: as stored
     std::vector<std::pair<std::size_t, std::size_t>> sizes;
-    std::uint64_t exactId = detail::nextTileSourceId();
+    std::uint64_t fullId = detail::nextTileSourceId();
     std::uint64_t sampleId = detail::nextTileSourceId();
+    std::mutex methodsMutex;
+    std::map<std::string, std::uint64_t> methodIds;
 
     ~Plane() {
-        detail::TileCache::instance().removePyramid(exactId);
+        detail::TileCache::instance().removePyramid(fullId);
         detail::TileCache::instance().removePyramid(sampleId);
+        for (const auto& [name, id] : methodIds) detail::TileCache::instance().removePyramid(id);
+    }
+
+    std::uint64_t methodId(const std::string& name) {
+        const std::lock_guard lock(methodsMutex);
+        const auto [it, added] = methodIds.try_emplace(name, 0);
+        if (added) it->second = detail::nextTileSourceId();
+        return it->second;
     }
 
     std::size_t width(std::size_t level) const { return sizes.at(level).first; }
@@ -181,8 +213,12 @@ struct FilePixels::Plane {
     std::size_t tilesY(std::size_t level) const { return (height(level) + TileSource::kTileSize - 1) / TileSource::kTileSize; }
     bool inside(const TileIndex& t) const { return t.level < sizes.size() && t.tx < tilesX(t.level) && t.ty < tilesY(t.level); }
 
-    std::shared_ptr<const PyramidTile> cached(const TileIndex& t, bool sampled) const {
-        return detail::TileCache::instance().find({sampled ? sampleId : exactId, t.level, t.tx, t.ty});
+    std::shared_ptr<const PyramidTile> cachedSample(const TileIndex& t) const {
+        return detail::TileCache::instance().find({sampleId, t.level, t.tx, t.ty});
+    }
+    /// `id` is the method's (methodId).
+    std::shared_ptr<const PyramidTile> cachedExact(const TileIndex& t, std::uint64_t id) const {
+        return detail::TileCache::instance().find({t.level == 0 ? fullId : id, t.level, t.tx, t.ty});
     }
 
     std::shared_ptr<PyramidTile> blankTile(const TileIndex& t) const {
@@ -196,7 +232,7 @@ struct FilePixels::Plane {
     /// Every 2^level-th pixel of the file under the tile: quick, as only
     /// those rows are read.
     std::shared_ptr<const PyramidTile> sample(const TileIndex& t) const {
-        if (auto found = cached(t, true)) return found;
+        if (auto found = cachedSample(t)) return found;
         auto tile = blankTile(t);
         const std::size_t step = TileSource::scale(t.level);
         const std::size_t x0 = t.tx * TileSource::kTileSize * step, y0 = t.ty * TileSource::kTileSize * step;
@@ -208,9 +244,10 @@ struct FilePixels::Plane {
         return detail::TileCache::instance().insert({sampleId, t.level, t.tx, t.ty}, std::move(tile));
     }
 
-    /// Level 0 from the file; higher levels the mean of the level below.
-    std::shared_ptr<const PyramidTile> exact(const TileIndex& t) const {
-        if (auto found = cached(t, false)) return found;
+    /// Level 0 from the file; higher levels by `method` (its id: methodId)
+    /// from the level below.
+    std::shared_ptr<const PyramidTile> exact(const TileIndex& t, const Downsampler& method, std::uint64_t id) const {
+        if (auto found = cachedExact(t, id)) return found;
         auto tile = blankTile(t);
         const std::size_t x0 = t.tx * TileSource::kTileSize, y0 = t.ty * TileSource::kTileSize;
         if (t.level == 0) {
@@ -225,16 +262,16 @@ struct FilePixels::Plane {
                 for (std::size_t dx = 0; dx < 2; ++dx) {
                     const TileIndex below{t.level - 1, 2 * t.tx + dx, 2 * t.ty + dy};
                     if (!inside(below)) continue;
-                    const auto b = exact(below);
+                    const auto b = exact(below, method, id);
                     for (std::size_t y = 0; y < b->height; ++y) {
                         const float* src = b->data.data() + y * b->width;
                         std::copy(src, src + b->width,
                                   in.data() + (dy * TileSource::kTileSize + y) * inW + dx * TileSource::kTileSize);
                     }
                 }
-            meanDownsampler()->downsample(in.data(), tile->data.data(), tile->width, tile->height);
+            halve(method, in, inW, inH, tile->data.data());
         }
-        return detail::TileCache::instance().insert({exactId, t.level, t.tx, t.ty}, std::move(tile));
+        return detail::TileCache::instance().insert({t.level == 0 ? fullId : id, t.level, t.tx, t.ty}, std::move(tile));
     }
 };
 
@@ -242,8 +279,9 @@ namespace {
 
 class FileTileSource final : public TileSource, public std::enable_shared_from_this<FileTileSource> {
 public:
-    explicit FileTileSource(std::shared_ptr<const FilePixels::Plane> plane)
-        : plane_(std::move(plane)), id_(detail::nextTileSourceId()) {}
+    FileTileSource(const std::shared_ptr<FilePixels::Plane>& plane, std::shared_ptr<const Downsampler> method)
+        : plane_(plane), method_(std::move(method)), methodId_(plane->methodId(method_->name())),
+          id_(detail::nextTileSourceId()) {}
 
     std::size_t levelCount() const override { return plane_->sizes.size(); }
     std::size_t width(std::size_t level) const override { return plane_->width(level); }
@@ -252,8 +290,8 @@ public:
     PlaneView readyTile(const TileIndex& index, std::shared_ptr<const void>& keep) const override {
         keep.reset();
         if (!plane_->inside(index)) return {};
-        auto t = plane_->cached(index, false);
-        if (!t && index.level > 0) t = plane_->cached(index, true);
+        auto t = plane_->cachedExact(index, methodId_);
+        if (!t && index.level > 0) t = plane_->cachedSample(index);
         if (!t) return {};
         const PlaneView view = t->view();
         keep = std::move(t);
@@ -270,21 +308,23 @@ public:
                                 const auto source = self.lock();
                                 if (!source) return false;
                                 if (sampled) source->plane_->sample(t);
-                                else source->plane_->exact(t);
+                                else source->plane_->exact(t, *source->method_, source->methodId_);
                                 return true;
                             },
                             callback});
         };
         // A quick sample of every tile first, then exact tiles where they
-        // cost a bounded read.
+        // cost a bounded read (a strided method's are the samples).
         for (const TileIndex& t : tiles) {
-            if (!plane_->inside(t) || plane_->cached(t, false)) continue;
+            if (!plane_->inside(t) || plane_->cachedExact(t, methodId_)) continue;
             if (t.level == 0) job(t, false);
-            else if (!plane_->cached(t, true)) job(t, true);
+            else if (!plane_->cachedSample(t)) job(t, true);
         }
-        for (const TileIndex& t : tiles)
-            if (plane_->inside(t) && t.level > 0 && t.level <= FilePixels::kExactLevels && !plane_->cached(t, false))
-                job(t, false);
+        if (!method_->strided())
+            for (const TileIndex& t : tiles)
+                if (plane_->inside(t) && t.level > 0 && t.level <= FilePixels::kExactLevels &&
+                    !plane_->cachedExact(t, methodId_))
+                    job(t, false);
         detail::TileWorkers::instance().replace(id_, std::move(jobs));
     }
 
@@ -292,6 +332,8 @@ public:
 
 private:
     std::shared_ptr<const FilePixels::Plane> plane_;
+    std::shared_ptr<const Downsampler> method_;
+    std::uint64_t methodId_;
     std::uint64_t id_;
 };
 
@@ -509,7 +551,9 @@ PixelRect FilePixels::tiledPixels() const {
     return {0, static_cast<long long>(width_) - 1, 0, static_cast<long long>(height_) - 1};
 }
 
-std::shared_ptr<const TileSource> FilePixels::tiles(std::size_t plane) const {
+std::shared_ptr<const TileSource> FilePixels::tiles(std::size_t plane, const std::string& downsample) const {
+    auto method = downsample.empty() ? meanDownsampler() : findDownsampler(downsample);
+    if (!method) throw std::invalid_argument("unknown downsampling method '" + downsample + "'");
     std::shared_ptr<Plane> shared;
     {
         const std::lock_guard lock(mutex_);
@@ -525,7 +569,7 @@ std::shared_ptr<const TileSource> FilePixels::tiles(std::size_t plane) const {
             slot = shared;
         }
     }
-    return std::make_shared<FileTileSource>(std::move(shared));
+    return std::make_shared<FileTileSource>(shared, std::move(method));
 }
 
 std::shared_ptr<FrameServer> FilePixels::server() const {
@@ -566,7 +610,7 @@ dip::Image FilePixels::tile(std::size_t plane, const PixelRect& shown, std::size
     const std::size_t w0 = std::min(w * s, W - tx * T * s), h0 = std::min(h * s, H - ty * T * s);
     dip::Image out({w, h}, 1, dip::DT_SFLOAT);
     auto* result = static_cast<float*>(out.Origin());
-    if (level == 0 || level > kExactLevels) {   // as it is, or every s-th pixel
+    if (level == 0 || level > kExactLevels || method.strided()) {   // as it is, or every s-th pixel
         const FileCache::Lease file = FileCache::shared().open(path_);
         read(*file, plane, x0, y0, w0, h0, s, result);
         if (level == 0 && type_ != dip::DT_SFLOAT) out.Convert(type_);
@@ -581,18 +625,10 @@ dip::Image FilePixels::tile(std::size_t plane, const PixelRect& shown, std::size
         read(*file, plane, x0, y0, w0, h0, 1, pixels.data());
         for (std::size_t y = 0; y < h0; ++y) std::copy_n(pixels.data() + y * w0, w0, cur.data() + y * cw);
     }
-    const std::size_t m = method.margin();
     for (std::size_t l = 1; l <= level; ++l) {
         const std::size_t ow = cw / 2, oh = ch / 2;
         std::vector<float> next(ow * oh);
-        if (m == 0) {
-            method.downsample(cur.data(), next.data(), ow, oh);
-        } else {   // no data around the tile's edges
-            const std::size_t pw = cw + 2 * m;
-            std::vector<float> padded(pw * (ch + 2 * m), kNaN);
-            for (std::size_t y = 0; y < ch; ++y) std::copy_n(cur.data() + y * cw, cw, padded.data() + (y + m) * pw + m);
-            method.downsample(padded.data(), next.data(), ow, oh);
-        }
+        halve(method, cur, cw, ch, next.data());
         cur = std::move(next);
         cw = ow;
         ch = oh;

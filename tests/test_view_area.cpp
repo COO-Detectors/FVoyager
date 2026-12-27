@@ -7,12 +7,17 @@
 #include "fv/ui/ImageView.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QSettings>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QTemporaryDir>
+#include <QThread>
+
+#include <algorithm>
+#include <memory>
 
 using namespace fv;
 using fv::app::ViewArea;
@@ -186,6 +191,55 @@ int main(int argc, char** argv) {
         FV_CHECK(f.area->removeView(two));
         settle();
         FV_CHECK(f.area->views().size() == 1);
+    });
+
+    run("the downsampling method changes what is drawn, not the levels", [] {
+        // One bright pixel per 64×64 block, drawn at far less than 1:1.
+        dip::Image image({2048, 2048}, 1, dip::DT_SFLOAT);
+        image.Fill(0.0);
+        auto* px = static_cast<float*>(image.Origin());
+        for (dip::uint y = 33; y < 2048; y += 64)
+            for (dip::uint x = 33; x < 2048; x += 64)
+                px[static_cast<dip::sint>(y) * image.Stride(1) + static_cast<dip::sint>(x) * image.Stride(0)] = 1000.0f;
+        ui::ImageView view;
+        view.resize(700, 500);
+        view.show();
+        view.setDocument(std::make_shared<ImageDocument>(std::move(image)));
+        view.setLevels({0.0, 1000.0});
+        FV_CHECK(view.downsampling() == "mean");
+        const auto brightest = [&view] {
+            const QImage shown = view.canvas()->canvas()->grab().toImage();
+            int best = 0;
+            for (int y = 20; y < shown.height() - 20; ++y)
+                for (int x = 20; x < shown.width() - 20; ++x) best = std::max(best, qGray(shown.pixel(x, y)));
+            return best;
+        };
+        // Tiles come from worker threads, and the last method's stay until
+        // then: draw until the brightest pixel is as expected. Sanitizer
+        // builds take seconds.
+        const auto becomes = [&brightest](int low, int high) {
+            QElapsedTimer waited;
+            waited.start();
+            do {
+                settle();
+                const int now = brightest();
+                if (now >= low && now <= high) return true;
+                QThread::msleep(10);
+            } while (waited.elapsed() < 60000);
+            return false;
+        };
+        FV_CHECK(becomes(10, 128));   // 1000 / 16, in grey levels
+        const int mean = brightest();
+        view.setDownsampling("max");
+        FV_CHECK(view.downsampling() == "max");
+        FV_CHECK(becomes(251, 255));
+        FV_CHECK(view.displaySettings().levels.low == 0.0 && view.displaySettings().levels.high == 1000.0);
+        view.setDownsampling("median");
+        FV_CHECK(becomes(0, 9));
+        view.setDownsampling("nope");   // ignored
+        FV_CHECK(view.downsampling() == "median");
+        view.setDownsampling("mean");
+        FV_CHECK(becomes(mean, mean));
     });
 
     return fv::test::report();
