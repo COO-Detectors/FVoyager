@@ -554,7 +554,7 @@ profile with a shipped one's `id` replaces it. A profile that fails to
 read is skipped and listed with the reason (Image ▸ Profile ▸ *Profile
 Problems*). The
 library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
-`fvoyager-server` uses the profiles on its own host for its files.
+`fvoyager-server` can use profiles too (below, Files on a server).
 
 **Choosing one.**
 - On open, every profile is tried against the file; the most specific
@@ -591,14 +591,33 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
   split, the same as *Split again* (§7) but without a first split by
   hand.
 
-**Remote and Python** (planned: step 6).
-- The server matches its files against its own profiles; the viewer
-  shows which one in the Servers dock. Plugin parts (CCD Regions, Archon)
-  apply in the viewer; Archon's split stays viewer-side until its core
-  (plain C++ already) moves to fvcore.
-- `viewer.profiles()` lists them; `open(path, profile="deimos-dtu")`
-  and `show(..., profile=...)` pick one; `target.info().profile` says
-  which is in use.
+**Files on a server** (step 6; written: see "As written (step 6)").
+- The profile is applied **on the server**, as it is the one with the
+  pixels: its histograms, cut lines and tiles must be of the corrected
+  image, without what the profile excludes. The loading code is one for
+  both sides, `fv::loadFile` in fvcore (`fv/core/FileLoad.h`).
+- The **viewer's profiles** are used: it sends its library (small TOML
+  texts, with the shared detector types they use) with the request to
+  open a file, and the server picks the best match from the file's
+  headers. A profile edited on one's own machine then works everywhere,
+  with nothing to install where the server runs. A server can have a
+  profile folder of its own as well, for clients that send none (Python
+  connected to it directly).
+- The server says what it did: the profile's name, whether the
+  expression was applied or why not, and for each layer its scan order,
+  CCD sections, label and ignored header sections, and the focal-plane
+  coordinates. The status bar, CCD Regions, Overscan and Every layer then
+  work as on local files.
+- Image ▸ Profile on a server's file (another profile, None, Apply
+  Expression, Trim to Image Area) makes the server load it again. The
+  file is shared, so everyone viewing it there sees the change, as when
+  another HDU is picked. The choice lasts while the file is open there.
+- Python: `open_file` on a server applies the matching profile, as on a
+  viewer; `profile=` picks one, or none, on both.
+- Later: Open Whole Exposure on a server (it opens one file at a time),
+  and reading very large files there in parts (it loads them whole, so
+  correcting a 16-bit file to float32 doubles its memory). Archon's split
+  stays viewer-side until its core (plain C++ already) moves to fvcore.
 
 **Open questions.**
 - DEIMOS DTU: the focus CCDs (`FPTYPE = "FCS"`) are not described yet,
@@ -632,10 +651,40 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
 5. Several files: grouping from a profile, multi-selection in Open
    Mosaic…, *Add Files as Layers…* (above). (Written: see "As written
    (step 5)".)
-6. Server and Python: the server's own library, `profiles()`,
-   `profile=`. (Not started.)
+6. Files on a server, and Python's `profile=` (above): (a) the loading
+   code out of the window into fvcore (written: `fv::loadFile`, tested in
+   core.file_load); (b) the server, what it sends back, Image ▸ Profile
+   and Python. (Written: see "As written (step 6)".)
 7. Instrument plugins registering layout providers, section syntaxes,
    groupers and profiles. (Not started.)
+
+As written (step 6):
+- `OpenFileRequest` carries the viewer's library as TOML texts
+  (`ProfileLibrary::texts()`: each with its id and the shared detector
+  types it uses; `fromTexts` reads them) and, each optional, `profile`
+  ("*": the best match, "": none, else an id), `untrimmed` and
+  `values_as_stored`. What is left out stays as it is while the file is
+  open, so a script that opens it again changes nothing. The server keeps
+  the texts with the target (`Target::profiles`).
+- `TargetStore::loadFile` goes through `fv::loadFile`. Trims and turns set
+  by hand stay when the file is opened again by the same profile; another
+  profile, or a mosaic trimmed or not, starts afresh with its defaults.
+- `TargetInfo.profile` (`fv::ProfileUse`) says what was used and the
+  notes; `LayerGeometry` has each layer's scan order, CCD sections,
+  ignored header sections, values and whether it starts hidden;
+  `WorldSettings.profile` the focal-plane map. That one only goes from the
+  server to clients: a client that sends it is refused, and one that sets
+  world settings without it leaves it in place (on a viewer as well).
+- The viewer keeps the server's `ProfileUse` with the mirror. When the
+  profile changed, the mirror is entered afresh (view, hidden layers);
+  when only the values did, its levels are made anew. Settings that arrive
+  before the frame they are for are fetched again after it, so the old
+  frame's turns are never sent back over the new ones.
+- `fvoyager-server` has the key `profiles` (folders) for clients that send
+  none; by default the shipped folder beside it, if any, then the user's.
+  It still reads files whole (`ReadLimits::partsPercent` 0).
+- Tested in core.file_load ("on a server"), core.profile and
+  test_server_access.py.
 
 As written (step 1):
 - `fv/core/Profile.h`: `Profile::parse(text, source)` / `read(file)` read
@@ -2949,6 +2998,26 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
 - On Windows plugins must be built with the same compiler, Qt and DIPlib as
   the application. The SDK is not yet exported as a CMake package for
   out-of-tree plugins (see §12).
+- **Compatibility** (asked for 2026-12-26). From 1.0 on, the source of a
+  plugin written for one version compiles with every later one of the same
+  major version: the API grows, but nothing in it is removed or changed. This
+  stays a report until external plugins are known to exist. The surface is
+  `tools/plugin_surface.h`. CI has ABI Compliance Checker compare the built
+  libraries with those of `main` (`tools/plugin_api.py`; docs/BUILDING.md,
+  "API changes"), beside `buf` for the protocol and `griffe` for the Python
+  API.
+  - It reads the libraries through ABI Dumper, not the headers. From the
+    headers it needs no build, but with GCC 16 it took `vector<string>` for
+    `vector<Affine2D>` and reported changes that were not there.
+  - A stable ABI, so that built plugins keep working, is a lesser goal. The
+    same report lists what breaks it. Nearly every change to `Frame.h` does:
+    plugins hold `Layer`, `Series` and other structs by value, so any new
+    field changes a size they were compiled with.
+  - Until then the loader refuses a plugin built against another interface
+    ("Built for this viewer", above).
+  - *Open:* external plugins need the headers and a CMake package installed.
+    `CanvasView` and `ImageView`, which `PluginHost` hands out, are not in the
+    surface; decide that when the package is made.
 
 ## 8. Remote API
 
@@ -3088,7 +3157,7 @@ files), and remember a renamed target's name per file.
 answering `open_file` from its own disk, through the same loader, so
 `v.open_file("flat1.fits", name="flat1")` works on a viewer as it does
 on `fvoyager-server` (which keeps its `--root` folders and its plain
-loader, without profiles, until servers read profiles). A client of the
+loader, without profiles, until step 6 (b) of Instrument profiles). A client of the
 viewer already holds the connection key and runs as the user, so any
 path the user can read is allowed (`~` expanded, relative paths from the
 viewer's working folder). Renaming from Python (`Target.rename()`) would
@@ -4476,7 +4545,8 @@ Steps:
 - **Compatibility within a major version** (asked for 2026-12-26; from 1.0
   on, nothing is enforced before): a viewer, `fvoyager-server` and Python
   client of the same major version must work with each other. Until 1.0 is
-  tagged the protocol and the APIs stay free to change. Then, in CI:
+  tagged the protocol and the APIs stay free to change. CI already reports
+  what each change breaks (docs/BUILDING.md, "API changes"). Then, in CI:
   - *the schema:* `fvoyager.proto` against the first release of the same
     major version (such as `buf breaking`), failing on fields removed,
     renumbered or retyped;

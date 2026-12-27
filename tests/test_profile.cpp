@@ -401,6 +401,17 @@ B = { type = "sta" }
         FV_CHECK(lib3.best(in3).profile && lib3.best(in3).profile->id() == "deimos2" && !lib3.best(in3).tie);
         FV_CHECK(!lib3.best({"z.fits", {}, {}}).profile);
         FV_CHECK(ProfileLibrary::userDirectory().filename() == "profiles");
+
+        // As texts, for a server that has none of the folders.
+        const ProfileLibrary sent = ProfileLibrary::fromTexts(lib3.texts());
+        FV_CHECK(sent.problems().empty() && sent.profiles().size() == lib3.profiles().size());
+        for (const Profile& p : lib3.profiles()) {
+            const Profile* q = sent.find(p.id());
+            FV_CHECK(q && q->name() == p.name() && q->match(in3) == p.match(in3) &&
+                     q->part("layout") == p.part("layout") && q->part("detector_types") == p.part("detector_types"));
+        }
+        const ProfileLibrary bad = ProfileLibrary::fromTexts({"version = 1\nid = \"ok\"\n", "version = 1\n", "x"});
+        FV_CHECK(bad.profiles().size() == 1 && bad.problems().size() == 2);
     });
 
     fv::test::run("profile layout", [] {

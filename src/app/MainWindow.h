@@ -49,6 +49,7 @@ class QTimer;
 class QToolBar;
 
 namespace fv {
+struct LoadContext;
 class Metadata;
 } // namespace fv
 
@@ -211,9 +212,13 @@ private:
     /// A server's dropped tunnel is back: its events were missed, so every
     /// mirror of it is fetched again (geometry, file entry, settings).
     void serverReconnected(ServerConnection* connection, bool restarted);
-    /// The server's revision of `target` (0 if unknown); read before its
+    /// What the server says of `target` (nullopt if unknown); read before its
     /// geometry, so a later change is never taken as seen.
-    static std::uint64_t serverRevision(ServerConnection* connection, const std::string& target);
+    static std::optional<remote::TargetSummary> serverSummary(ServerConnection* connection, const std::string& target);
+    /// Shows a mirror's new frame, `summary` read before it: afresh when
+    /// its server now shows the file by another instrument profile.
+    void showMirrorFrame(const QString& name, fv::Frame frame, const std::optional<remote::TargetSummary>& summary,
+                         bool display);
     /// Asks the server (in the background) for the mirrored target's trims,
     /// turns and world settings and applies them here (docs/DESIGN.md §8,
     /// "Target settings and Keep View").
@@ -229,7 +234,10 @@ private:
     /// What the canvas says when it shows `entry`, which has no image.
     static QString noImageText(const io::ImageFileEntry& entry);
     /// Reopens the mirror's file on its server: `hdu` only, or unset: all.
-    void reopenMirror(const QString& name, std::optional<int> hdu);
+    /// `choice`: what its profile menu changes (profile, untrimmed, valuesAsStored).
+    void reopenMirror(const QString& name, std::optional<int> hdu, const remote::OpenFileCommand& choice = {});
+    /// The mirror on screen if it is a file on its server, else null.
+    Mirror* displayedFileMirror();
 
     /// The canvas view for the remote API, and changing it (centre, zoom, plane).
     remote::ViewState currentView() const;
@@ -278,39 +286,23 @@ private:
         QString base;              // a name for it
         std::vector<std::shared_ptr<const remote::HduListing>> listings;   // its files' entries
     };
-    /// What loading needs from the window, taken on its thread so the
-    /// load itself can run on another: the profiles, and each file's
-    /// profile chosen by hand and Show Outputs Whole.
-    struct LoadContext {
-        std::shared_ptr<const fv::ProfileLibrary> profiles;
-        std::map<std::string, std::optional<std::string>> chosenProfile;   // by narrow path
-        std::map<std::string, bool> untrimmed;
-        std::map<std::string, bool> valuesAsStored;
-    };
-    /// The profile's `[values]` expression put through `frame`'s pixels
-    /// (those still to be read: by readPending()), or with `asStored` only
-    /// noted on its layers. Images its layout excludes are left alone. One
-    /// that cannot be used is noted there and in `notes`.
-    static void applyProfileValues(fv::Frame& frame, const fv::Profile& profile, bool asStored,
-                                   const QString& fileName, QStringList& notes);
-    /// The profile expression `frame`'s values went through; empty: none.
-    static std::string appliedValues(const fv::Frame& frame);
     /// The status bar's word on the profile's expression.
     void updateValuesInfo();
-    LoadContext loadContext(const QStringList& paths, const QString& entryFile = {});
+    /// What loading needs from the window, taken on its thread so the
+    /// load itself can run on another: the profiles, and what was chosen
+    /// by hand for each file (its profile, Trim to Image Area, Apply
+    /// Expression).
+    fv::LoadContext loadContext(const QStringList& paths, const QString& entryFile = {});
     /// loadTarget() here and now (blocking).
     LoadedTarget loadForTarget(const QStringList& paths, std::optional<int> hdu, const QString& entryFile,
                                QStringList& notes);
-    /// The load itself: touches nothing of the window, so it runs on a
-    /// worker thread (files through io::FileCache).
+    /// The load itself (fv::loadFile): touches nothing of the window, so
+    /// it runs on a worker thread (files through io::FileCache).
     /// With `plan`, a large mosaic comes back placed from its
     /// headers, its layers' pixels still to read (fv::PendingPixels; see
     /// readPending()).
-    static LoadedTarget loadTarget(const LoadContext& context, const QStringList& paths, std::optional<int> hdu,
+    static LoadedTarget loadTarget(const fv::LoadContext& context, const QStringList& paths, std::optional<int> hdu,
                                    const QString& entryFile, QStringList& notes, bool plan = false);
-    /// A file's profile from `context`: chosen by hand, else the best match.
-    static const fv::Profile* profileFor(const LoadContext& context, io::ImageFile& file, const QString& path,
-                                         QString* note);
 
     // Loading in the background (docs/DESIGN.md, milestone 7, step 2).
     struct LoadOutcome {
@@ -354,9 +346,6 @@ private:
     /// is (placed, empty), then read with readPending().
     static void deliverThenRead(LoadOutcome& out, LoadSink& sink, QPointer<MainWindow> self);
     void updateLoadingStatus();
-    /// One entry of a file as a frame, with its readout when `profile`
-    /// knows it (for CCD Regions).
-    static fv::Frame entryFrame(io::ImageFile& file, int hdu, const fv::Profile* profile);
     /// The target on screen when it was made from files here (not a server's).
     const remote::Target* shownFileTarget() const;
     /// A file target's files: its mosaic's, or its one file.
@@ -396,14 +385,11 @@ private:
     void renameTargetInteractive(const QString& name);
     /// Moves what the window keeps under a target's old name to its new one.
     void targetRenamed(const QString& from, const QString& to);
-    /// A file's profile: the one chosen by hand for it, else the best
-    /// match. `note` (if given) gets what the status bar should add.
-    const fv::Profile* profileFor(io::ImageFile& file, const QString& path, QString* note);
+    /// A file's profile: the one chosen by hand for it, else the best match.
+    const fv::Profile* profileFor(io::ImageFile& file);
     /// The file whose profile Image ▸ Profile shows: the shown file
     /// target's (a mosaic's first file); null if none. Its path to `path`.
     io::ImageFile* profileFile(std::string* path);
-    /// What profile matching looks at in `file` (headers are kept in `headers`).
-    static fv::ProfileMatchInput matchInput(io::ImageFile& file, const QString& path, std::vector<fv::Metadata>& headers);
     /// The file filters of the open dialogs.
     QString imageFileFilters() const;
 
@@ -492,6 +478,8 @@ private:
     /// Image ▸ Profile ▸ Trim to Image Area: remembers it and lays a shown
     /// mosaic out again.
     void setProfileTrimmed(bool trimmed);
+    /// The same for a file on a server, which opens it again; false if none is shown.
+    bool changeMirrorProfile(const remote::OpenFileCommand& choice);
     void setProfileValuesApplied(bool applied);   // Image ▸ Profile ▸ Apply Expression
     /// Settings ▸ Forget All: empties the store and this run's file records.
     void forgetAllFileMemory();
@@ -656,19 +644,6 @@ private:
     std::vector<io::UnreadableSection> baseUnreadable_;   // its *SEC keywords that cannot be drawn
     /// The Regions panel's layer outlines for the frame shown (fv::io::layerOutlineRegions).
     std::vector<fv::Region> layerOutlines() const;
-    /// A mosaic of files' image HDUs as showMosaic places it: by `profile`
-    /// if it fits (outputs shown whole when `untrimmed`), else DETSEC or a
-    /// grid, with the profile's labels and world; nothing is shown.
-    struct LoadedMosaic {
-        fv::Frame frame;
-        std::optional<fv::ProfileWorld> world;
-        const fv::Profile* profile = nullptr;   ///< null if it could not be used
-        bool profilePlaced = false;
-        QString note;                            ///< what the status bar should say about the profile
-    };
-    static LoadedMosaic loadMosaic(const std::vector<io::ImageFile*>& files, const fv::Profile* profile,
-                                   const std::vector<std::string>& ignoredSections,
-                                   bool untrimmed, bool plan = false);
     /// Replaces the layer outlines in the Regions panel after the frame's
     /// crops changed (trimming), keeping the other regions.
     void updateLayerOutlines();
@@ -733,6 +708,9 @@ private:
         // fetched (and for a server too old to have them): nothing is sent back.
         std::optional<remote::FrameSettings> serverSettings;
         std::uint64_t settingsFetches = 0;                // fetchMirrorSettings calls: only the latest applies
+        std::optional<fv::ProfileUse> profile;            // how its server opened the file; unset: not known
+        bool settingsWaiting = false;                     // came before the frame they are for: to be fetched again
+        bool settingsExpected = true;                     // the next settings fetched come with the file: not announced
         std::uint64_t revision = 0;                       // the server's TargetSummary::revision of the
                                                           // frame shown; 0: not known (an older server)
     };

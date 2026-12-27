@@ -6,6 +6,7 @@
 
 #include "fv/core/Error.h"
 #include "fv/core/Display.h"
+#include "fv/core/Frame.h"
 #include "fv/core/FrameServer.h"
 #include "fv/core/Geometry.h"
 #include "fv/core/Metadata.h"
@@ -89,6 +90,7 @@ struct TargetSummary {
     /// unique within the server's lifetime; 0: not known (an older server,
     /// or a viewer's file). A mirror that missed events compares it.
     std::uint64_t revision = 0;
+    std::optional<ProfileUse> profile = std::nullopt;   ///< "file:<path>": how instrument profiles were used
 };
 
 // Every member has an initializer, so commands can name only the fields
@@ -204,6 +206,12 @@ struct FV_CORE_EXPORT LayerInfo {
     std::optional<PixelRect> crop;
     PixelRect shown;                   ///< pixels drawn; the pyramid covers these
     std::optional<double> blank;       ///< no-data value of level-0 tiles
+    // From the file's instrument profile; as in Layer.
+    std::optional<ScanOrder> scan = std::nullopt;
+    std::optional<CcdSections> ccd = std::nullopt;
+    std::vector<std::string> ignoredSections = {};
+    std::optional<LayerValues> values = std::nullopt;
+    bool hidden = false;               ///< not shown at first
 };
 
 /// Tiles of one layer's resolution pyramid (fv/core/TileSource.h), built
@@ -240,6 +248,14 @@ struct OpenFileCommand {
     std::string target;          ///< empty = the file's name
     std::optional<int> hdu;      ///< unset: all image HDUs as one frame if several, else the default
     std::string hduName;         ///< or the entry by name (extName: EXTNAME, an HDF5 path)
+    /// Instrument profiles to choose from (ProfileLibrary::texts()); unset:
+    /// those the target was opened with, else the server's own.
+    std::optional<std::vector<std::string>> profiles = std::nullopt;
+    // Kept while the file is open; unset: as it is now, else the default.
+    std::optional<std::string> profile = std::nullopt;   ///< kBestProfile, "" (none) or a profile's id
+    std::optional<bool> untrimmed = std::nullopt;        ///< FileChoices::untrimmed
+    std::optional<bool> valuesAsStored = std::nullopt;   ///< FileChoices::valuesAsStored
+    static constexpr const char* kBestProfile = "*";     ///< the best match (no id has this)
 };
 
 /// Which entry's header readHeader gives.

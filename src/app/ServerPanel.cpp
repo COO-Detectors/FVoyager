@@ -487,15 +487,17 @@ void ServerPanel::openFile(QTreeWidgetItem* item) {
     if (kind == Hdu) hdu = item->data(0, kHduRole).toInt();
     item->setData(0, kOpeningRole, true);
     item->setText(0, tr("%1 (opening…)").arg(name));
+    remote::OpenFileCommand command{path.toStdString(), "", hdu, {}};
+    if (profileTexts_) command.profiles = profileTexts_();
     // Reading a big file on the server takes a while: a generous timeout,
     // on a connection of its own (tiles keep coming meanwhile). An entry
     // opens under the file's name, so it replaces the file's other view.
     c->inBackground(this, std::chrono::minutes(2),
-                    [this, c = QPointer<ServerConnection>(c), kind, path, hdu, name](remote::RemoteClient& client)
+                    [this, c = QPointer<ServerConnection>(c), kind, path, hdu, name, command](remote::RemoteClient& client)
                         -> std::function<void()> {
                         QString target, error;
                         try {
-                            target = QString::fromStdString(client.openFile({path.toStdString(), "", hdu, {}}).name);
+                            target = QString::fromStdString(client.openFile(command).name);
                         } catch (const std::exception& e) {
                             error = QString::fromStdString(e.what());
                         }

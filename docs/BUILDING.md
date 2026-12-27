@@ -251,8 +251,8 @@ and point `FVOYAGER_TEST_SERVER` at `build/Release/bin/fvoyager-test-server`.
 
 ## Checks
 
-Beside the tests, CI's *Checks* job looks for mistakes in four ways. Each
-can be run here too.
+Beside the tests, CI's *Checks* job looks for mistakes in four ways, and
+reports API changes. Each can be run here too.
 
 **Sanitizers and coverage.** The `linux-checks` preset builds FVoyager's own
 code with AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++'s
@@ -299,6 +299,58 @@ run-clang-tidy -quiet -p build/linux-checks 'src/core/Trim[.]cpp$'
 
 ```bash
 .venv/bin/ruff check python
+```
+
+### API changes
+
+From version 1.0 on, everything of one major version is meant to work
+together. Until then the interfaces may change freely, so this check only
+reports. In the *Checks* job, `tools/api_report.sh` compares a pull request
+with the branch it goes to (and each commit on `main` with the one before) and
+lists the changes in the run's summary, with a warning for each interface that
+changed incompatibly:
+
+- **The protocol** between viewer, server and Python client:
+  [buf](https://buf.build/docs/breaking/) looks for messages and fields of
+  `fvoyager.proto` that were removed, renumbered or retyped (`buf.yaml`).
+- **The Python API:** [griffe](https://mkdocstrings.github.io/griffe/) looks
+  for public names and parameters of the `fvoyager` package that were removed
+  or changed.
+- **The plugin API:** `tools/plugin_api.py` has
+  [ABI Compliance Checker](https://lvc.github.io/abi-compliance-checker/)
+  compare the built libraries, for the headers named in
+  `tools/plugin_surface.h`. *Breaking* changes are those a plugin's source may
+  have to follow. *Binary only* changes leave the source as it is, but a plugin
+  has to be rebuilt. The job on `main` keeps the data of its build in CI's
+  cache, and pull requests are compared with that. If a pull request's own base
+  is not there yet, the latest one is used, and the summary says so.
+
+They compare declarations, not behaviour: a function that now does something
+else under the same name is not found. For plugins, neither are a default
+argument that was removed, a field put before others in a struct that is filled
+as `Name{a, b}`, or changes to macros, templates and functions that are only
+in a header. A class of virtual functions is only seen if the library defines
+one of them, which is why `Plugin`'s destructor is in `PluginManager.cpp`: do
+the same for new interfaces. A new argument with a default is listed as
+breaking, though a plugin's source compiles as before.
+
+To compare two versions here, build each of them with the `linux-checks`
+preset (a `linux-release` build will do too, but compare like with like), and
+save each one's plugin API. It needs buf, griffe, `abi-dumper` and
+`abi-compliance-checker` (packages of those names on Fedora):
+
+```bash
+.venv/bin/pip install buf-bin griffe
+```
+
+```bash
+tools/plugin_api.py dump build/linux-checks build/plugin-api/new
+```
+
+With the older version's in `build/plugin-api/old`:
+
+```bash
+BUF=.venv/bin/buf GRIFFE=.venv/bin/griffe tools/api_report.sh origin/main build/plugin-api/old build/plugin-api/new
 ```
 
 ## Building the manual

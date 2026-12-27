@@ -251,7 +251,16 @@ memory_mb = 8192
 `fvoyager-server --help` lists the keys, and `--print-config` shows the
 values in effect and where each came from. The server can send
 [crash reports](crash-reports.md#fvoyager-server) to the developers; it does not
-unless you turn that on. In the viewer, File ▸
+unless you turn that on.
+
+Files you open are shown by your viewer's
+[instrument profiles](profiles.md#files-on-a-server). For scripts that open
+files on the server directly, it uses profiles of its own: those installed
+with it (the portable one has none) and those in
+`~/.local/share/FVoyager/FVoyager/profiles` there, or only the folders the
+key `profiles` lists (`profiles = ["/data/profiles"]`).
+
+In the viewer, File ▸
 Connect to Server… takes a *Host* as `ssh` knows it (`user@host`, or a
 Host from `~/.ssh/config`, jump hosts included; key or agent login is
 needed), *Find Servers* lists what runs there, and *Connect* opens the
