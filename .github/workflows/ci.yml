@@ -76,7 +76,7 @@ jobs:
         run: |
           dnf -y install --setopt=install_weak_deps=False \
             git tar gzip cmake ninja-build gcc-c++ pkgconf-pkg-config \
-            libasan libubsan clang-tools-extra python3-clang \
+            libasan libubsan clang-tools-extra abi-compliance-checker abi-dumper \
             qt6-qtbase-devel qwt-qt6-devel \
             cfitsio-devel libcurl-devel hdf5-devel wcslib-devel tomlplusplus-devel ceres-solver-devel \
             zeromq-devel cppzmq-devel \
@@ -95,7 +95,6 @@ jobs:
           .venv/bin/pip install -e "./python[checks]" gcovr buf-bin griffe
 
       - name: Configure
-        id: configure
         run: cmake --preset linux-checks
 
       - name: Build
@@ -156,19 +155,49 @@ jobs:
         if: ${{ !cancelled() }}
         run: .venv/bin/ruff check --output-format=github python
 
-      # For information until 1.0: a change is a warning and a list in the
-      # run's summary, and not even a comparison that fails stops a merge.
+      # The rest is for information until 1.0: a change is a warning and a list
+      # in the run's summary, and not even a comparison that fails stops a merge.
+      #
+      # The plugin API is read from the built libraries. That of main is kept
+      # in the cache, so that a pull request need not build main as well.
+      - name: Plugin API of main
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: plugin-api/main
+          key: plugin-api-${{ github.event.pull_request.base.sha || github.event.before }}
+          restore-keys: plugin-api-
+
+      - name: Plugin API of this build
+        id: plugin-api
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        run: tools/plugin_api.py dump build/linux-checks plugin-api/new
+
       - name: API changes (report only)
-        if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         env:
           BUF: .venv/bin/buf
           GRIFFE: .venv/bin/griffe
-          CLANG_PYTHON: /usr/bin/python3
         # The checkout is a merge into the base branch, or main's own commit:
         # either way its first parent is what it is added to.
-        run: tools/api_report.sh HEAD^1 build/linux-checks | tee -a "$GITHUB_STEP_SUMMARY"
+        run: tools/api_report.sh HEAD^1 plugin-api/main plugin-api/new | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Replace main's plugin API
+        id: keep
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.plugin-api.outcome == 'success' }}
+        run: rm -rf plugin-api/main && mv plugin-api/new plugin-api/main
+
+      - name: Save main's plugin API
+        if: ${{ !cancelled() && steps.keep.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: plugin-api/main
+          key: plugin-api-${{ github.sha }}
 
   windows:
     name: Windows (MSVC, Conan)

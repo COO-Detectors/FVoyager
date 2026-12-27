@@ -19,6 +19,8 @@
 
 namespace fv::ui {
 
+Plugin::~Plugin() = default;
+
 PluginManager::PluginManager(PluginHost& host) : host_(host) {}
 
 PluginManager::~PluginManager() { shutdown(); }

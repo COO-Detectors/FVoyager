@@ -316,24 +316,41 @@ changed incompatibly:
 - **The Python API:** [griffe](https://mkdocstrings.github.io/griffe/) looks
   for public names and parameters of the `fvoyager` package that were removed
   or changed.
-- **The plugin API:** `tools/plugin_api.py` compares the headers named in
-  `tools/plugin_surface.h`. *Breaking* changes are those a plugin's source has
-  to follow. *Binary only* changes leave the source as it is, but a plugin
-  has to be rebuilt.
+- **The plugin API:** `tools/plugin_api.py` has
+  [ABI Compliance Checker](https://lvc.github.io/abi-compliance-checker/)
+  compare the built libraries, for the headers named in
+  `tools/plugin_surface.h`. *Breaking* changes are those a plugin's source may
+  have to follow. *Binary only* changes leave the source as it is, but a plugin
+  has to be rebuilt. The job on `main` keeps the data of its build in CI's
+  cache, and pull requests are compared with that. If a pull request's own base
+  is not there yet, the latest one is used, and the summary says so.
 
 They compare declarations, not behaviour: a function that now does something
-else under the same name is not found.
+else under the same name is not found. For plugins, neither are a default
+argument that was removed, a field put before others in a struct that is filled
+as `Name{a, b}`, or changes to macros, templates and functions that are only
+in a header. A class of virtual functions is only seen if the library defines
+one of them, which is why `Plugin`'s destructor is in `PluginManager.cpp`: do
+the same for new interfaces. A new argument with a default is listed as
+breaking, though a plugin's source compiles as before.
 
-To run it here: it needs a configured `linux-checks` build (not a built one),
-buf, griffe, and libclang with its Python bindings (`dnf install python3-clang`
-on Fedora):
+To compare two versions here, build each of them with the `linux-checks`
+preset (a `linux-release` build will do too, but compare like with like), and
+save each one's plugin API. It needs buf, griffe, `abi-dumper` and
+`abi-compliance-checker` (packages of those names on Fedora):
 
 ```bash
 .venv/bin/pip install buf-bin griffe
 ```
 
 ```bash
-BUF=.venv/bin/buf GRIFFE=.venv/bin/griffe CLANG_PYTHON=/usr/bin/python3 tools/api_report.sh origin/main build/linux-checks
+tools/plugin_api.py dump build/linux-checks build/plugin-api/new
+```
+
+With the older version's in `build/plugin-api/old`:
+
+```bash
+BUF=.venv/bin/buf GRIFFE=.venv/bin/griffe tools/api_report.sh origin/main build/plugin-api/old build/plugin-api/new
 ```
 
 ## Building the manual
