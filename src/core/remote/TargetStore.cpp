@@ -21,9 +21,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <set>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace fv::remote {
@@ -245,8 +247,26 @@ std::string TargetStore::freeName(const std::string& base, const std::string& fi
     return name;
 }
 
+namespace {
+/// Whether a target made from `from` shows the file(s) `t` does, whichever
+/// entry each shows.
+bool sameFiles(const Target& t, const FileTarget& from) {
+    const auto files = [](const std::string& file, const std::vector<std::string>& mosaic) {
+        return mosaic.empty() ? std::vector<std::string>{file} : mosaic;
+    };
+    if (t.file.empty() || from.file.empty() || !t.expression.empty()) return false;
+    const auto a = files(t.file, t.mosaicFiles), b = files(from.file, from.mosaicFiles);
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const std::string& x, const std::string& y) {
+        std::error_code e;
+        return x == y || std::filesystem::equivalent(x, y, e);
+    });
+}
+} // namespace
+
 void TargetStore::addFileFrame(const std::string& name, Frame frame, FileTarget from, bool display) {
     if (name.empty()) throw badRequest("a target needs a name");
+    const Target* before = find(name);
+    const bool again = before && sameFiles(*before, from);   // showFrame changes the target
     showFrame(name, std::move(frame), /*display=*/false, /*resetView=*/true, /*resetLevels=*/true);
     Target& t = *find(name);
     t.file = std::move(from.file);
@@ -254,9 +274,11 @@ void TargetStore::addFileFrame(const std::string& name, Frame frame, FileTarget 
     t.mosaicFiles = std::move(from.mosaicFiles);
     t.profile = std::move(from.profile);
     t.settings = std::move(from.settings);
-    for (Region& r : from.rois) r.source = kRoiSource;
-    t.rois = std::move(from.rois);
-    t.remoteRegions = std::move(from.regions);
+    if (!again) {   // the same file, opened anew: what was drawn on it stays
+        for (Region& r : from.rois) r.source = kRoiSource;
+        t.rois = std::move(from.rois);
+        t.remoteRegions = std::move(from.regions);
+    }
     notifyEvent(name, TargetEvent::Settings);
     emitRegions(name);
     if (display) setDisplayed(name);
