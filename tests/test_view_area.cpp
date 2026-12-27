@@ -7,6 +7,7 @@
 #include "fv/ui/ImageView.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QMouseEvent>
 #include <QSettings>
 #include <QSplitter>
@@ -207,29 +208,38 @@ int main(int argc, char** argv) {
         view.setLevels({0.0, 1000.0});
         FV_CHECK(view.downsampling() == "mean");
         const auto brightest = [&view] {
-            // Tiles come from worker threads: draw until none is missing.
-            for (int i = 0; i < 100; ++i) {
-                settle();
-                QThread::msleep(10);
-            }
             const QImage shown = view.canvas()->canvas()->grab().toImage();
             int best = 0;
             for (int y = 20; y < shown.height() - 20; ++y)
                 for (int x = 20; x < shown.width() - 20; ++x) best = std::max(best, qGray(shown.pixel(x, y)));
             return best;
         };
+        // Tiles come from worker threads, and the last method's stay until
+        // then: draw until the brightest pixel is as expected. Sanitizer
+        // builds take seconds.
+        const auto becomes = [&brightest](int low, int high) {
+            QElapsedTimer waited;
+            waited.start();
+            do {
+                settle();
+                const int now = brightest();
+                if (now >= low && now <= high) return true;
+                QThread::msleep(10);
+            } while (waited.elapsed() < 60000);
+            return false;
+        };
+        FV_CHECK(becomes(10, 128));   // 1000 / 16, in grey levels
         const int mean = brightest();
         view.setDownsampling("max");
-        const int max = brightest();
         FV_CHECK(view.downsampling() == "max");
-        FV_CHECK(mean < 128 && max > 250);
+        FV_CHECK(becomes(251, 255));
         FV_CHECK(view.displaySettings().levels.low == 0.0 && view.displaySettings().levels.high == 1000.0);
         view.setDownsampling("median");
-        FV_CHECK(brightest() < 10);
+        FV_CHECK(becomes(0, 9));
         view.setDownsampling("nope");   // ignored
         FV_CHECK(view.downsampling() == "median");
         view.setDownsampling("mean");
-        FV_CHECK(brightest() == mean);
+        FV_CHECK(becomes(mean, mean));
     });
 
     return fv::test::report();
