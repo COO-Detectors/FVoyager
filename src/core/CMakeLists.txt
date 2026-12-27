@@ -159,10 +159,12 @@ endif()
 # Hidden by default, as on Windows: a missing FV_CORE_EXPORT then fails the
 # Linux build too, instead of only surfacing on Windows.
 set_target_properties(fvcore PROPERTIES
-  VERSION ${PROJECT_VERSION}
-  SOVERSION ${PROJECT_VERSION_MAJOR}
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)
+# One plain file in the macOS bundle: no versioned name with links to it.
+if(NOT FV_APP_BUNDLE)
+  set_target_properties(fvcore PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
+endif()
 
 if(NOT FV_CORE_STATIC)
   install(TARGETS fvcore

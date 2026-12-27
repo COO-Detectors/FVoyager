@@ -3683,11 +3683,11 @@ package) has module-level functions over a **current viewer**:
   searches). Apple silicon only; deployment target from Conan's
   `os.version`. Apple's libc++ lacks floating-point `std::from_chars`, so
   `src/core/ParseNumber.h` falls back to `strtod_l` in the C locale.
-  Stage 1 (build, ctest and the Python client tests in CI, Linux layout in
-  the build tree) is written and not yet run on a Mac; next are an `.app` bundle with `macdeployqt` and the libraries it
-  needs, an ad-hoc signature and a `.dmg`
-  checked in CI (`otool -L`, `--self-test`), then trackpad, Retina and
-  menu checks on a real Mac, and Developer ID signing and notarization.
+  Build, ctest and the Python client tests run in CI, with the Linux layout
+  in the build tree; an install makes `FVoyager.app` (Packaging, below).
+  Next are trackpad, Retina and menu checks on a real Mac, opening files
+  from Finder (`QFileOpenEvent` and the bundle's document types), and
+  Developer ID signing and notarization.
 - **Linux:** distro packages where possible (Qt 6, Qwt for Qt 6, cfitsio,
   hdf5, zeromq, cppzmq, protobuf). `cmake/FindQwt.cmake` is needed
   because Qwt ships no CMake config.
@@ -3864,7 +3864,7 @@ Everything packaging-specific lives in `packaging/`.
   is also the Wayland/portal desktop file name; `packaging/FVPackaging.cmake`
   (CPack metadata, licence and README in the doc folder, default generators,
   a source package); `packaging/icons/fvoyager.ico` and `.icns`, packed from
-  the PNGs by `make_platform_icons.py`, not used yet. Settings stay under the
+  the PNGs by `make_platform_icons.py`. Settings stay under the
   organisation name "FVoyager".
 - **Flatpak (as written, 2026-12-24, not yet built; the first CI runs stopped
   at Eigen, which refuses in-source builds, so every CMake module now has
@@ -3888,15 +3888,45 @@ Everything packaging-specific lives in `packaging/`.
   connections (otherwise one must be built in, or `flatpak-spawn --host`
   used); wcslib; screenshots in the AppStream file for Flathub; a raise to
   a newer KDE runtime.
-- **Next (paused 2026-12-24):** AppImage (Conan on manylinux, the libraries
+- **Windows installer and ZIP (written 2026-12-26; built and checked in CI):** CPack's
+  NSIS and ZIP from one install tree. `windeployqt` brings in Qt;
+  `cmake/FVInstallDlls.cmake` then follows the imports of everything in
+  `bin/`, Qt's plugins included, and copies what is missing from Conan's
+  package folders (`CONAN_RUNTIME_LIB_DIRS`). Its own loop rather than
+  `install(RUNTIME_DEPENDENCY_SET)`, which prefers a DLL of the same name in
+  the build machine's System32. The MSVC runtime (with `vcomp140.dll`, for
+  DIPlib) is installed app-local by `InstallRequiredSystemLibraries`: the
+  ZIP has no installer to run a redistributable, and one way serves both.
+  `fvoyager.exe` is a GUI program with an icon and version resource; it
+  attaches to the console it was started from (`WinConsole.cpp`), leaving
+  redirected output alone, so `--version` and the like still print, though
+  the shell does not wait. Rejected: a second, console executable
+  (`fvoyager.com`), one more file to explain. Not signed.
+- **macOS app (written 2026-12-26; built and checked in CI):** `FVoyager.app` in a
+  `.dmg` (DragNDrop), Apple silicon, macOS 14. The bundle is an install
+  layout only: `CMakeLists.txt` gives GNUInstallDirs the bundle's folders,
+  and RPATHs and the plugin and profile paths follow from them as for any
+  other layout, so the build tree and its tests stay as they were.
+  `cmake/FVMacBundleInstall.cmake` completes it: the libraries from Conan,
+  `macdeployqt` for Qt, its plugins and nothing more (it finds `@rpath`
+  libraries only in Qt's folder, and skips the others without an error),
+  `qt.conf`, build-machine rpaths removed, then an ad-hoc signature on each
+  binary and the bundle. Developer ID signing and notarization need the
+  owner's Apple account; until then users allow the app in System Settings.
+- **Both** carry `fvoyager-server`, and the dependencies' licences, gathered
+  by `conanfile.py` with a list of all of them (Conan skips the packages of
+  static libraries inside another library, so those are listed without
+  their text). The *Packages* workflow checks each package away from the
+  build (`packaging/check-windows-package.ps1` on the unpacked ZIP and on a
+  silent install, `packaging/check-macos-package.sh`): no library from
+  outside the package or the system, `--version`, `--self-test`, every
+  plugin loaded.
+- **Next:** AppImage (Conan on manylinux, the libraries
   bundled with `qt_generate_deploy_app_script` or `file(GET_RUNTIME_DEPENDENCIES)`,
-  since CPack's AppImage generator, CMake ≥ 4.2, gathers none itself); the
-  Windows installer (NSIS with the icon and the non-Qt DLLs bundled, the
-  executable's icon); the macOS app bundle (plugins and profiles inside it,
-  `macdeployqt`, ad-hoc signing, DragNDrop); conda (a recipe on
-  conda-forge's packages); a release workflow that attaches them all to a
-  GitHub release on a `v*` tag. (Packages no longer carry libpython:
-  nothing links it since 2026-12-24, §9.)
+  since CPack's AppImage generator, CMake ≥ 4.2, gathers none itself); conda
+  (a recipe on conda-forge's packages); a release workflow that attaches
+  them all to a GitHub release on a `v*` tag. (Packages no longer carry
+  libpython: nothing links it since 2026-12-24, §9.)
 - **Portable `fvoyager-server` (as written, 2026-12-24, not yet run):**
   one static binary for Linux hosts such as cluster nodes, copied there
   with nothing to install; Linux x86_64 only, since the Windows and macOS

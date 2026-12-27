@@ -19,14 +19,23 @@ if(WIN32)
   set(FV_PLUGIN_TO_LIB ".")   # no RPATH on Windows: DLLs are found beside the executable
 else()
   set(FV_PLUGIN_BUILD_DIR "${CMAKE_BINARY_DIR}/lib/fvoyager/plugins")
-  set(FV_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/fvoyager/plugins")
+  if(FV_APP_BUNDLE)
+    # Where macOS wants loadable code; Qt's own plugins are beside it.
+    set(FV_PLUGIN_INSTALL_DIR "${FV_APP_BUNDLE}/Contents/PlugIns/fvoyager")
+  else()
+    set(FV_PLUGIN_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/fvoyager/plugins")
+  endif()
+  set(fv_plugin_full_dir "${FV_PLUGIN_INSTALL_DIR}")
+  if(NOT IS_ABSOLUTE "${fv_plugin_full_dir}")   # an absolute LIBDIR is allowed
+    set(fv_plugin_full_dir "${CMAKE_INSTALL_PREFIX}/${fv_plugin_full_dir}")
+  endif()
   # From the executable's folder: the build tree, then the install tree
   # (fv_relative_dir: any GNUInstallDirs layout).
   fv_relative_dir(fv_build_rel "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}" "${FV_PLUGIN_BUILD_DIR}")
-  fv_relative_dir(fv_install_rel "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}/fvoyager/plugins")
+  fv_relative_dir(fv_install_rel "${CMAKE_INSTALL_FULL_BINDIR}" "${fv_plugin_full_dir}")
   set(FV_PLUGIN_RELATIVE_DIRS "${fv_build_rel}|${fv_install_rel}")
   # From the installed plugins back to fvcore and fvui (lib64/fvoyager/plugins -> lib64).
-  fv_relative_dir(FV_PLUGIN_TO_LIB "${CMAKE_INSTALL_FULL_LIBDIR}/fvoyager/plugins" "${CMAKE_INSTALL_FULL_LIBDIR}")
+  fv_relative_dir(FV_PLUGIN_TO_LIB "${fv_plugin_full_dir}" "${CMAKE_INSTALL_FULL_LIBDIR}")
 endif()
 
 # Shipped instrument profiles (profiles/*.toml, docs/DESIGN.md §3): copied

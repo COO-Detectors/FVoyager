@@ -1,0 +1,29 @@
+#include <winver.h>
+
+// Explorer shows the first icon; Qt also takes it for the window class.
+IDI_ICON1 ICON "@PROJECT_SOURCE_DIR@/packaging/icons/fvoyager.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @FV_RC_VERSION@,0
+PRODUCTVERSION @FV_RC_VERSION@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Dan Weatherill"
+      VALUE "FileDescription", "FVoyager"
+      VALUE "FileVersion", "@FV_VERSION@"
+      VALUE "InternalName", "fvoyager"
+      VALUE "OriginalFilename", "fvoyager.exe"
+      VALUE "ProductName", "FVoyager"
+      VALUE "ProductVersion", "@FV_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 0x04B0
+  END
+END

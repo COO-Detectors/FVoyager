@@ -45,6 +45,7 @@ import yaml
 
 from conan import ConanFile
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
+from conan.tools.files import copy, rmdir, save
 from conan.tools.scm import Git
 
 
@@ -158,7 +159,30 @@ class FVoyagerRecipe(ConanFile):
             # CMake's searches, or find_package (FindQwt, wcslib...) can
             # quietly pick up its copies, which a bundle would then need.
             toolchain.cache_variables["CMAKE_IGNORE_PREFIX_PATH"] = "/opt/homebrew;/usr/local"
+            if self.options.with_viewer:
+                # cmake/FVMacBundle.cmake puts Qt's plugins into the app.
+                toolchain.cache_variables["FV_MACDEPLOYQT"] = os.path.join(
+                    self.dependencies["qt"].package_folder, "bin", "macdeployqt")
+        if self.options.with_viewer:
+            # The packages carry these libraries, so their licences go in as
+            # well (packaging/FVPackaging.cmake installs the folder).
+            toolchain.cache_variables["FV_THIRD_PARTY_LICENSES"] = self._collect_licenses().replace("\\", "/")
         toolchain.generate()
+
+    def _collect_licenses(self):
+        """Gathers the dependencies' licence files in one folder, with a list
+        of them all, and returns its path."""
+        folder = os.path.join(self.generators_folder, "third-party-licenses")
+        rmdir(self, folder)
+        lines = ["FVoyager is built with these libraries. Their licence texts are in the folders",
+                 "of the same names; a library linked into another one may be listed only.", ""]
+        for dep in sorted(self.dependencies.host.values(), key=lambda d: d.ref.name):
+            licence = dep.license if isinstance(dep.license, str) else ", ".join(dep.license or [])
+            lines.append(f"{dep.ref.name} {dep.ref.version}: {licence or 'see its home page'} ({dep.homepage})")
+            if dep.package_folder:   # None for a binary Conan skipped
+                copy(self, "*", os.path.join(dep.package_folder, "licenses"), os.path.join(folder, dep.ref.name))
+        save(self, os.path.join(folder, "LIBRARIES.txt"), "\n".join(lines) + "\n")
+        return folder
 
     def build(self):
         cmake = CMake(self)

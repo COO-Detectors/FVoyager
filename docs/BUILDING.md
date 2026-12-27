@@ -196,7 +196,13 @@ cmake --build --preset conan-release
 The build runs `windeployqt` (`cmake/FVDeployQt.cmake`), which copies Qt's
 DLLs and plugins next to `fvoyager.exe`, so the app starts from the build tree
 even when another Qt (MiKTeX, Anaconda, ...) is on `PATH`. `cmake --install`
-does the same in the install prefix. Set `-DFV_DEPLOY_QT=OFF` to skip it.
+does the same in the install prefix, and adds the other DLLs FVoyager needs
+([Packages](#windows)). Set `-DFV_DEPLOY_QT=OFF` to skip both.
+
+`fvoyager.exe` is a GUI program, so no console window opens with it. Started
+from a terminal it still prints there (`--version`, `--list-plugins`), but the
+shell does not wait for it: the prompt comes back first. `start /wait fvoyager
+--self-test` in `cmd` waits.
 
 Run tests with the Conan runtime environment so the remaining Conan DLLs are
 found. From PowerShell (the script is under `build\generators` or
@@ -244,8 +250,9 @@ cmake --build --preset conan-release
 source build/Release/generators/conanrun.sh && ctest --preset conan-release
 ```
 
-The build tree has the Linux layout (`bin/`, `lib/fvoyager/plugins`); there
-is no `.app` bundle yet. For the Python client tests, install
+The build tree has the Linux layout (`bin/`, `lib/fvoyager/plugins`); an
+install or a package has `FVoyager.app` ([Packages](#macos)). For the Python
+client tests, install
 the client into a virtual environment of an ordinary Python (not Conan's)
 and point `FVOYAGER_TEST_SERVER` at `build/Release/bin/fvoyager-test-server`.
 
@@ -423,10 +430,91 @@ cmake --build --preset linux-release --target package
 The defaults are a setup `.exe` (NSIS) and a portable `.zip` on Windows, a
 `.dmg` on macOS and a `.tar.gz` on Linux, each with a `.sha256` beside it;
 `cpack -G <generator>` in the build folder picks another. `cpack --config
-CPackSourceConfig.cmake` makes a source tarball. Making these packages
-self-contained (the Qt and other libraries inside them), and the Flatpak,
-AppImage, macOS app bundle and conda package, are being added one at a time
+CPackSourceConfig.cmake` makes a source tarball. The Windows and macOS
+packages are self-contained (below); the Linux `.tar.gz` uses the
+distribution's libraries. An AppImage and a conda package are planned
 (`docs/DESIGN.md` §10, "Packaging").
+
+The *Packages* workflow builds the Windows, macOS, Flatpak and portable
+server packages and keeps them as artifacts. It runs for release tags
+`vX.Y.Z` (not pre-release tags such as `v1.0.0-alpha`) and when started by
+hand (Actions ▸ Packages ▸ Run workflow), e.g. to try a change to
+`packaging/`.
+
+### Windows
+
+After the [Conan build](#building-on-windows-conan), with
+[NSIS](https://nsis.sourceforge.io) installed:
+
+```bash
+cmake --build --preset conan-release --target package
+```
+
+This writes `FVoyager-<version>-windows-x86_64.exe`, an installer (for all
+users, with a Start menu entry, an uninstaller and an offer to add FVoyager
+to `PATH`; an earlier version is removed first), and the same files as a
+`.zip` to unpack anywhere, into `build\`. Both hold `fvoyager.exe`,
+`fvoyager-server.exe`, the plugins and the profiles, and every DLL they need
+that is not part of Windows 10 or later:
+
+- Qt and its plugins, by `windeployqt` (`cmake/FVDeployQt.cmake`);
+- the MSVC runtime, OpenMP's `vcomp140.dll` included, as plain DLLs beside
+  the programs, so there is no redistributable to install;
+- the rest from Conan's packages: `cmake/FVInstallDlls.cmake` follows each
+  file's imports (`dumpbin`), and the install fails if one is not found.
+
+The libraries' licences are in `share\doc\FVoyager\third-party-licenses`.
+
+To check a package, unpack or install it and run:
+
+```powershell
+packaging\check-windows-package.ps1 <folder>
+```
+
+It checks that every DLL needed is in the package or part of Windows, then
+runs `--version` and `--self-test` with only Windows on `PATH`, and that
+every bundled plugin loads. The packages are not signed, so Windows
+SmartScreen warns about them ([Getting
+started](manual/getting-started.md#installing)).
+
+### macOS
+
+After the [Conan build](#building-on-macos-conan):
+
+```bash
+cmake --build --preset conan-release --target package
+```
+
+This writes `build/Release/FVoyager-<version>-macos-arm64.dmg`, holding
+`FVoyager.app` for Apple silicon and the macOS version the profile names
+(14.0) or later. In `FVoyager.app/Contents`:
+
+| Folder | Holds |
+|---|---|
+| `MacOS/` | `fvoyager` and `fvoyager-server` |
+| `Frameworks/` | `fvcore`, `fvui`, Qt and every other library |
+| `PlugIns/fvoyager/` | FVoyager's plugins; Qt's are beside it |
+| `Resources/` | the icon, `qt.conf`, the profiles, licences |
+
+`cmake/FVMacBundleInstall.cmake` makes it self-contained on install:
+`macdeployqt` brings in Qt and its plugins, and the script itself the
+libraries from Conan, which `macdeployqt` does not find. It fails if a
+library is missing. Configure with `-DFV_MACOS_BUNDLE=OFF` to install the
+Linux layout instead.
+
+```bash
+packaging/check-macos-package.sh build/Release/FVoyager-*-macos-arm64.dmg
+```
+
+checks that every library named is in the app or part of macOS, that the
+signature is intact, that `--version` and `--self-test` run, and that every
+bundled plugin loads.
+
+The app is signed *ad hoc*: enough for Apple silicon to run it, but it names
+no developer, and it is not notarized. macOS therefore refuses to open a
+downloaded copy until the user allows it ([Getting
+started](manual/getting-started.md#installing)). Signing with a Developer ID
+and notarizing need an Apple Developer account and are not set up.
 
 ### Portable fvoyager-server
 
@@ -505,10 +593,8 @@ others); later ones reuse the modules from `.flatpak-builder/`. The app gets
 host file access (opening a file also reads its neighbours), the network
 (the Python API and server connections) and the SSH agent. The *Packages*
 workflow builds it in CI and keeps the `.flatpak` bundle as an artifact:
-`flatpak install --user FVoyager.flatpak` installs it. It runs only for
-release tags `vX.Y.Z` (not pre-release tags such as `v1.0.0-alpha`) and
-when started by hand (Actions ▸ Packages ▸ Run workflow), e.g. to try a
-change to `packaging/`.
+`flatpak install --user FVoyager.flatpak` installs it. The job
+installs the bundle too, and checks that the programs run and every plugin loads.
 
 ## Crash reports
 
