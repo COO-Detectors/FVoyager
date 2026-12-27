@@ -58,8 +58,68 @@ else()
   set(FV_PROFILE_RELATIVE_DIRS "${fv_build_rel}|${fv_install_rel}")
 endif()
 
+# What plugins are compiled against, as a short hash: every public header of
+# fvcore and fvui (plugins hold their structs by value, so nearly any change
+# to one breaks built plugins) and the versions of the libraries whose types
+# those headers use. Qt checks its own version and, on Windows, debug against
+# release. The viewer refuses a plugin with another hash (PluginManager.cpp).
+# The version from git would not do: it changes with commits that leave
+# plugins alone, and stays the same while headers are edited.
+if(FV_BUILD_VIEWER)
+  file(GLOB_RECURSE fv_plugin_headers RELATIVE "${PROJECT_SOURCE_DIR}"
+    "${PROJECT_SOURCE_DIR}/src/core/include/*.h" "${PROJECT_SOURCE_DIR}/src/ui/include/*.h")
+  if(DIPlib_FOUND)
+    set(fv_plugin_interface "DIPlib ${DIPlib_VERSION}\n")
+  else()
+    set(fv_plugin_interface "DIPlib ${FV_DIPLIB_GIT_TAG}\n")   # built from source
+  endif()
+  string(APPEND fv_plugin_interface "Qwt ${Qwt_VERSION}\n")
+  foreach(header IN LISTS fv_plugin_headers)
+    file(SHA256 "${PROJECT_SOURCE_DIR}/${header}" hash)
+    string(APPEND fv_plugin_interface "${header} ${hash}\n")
+    # An edited header reconfigures, which stamps the viewer and the plugins again.
+    set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY
+      CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/${header}")
+  endforeach()
+  string(SHA256 FV_PLUGIN_INTERFACE "${fv_plugin_interface}")
+  string(SUBSTRING "${FV_PLUGIN_INTERFACE}" 0 12 FV_PLUGIN_INTERFACE)
+  message(STATUS "FVoyager plugin interface ${FV_PLUGIN_INTERFACE}")
+endif()
+
+# fv_stamp_plugin(<target> [VERSION <version>] [INTERFACE <hash>])
+# Writes what the plugin is built against into its Qt metadata, beside its
+# JSON file, where the viewer reads it before loading the code. The defaults
+# are this build's; the tests pass others.
+function(fv_stamp_plugin target)
+  cmake_parse_arguments(ARG "" "VERSION;INTERFACE" "" ${ARGN})
+  if(NOT ARG_VERSION)
+    set(ARG_VERSION "${FV_VERSION}")
+  endif()
+  if(NOT ARG_INTERFACE)
+    set(ARG_INTERFACE "${FV_PLUGIN_INTERFACE}")
+  endif()
+  set_property(TARGET ${target} APPEND PROPERTY AUTOMOC_MOC_OPTIONS
+    "-MfvoyagerVersion=${ARG_VERSION}" "-MfvoyagerInterface=${ARG_INTERFACE}")
+  # Changed options alone do not run moc again (seen with Ninja and CMake 4.5,
+  # which also takes AUTOGEN_TARGET_DEPENDS as order-only), and the plugin
+  # would keep its old stamp. Without its timestamp AUTOMOC runs, and sees them.
+  set(stamp_file "${CMAKE_CURRENT_BINARY_DIR}/${target}.stamp")
+  set(stamp "${ARG_VERSION} ${ARG_INTERFACE}")
+  set(old "")
+  if(EXISTS "${stamp_file}")
+    file(READ "${stamp_file}" old)
+  endif()
+  if(NOT old STREQUAL stamp)
+    file(GLOB timestamps "${CMAKE_CURRENT_BINARY_DIR}/${target}_autogen/timestamp*")
+    if(timestamps)
+      file(REMOVE ${timestamps})
+    endif()
+    file(WRITE "${stamp_file}" "${stamp}")
+  endif()
+endfunction()
+
 # fv_add_plugin(<name> SOURCES <files...> [LIBRARIES <targets...>])
-# Builds a plugin library linked to fv::ui. The sources must include the
+# Builds a plugin library linked to fv::ui and stamped for this build. The sources must include the
 # class with Q_PLUGIN_METADATA and its JSON file.
 function(fv_add_plugin name)
   cmake_parse_arguments(ARG "" "" "SOURCES;LIBRARIES" ${ARGN})
@@ -75,6 +135,7 @@ function(fv_add_plugin name)
     VISIBILITY_INLINES_HIDDEN ON
     INSTALL_RPATH "${FV_RPATH_ORIGIN}/${FV_PLUGIN_TO_LIB}")
   target_link_libraries(${target} PRIVATE fv::ui fv::warnings ${ARG_LIBRARIES})
+  fv_stamp_plugin(${target})
   install(TARGETS ${target}
     LIBRARY DESTINATION "${FV_PLUGIN_INSTALL_DIR}"
     RUNTIME DESTINATION "${FV_PLUGIN_INSTALL_DIR}")

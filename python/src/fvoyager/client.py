@@ -76,10 +76,23 @@ _EVENT_KINDS = {
 class FVoyagerError(Exception):
     """An error reported by the viewer. `code` is e.g. "not_found"."""
 
+    #: Whether errors of this class are bugs in this package, which
+    #: fvoyager.reporting reports; subclasses may differ.
+    reportable = False
+
     def __init__(self, code: str, message: str):
         super().__init__(f"{message} ({code})")
         self.code = code
         self.message = message
+
+
+class ReplyFormatError(FVoyagerError):
+    """A reply that does not hold what it should: a bug in FVoyager."""
+
+    reportable = True
+
+    def __init__(self, message: str):
+        super().__init__("internal", message)
 
 
 class RegionFileWarning(UserWarning):
@@ -1016,7 +1029,9 @@ class TargetInfo:
     (computed by Image Math); for a file, `hdu` is the entry shown (None:
     several as one frame).
     `world_source` says where its world coordinates come from: "manual",
-    "profile", "header" or "" (none)."""
+    "profile", "header" or "" (none). For a file, `profile` is the id of the
+    instrument profile it was opened with ("": none), and `profile_notes`
+    say what went differently than the profile says."""
 
     name: str
     layers: List[str] = field(default_factory=list)
@@ -1025,11 +1040,16 @@ class TargetInfo:
     source: str = ""
     hdu: Optional[int] = None
     world_source: str = ""
+    profile: str = ""
+    profile_notes: List[str] = field(default_factory=list)
 
     @classmethod
     def _from_pb(cls, t: "pb.TargetInfo") -> "TargetInfo":
         hdu = int(t.hdu) if t.HasField("hdu") else None
-        return cls(t.name, list(t.layers), t.layout, t.displayed, t.source, hdu, t.world_source)
+        return cls(
+            t.name, list(t.layers), t.layout, t.displayed, t.source, hdu, t.world_source,
+            t.profile.id, list(t.profile.notes),
+        )
 
 
 @dataclass
@@ -1852,7 +1872,13 @@ class Viewer:
         reply, _ = self._call(request)
         return [(r.key, r.value, r.comment) for r in reply.header.records]
 
-    def open_file(self, path: Union[str, Path], name: str = "", hdu: Optional[Union[int, str]] = None) -> "Target":
+    def open_file(
+        self,
+        path: Union[str, Path],
+        name: str = "",
+        hdu: Optional[Union[int, str]] = None,
+        profile: Union[None, bool, str] = None,
+    ) -> "Target":
         """Opens a file (FITS, HDF5, MAT, .npy, Archon .raw) as a target, named
         `name`; opening it again reloads it. On fvoyager-server: a file under
         its --root folders, named by default after the file. On a viewer:
@@ -1862,8 +1888,17 @@ class Viewer:
         extensions. `hdu`: that entry (see list_hdus()), by index or by name
         (an EXTNAME such as "AMPE", an HDF5 path such as "/exposure/ccd5"); None: all image HDUs as one
         frame if there are several (by DETSEC, else a grid), else the
-        default image. Pixels stay on the server: use the target's tiles(),
-        histogram(), raster() etc., or data() to fetch them all."""
+        default image. An entry without an image (a table, an HDF5 group)
+        gives a target with no layers. Pixels stay on the server: use the target's tiles(),
+        histogram(), raster() etc., or data() to fetch them all.
+
+        `profile`: the instrument profile to open it with, which places,
+        labels and corrects the images (Image > Profile in the viewer): an
+        id such as "deimos-dtu", True for the best match, or False for none
+        (images as stored). None keeps what was chosen for the file before,
+        else takes the best match. A viewer uses its own profiles; a server
+        those the file was opened with by a viewer, else its own. The
+        target's info() says which was used."""
         request = pb.Request()
         o = request.open_file
         o.path = str(path)
@@ -1872,6 +1907,10 @@ class Viewer:
             o.hdu_name = hdu
         elif hdu is not None:
             o.hdu = int(hdu)
+        if profile is True:
+            o.profile = "*"
+        elif profile is not None:
+            o.profile = profile or ""
         reply, _ = self._call(request)
         return Target(self, reply.targets.targets[0].name)
 
@@ -1893,7 +1932,7 @@ class Viewer:
         reply, frames = self._call(request, timeout=timeout)
         headers = reply.plugin.arrays
         if len(frames) != len(headers):
-            raise FVoyagerError("internal", "reply has a different number of headers and buffers")
+            raise ReplyFormatError("reply has a different number of headers and buffers")
         result = json.loads(reply.plugin.result_json or "{}")
         return result, {h.name: arrays.decode(h, f.buffer).data for h, f in zip(headers, frames)}
 
@@ -2250,7 +2289,7 @@ class Viewer:
         serial_axis       "x" (default) or "y": the image axis the serial
                           register runs along; "y" for files that store
                           the detector transposed
-        corner            the readout corner of every layer, as shown:
+        corner            the readout corner of every layer, in its own pixels:
                           "bottom-left", "bottom-right", "top-left" or
                           "top-right"
         corners           {layer name: corner} for some layers of a mosaic
@@ -2434,7 +2473,7 @@ class Target:
             request.get_data.plane = _plane(plane)
         reply, frames = self.viewer._call(request)
         if len(frames) != len(reply.data.arrays):
-            raise FVoyagerError("internal", "reply has a different number of headers and buffers")
+            raise ReplyFormatError("reply has a different number of headers and buffers")
         out = [arrays.decode(h, f.buffer) for h, f in zip(reply.data.arrays, frames)]
         if origin == "upper":
             for l in out:
@@ -2729,7 +2768,7 @@ class Target:
             reply, frames = self.viewer._call(request)
             headers = reply.tiles.arrays
             if len(frames) != len(headers) or len(headers) != len(reply.tiles.tiles):
-                raise FVoyagerError("internal", "reply has a different number of tiles and buffers")
+                raise ReplyFormatError("reply has a different number of tiles and buffers")
             for address, h, f in zip(reply.tiles.tiles, headers, frames):
                 out[(int(address.tx), int(address.ty))] = arrays.decode(h, f.buffer).data
         return out
@@ -2882,7 +2921,7 @@ class Target:
         x = reply.raster
         if x.HasField("array"):
             if len(frames) != 1:
-                raise FVoyagerError("internal", "raster reply without its buffer")
+                raise ReplyFormatError("raster reply without its buffer")
             data = arrays.decode(x.array, frames[0].buffer).data
         else:
             data = np.empty((0, 0), dtype=np.float64)
@@ -2903,7 +2942,7 @@ class Target:
         reply, frames = self.viewer._call(request, timeout=_SPECTRAL_TIMEOUT)
         x = reply.spectral
         if not x.HasField("array") or len(frames) != 1:
-            raise FVoyagerError("internal", "spectral reply without its buffer")
+            raise ReplyFormatError("spectral reply without its buffer")
         return arrays.decode(x.array, frames[0].buffer).data, {
             "kind": "2d",
             "method": method,

@@ -1,28 +1,43 @@
 # FFT
 
-Press **F** (Tools ▸ FFT). Transforms the *Whole
-image*, the *Visible area* or an ROI (2-D, on the frame's pixel grid;
-gaps and NaN are filled with the mean), or a cut line's profile or the
-histogram (1-D) — also from *FFT of …* in the Cut Lines list, the cut-line
-and histogram plots' right-click menus. Shown as *Magnitude & phase*
-(default; magnitude on a log stretch) or *Real & imaginary*, or as the
-[power spectral density or autocorrelation](#power-spectral-density-and-autocorrelation), with zero
-frequency in the centre of the 2-D images. Untick *Phase* (*Imaginary*) to hide
-the second image or plot and give the magnitude the whole panel; the
-choice is remembered. *Subtract mean* (default on)
-and a Hann or Hamming *Window* reduce the zero-frequency spike and edge
-leakage. An area over 64 million pixels (a large mosaic's *Whole image*)
-is refused: the panel then says why in place of the spectrum; pick the
-*Visible area* or an ROI, or show one layer. 2-D results are also targets `fft.magnitude` / `fft.phase` (or
-`fft.real` / `fft.imag`), listed in Targets; *Show … in Viewer*
-puts one in the main window with the usual levels, stretch and colour-map
-tools. Their headers give the frequency axes (CRPIX/CDELT in cycles per
-pixel). The panel's images pan and zoom like the main view and follow
-its *Right drag* choice in the status bar. It follows the data, ROI or line as they change (*Auto update*).
+Press **F** (Tools ▸ FFT). The panel shows the Fourier transform, power spectral density
+or autocorrelation of an image, or of 1-D data.
 
-1-D data has to be equally spaced, as cut lines, table columns and
-histograms with bins of one width are. The panel says so if it is not,
-in place of a spectrum that would be wrong.
+```{figure} ../../images/fft.png
+:alt: The FFT panel with the power spectral density of a flat field
+
+The power spectral density of a flat field, averaged over segments. It falls towards
+high frequencies, away from the centre, because neighbouring pixels are alike.
+```
+
+**What to transform:**
+
+- **In 2-D:** the *Whole image*, the *Visible area* or an ROI, on the image's pixel
+  grid. Gaps and NaN are filled with the mean.
+- **In 1-D:** a cut line's profile, a histogram, a table column or the overscan profile.
+  *FFT of …* in the right-click menus of those panels does the same. The data have to be
+  equally spaced; if they are not, the panel says so.
+
+**What to show:** *Magnitude & phase* (at first), *Real & imaginary*, or the
+[power spectral density or autocorrelation](#power-spectral-density-and-autocorrelation).
+Zero frequency is in the centre of an image; 1-D plots run from 0 up. Untick *Phase* (or
+*Imaginary*) to give the other the whole panel.
+
+**Options:**
+
+- *Subtract mean* (on at first) and a Hann or Hamming *Window* reduce the spike at zero
+  frequency and the leakage from the edges.
+- *Log* gives 1-D magnitudes and powers a logarithmic axis.
+- *Auto update* follows the data, ROI or line as they change. With it off, press
+  *Update*.
+
+**In the main window:** 2-D results are also targets, `fft.magnitude` and `fft.phase` (or
+`fft.real` and `fft.imag`). *Show … in Viewer* puts one there, with the usual levels and
+tools; its header gives the frequency axes in cycles per pixel. The panel's own images pan
+and zoom like the main one.
+
+An area over 64 million pixels, such as a large mosaic's *Whole image*, is refused, and
+the panel says why. Use the *Visible area* or an ROI, or show one layer.
 
 ## Power spectral density and autocorrelation
 

@@ -90,10 +90,12 @@ endif()
 option(FV_BUILD_TESTS "Build FVoyager tests" ON)
 option(FV_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(FV_BUILD_PLUGINS "Build the bundled plugins (cut lines, histogram)" ON)
+option(FV_DEBUG_SYMBOLS "Keep debug symbols in optimised builds, for crash reports (uploaded with packaging/upload-symbols.py)" OFF)
 option(FV_BUILD_DOCS "Add a 'docs' target that builds the manual with Sphinx" OFF)
 
 include(FVCompilerOptions)
 include(FVDependencies)
+include(FVSentry)
 include(FVProtobuf)
 include(FVPlugins)
 
@@ -101,6 +103,7 @@ include(FVPlugins)
 
 add_subdirectory(proto)
 add_subdirectory(src/core)
+add_subdirectory(src/reporting)
 add_subdirectory(src/server)
 if(FV_BUILD_VIEWER)
   add_subdirectory(src/ui)
@@ -121,6 +124,11 @@ include("${PROJECT_SOURCE_DIR}/packaging/FVPackaging.cmake")
 if(FV_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
+endif()
+
+# Only built when asked for: the helper that makes the manual's screenshots.
+if(FV_BUILD_VIEWER)
+  add_subdirectory(docs/screenshots)
 endif()
 
 # The manual (docs/): `cmake --build <dir> --target docs` writes <dir>/docs/html.

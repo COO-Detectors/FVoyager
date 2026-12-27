@@ -382,4 +382,20 @@ StretchedHistogram computeStretchedHistogram(const PlaneView& view, Levels level
     return hist;
 }
 
+Levels histogramRange(Levels bulk, Levels levels) {
+    constexpr double kLeastBulk = 0.25;    // of the height, for the pixels
+    constexpr double kLeastLevels = 0.1;   // of the height, for the levels
+    const double bulkWidth = bulk.high - bulk.low, width = levels.high - levels.low;
+    if (!(bulkWidth > 0.0)) return levels;
+    if (!(width > 0.0)) return bulk;
+    const Levels both{std::min(bulk.low, levels.low), std::max(bulk.high, levels.high)};
+    const double span = both.high - both.low;
+    if (bulkWidth < kLeastBulk * span) return bulk;
+    if (width < kLeastLevels * span) {
+        const bool inside = levels.low < bulk.high && levels.high > bulk.low;
+        return inside ? Levels{levels.low - 2.0 * width, levels.high + 2.0 * width} : bulk;
+    }
+    return both;
+}
+
 } // namespace fv

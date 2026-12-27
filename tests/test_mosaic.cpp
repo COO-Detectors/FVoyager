@@ -318,6 +318,23 @@ void testFitsMosaic() {
     single.layers().push_back(frame.layers()[0]);
     FV_CHECK(io::layerOutlineRegions(single).empty());
 
+    // HDUs left out (as a profile's `exclude` says) are not read or placed,
+    // however the mosaic is loaded; if that is all of them, they stay.
+    const io::LeaveOut noAmp1 = [](const LayoutInput& in) {
+        FV_CHECK(in.width == 20 && in.height == 10 && in.primary);
+        return in.header->value("EXTNAME") == "Amp1";
+    };
+    const std::vector<io::ImageFile*> files{&file};
+    const std::optional<Frame> plannedFewer = io::planMosaic(files, {}, noAmp1);
+    FV_CHECK(plannedFewer.has_value());
+    for (const Frame& fewer : {io::loadMosaic(file, {}, noAmp1), plannedFewer.value_or(Frame())}) {
+        FV_CHECK(fewer.layoutName() == "DETSEC" && fewer.layers().size() == 3);
+        if (fewer.layers().size() != 3) continue;
+        FV_CHECK(fewer.layers()[1].name == "Amp2" && fewer.layers()[1].source.hdu == 3);
+        FV_CHECK(fewer.layers()[1].toFrame == frame.layers()[2].toFrame);
+    }
+    FV_CHECK(io::loadMosaic(file, {}, [](const LayoutInput&) { return true; }).layers().size() == 4);
+
     // Without DETSEC the same file falls back to a grid of whole images.
     io::FitsFile plain = io::FitsFile::open(writeMosaicFile(false).string());
     const Frame grid = io::loadMosaic(plain);

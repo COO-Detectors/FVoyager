@@ -1,5 +1,6 @@
 #include "fv/core/ColorMapLibrary.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/ColorMapFile.h"
 
 #include <QFile>
@@ -141,15 +142,15 @@ std::optional<fs::path> ColorMapLibrary::fileOf(std::string_view name) const {
 }
 
 fs::path ColorMapLibrary::save(const ColorMap& map, const std::string& name) {
-    if (name.empty()) throw std::invalid_argument("a colour map needs a name");
-    if (ColorMap::isPresetName(name)) throw std::invalid_argument("'" + name + "' is a built-in colour map's name");
+    if (name.empty()) throw InvalidInput("a colour map needs a name");
+    if (ColorMap::isPresetName(name)) throw InvalidInput("'" + name + "' is a built-in colour map's name");
     if (endsWithReversed(name))
-        throw std::invalid_argument("'" + name + "' ends in \"_r\", which names a reversed map");
+        throw InvalidInput("'" + name + "' ends in \"_r\", which names a reversed map");
     if (directory_.empty()) throw std::logic_error("this colour map library has no folder");
 
     std::error_code ec;
     fs::create_directories(directory_, ec);
-    if (ec) throw std::runtime_error("could not make " + directory_.string() + ": " + ec.message());
+    if (ec) throw Failure("could not make " + directory_.string() + ": " + ec.message());
     fs::path file;
     if (const Entry* e = entry(name)) {
         file = e->file;

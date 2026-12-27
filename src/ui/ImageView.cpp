@@ -292,9 +292,15 @@ void ImageView::setReading(Reading reading) {
     if (reading == reading_) return;
     // The ring stands where "No image loaded" would, which is no longer so.
     if ((reading == Reading::ForThisView) != (reading_ == Reading::ForThisView))
-        canvas_->setPlaceholderText(reading == Reading::ForThisView ? QStringLiteral(" ") : QString());
+        canvas_->setPlaceholderText(reading == Reading::ForThisView ? QStringLiteral(" ") : emptyText_);
     reading_ = reading;
     updateLoadingRing();
+}
+
+void ImageView::setEmptyText(const QString& text) {
+    if (text == emptyText_) return;
+    emptyText_ = text;
+    if (reading_ != Reading::ForThisView) canvas_->setPlaceholderText(text);
 }
 
 void ImageView::updateLoadingRing() {
@@ -320,6 +326,7 @@ void ImageView::setFrame(fv::Frame frame, bool resetView) {
     updateLoadingRing();
     updateWorld();
     plane_ = 0;
+    lut_->forgetZoom();
     views_.clear();
     pyramids_.clear();
     layerLevels_.clear();
@@ -706,7 +713,12 @@ void ImageView::updateHistogram() {
         lut_->clearHistogram();
         return;
     }
-    lut_->setHistogram(fv::computeHistogram(views, stats.min, stats.max, kHistogramBins));
+    fv::AutoLevels bulk;   // tails left out: hot pixels, stars, dead columns
+    bulk.mode = fv::AutoLevelMode::Percentile;
+    bulk.lowPercent = 0.5;
+    bulk.highPercent = 99.5;
+    lut_->setHistogram(fv::computeHistogram(views, stats.min, stats.max, kHistogramBins),
+                       fv::autoLevels(views, bulk));
     updateDetailHistogram();
 }
 
@@ -913,6 +925,7 @@ void ImageView::applyWorldAxes() {
     if (key == axesKey_) return;
     axesKey_ = key;
     canvas_->setAxesWorld(x, y);
+    emit axesChanged();
 }
 
 void ImageView::describePixel(QPointF position) {

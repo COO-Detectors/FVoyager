@@ -20,6 +20,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/Profile.h
   include/fv/core/ProfileLayout.h
   include/fv/core/Display.h
+  include/fv/core/FileLoad.h
   include/fv/core/Frame.h
   include/fv/core/Geometry.h
   include/fv/core/ImageDocument.h
@@ -56,6 +57,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/io/NpyFile.h
   include/fv/core/remote/ArrayCodec.h
   include/fv/core/remote/ConnectionFile.h
+  include/fv/core/remote/InternalError.h
   include/fv/core/remote/RemoteApi.h
   include/fv/core/remote/RemoteClient.h
   include/fv/core/remote/RemoteServer.h
@@ -70,6 +72,7 @@ add_library(fvcore ${_fv_core_type}
   Profile.cpp
   ProfileLayout.cpp
   Display.cpp
+  FileLoad.cpp
   Frame.cpp
   ImageDocument.cpp
   ImageMath.cpp
@@ -107,6 +110,8 @@ add_library(fvcore ${_fv_core_type}
   io/NpyFile.cpp
   remote/ArrayCodec.cpp
   remote/ConnectionFile.cpp
+  remote/InternalError.cpp
+  Error.cpp
   remote/ProtoConvert.cpp
   remote/ProtoConvert.h
   remote/RemoteClient.cpp

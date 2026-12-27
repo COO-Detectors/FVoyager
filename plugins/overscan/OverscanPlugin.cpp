@@ -1,5 +1,6 @@
 #include "OverscanPlugin.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Metadata.h"
@@ -363,13 +364,13 @@ void Panel::recompute() {
     r.title = sourceTitle_.isEmpty() ? tr("the image") : sourceTitle_;
     r.plane = sourcePlane_;
     try {
-        if (source_.empty()) throw std::invalid_argument(tr("no image").toStdString());
+        if (source_.empty()) throw fv::InvalidInput(tr("no image").toStdString());
         r.regionUsed = resolvedRegion();
         if (r.regionUsed.isEmpty()) {
             const auto& layers = source_.layers();
             const bool ignored = std::any_of(layers.begin(), layers.end(),
                                              [](const fv::Layer& l) { return l.ignoresSection("BIASSEC"); });
-            throw std::invalid_argument((ignored ? tr("the instrument profile ignores this file's BIASSEC: set up CCD "
+            throw fv::InvalidInput((ignored ? tr("the instrument profile ignores this file's BIASSEC: set up CCD "
                                                       "Regions, or draw an ROI over the overscan and pick it here")
                                                  : tr("no overscan section (BIASSEC) in the header: set up CCD Regions, or "
                                                       "draw an ROI over the overscan and pick it here"))
@@ -382,9 +383,9 @@ void Panel::recompute() {
         if (!roi.isEmpty()) {
             for (const fv::Region& region : sourceRois_)
                 if (QString::fromStdString(region.name) == roi) roiRegion = region;
-            if (!roiRegion) throw std::invalid_argument(tr("no ROI named \"%1\"").arg(roi).toStdString());
+            if (!roiRegion) throw fv::InvalidInput(tr("no ROI named \"%1\"").arg(roi).toStdString());
             if (!roiRegion->isAxisRectangle())
-                throw std::invalid_argument(tr("ROI \"%1\" is not a rectangle: the overscan needs one").arg(roi).toStdString());
+                throw fv::InvalidInput(tr("ROI \"%1\" is not a rectangle: the overscan needs one").arg(roi).toStdString());
         }
         for (std::size_t i = 0; i < source_.layers().size(); ++i) {
             const fv::Layer& layer = source_.layers()[i];

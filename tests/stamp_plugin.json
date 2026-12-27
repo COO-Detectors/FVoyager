@@ -1,0 +1,7 @@
+{
+  "id": "stamp",
+  "name": "Stamp",
+  "version": "1.0",
+  "apiVersion": 1,
+  "description": "For test_plugin_stamp."
+}

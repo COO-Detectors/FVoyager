@@ -29,8 +29,9 @@ on the window:
 
 ```bash
 fvoyager image.fits
-fvoyager --name lab2 --no-remote image.fits   # viewer name; no Python API
-fvoyager --list-plugins                        # which plugins load (and why not)
+fvoyager --name lab2 image.fits    # a name for Python: fv.connect("lab2")
+fvoyager --no-remote image.fits    # a viewer Python cannot connect to
+fvoyager --list-plugins            # which plugins load (and why not)
 ```
 
 `fvoyager --version` prints the version and the libraries it was built
@@ -39,6 +40,14 @@ Windows the terminal's prompt comes back before the output, as `fvoyager` is
 a GUI program.)
 
 ## A first look
+
+```{figure} ../images/window.png
+:alt: The FVoyager window with an image of a galaxy
+
+The main window. Panels are docked at the left (here the list of targets, the
+images that are open), the image is in the middle, and the levels, stretch and
+colour map are at the right. All pictures in this manual show made-up data.
+```
 
 - **Pan and zoom:** left-drag pans, the wheel zooms about the cursor and
   double-click fits the image. See [The canvas and panels](canvas.md).

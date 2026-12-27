@@ -9,7 +9,13 @@ new view.
 
 ## The current view
 
-One view is the *current* one: the last one clicked. With more than one
+```{figure} ../images/views.png
+:alt: Two images side by side in one window
+
+Two targets side by side. The current view has the highlighted border.
+```
+
+One view is the *current* one: the last one clicked or scrolled in. With more than one
 view on screen it has a thin highlighted border and a bold caption. Every
 panel follows it (the histogram and levels beside the views, HDUs, Layers,
 Header, Regions, ROIs, the plugins), and so do the menus and shortcuts.
@@ -21,9 +27,9 @@ Any number of views can show the same target, opened files included;
 they show the same HDU or mosaic, with the same levels, stretch and colour
 map (changing them in one changes them in all, unless Window ▸ Lock ▸
 *Same Target: Levels and Colours* is off; see below), each at its own
-zoom and pan. A view that is not current keeps showing the cut lines it had,
-without handles; a view of the same target as the current one follows
-them as they are drawn or moved. To see two HDUs of one file side by
+zoom and pan. A view that is not current shows, without handles, the
+[cut lines](plugins/cut-lines.md#which-image-a-line-is-measured-on) measured
+on its target, and follows them as they are drawn or moved. To see two HDUs of one file side by
 side, right-click the other HDU in the HDU list ▸ *Show in New View*: it
 becomes its own target (`mef[AMPB]`) in a new view, and the first view
 stays as it was. Image ▸ Duplicate Target (Ctrl+Shift+T) is the other
@@ -37,8 +43,8 @@ closed.
 
 ## Arranging
 
-Window ▸ Arrange picks how the views share the window, once there are two
-of them (with one, it is greyed out):
+Window ▸ Arrange picks how the views share the window. It is greyed out until the
+main window has two of them; detached views do not count:
 
 - **Tiled:** every view at once, in a grid that follows the window's
   shape, or in *One Row* or *One Column*. Drag the dividers to resize;

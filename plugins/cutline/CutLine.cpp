@@ -3,8 +3,10 @@
 #include "fv/core/FrameServer.h"
 #include "fv/ui/CanvasView.h"
 #include "fv/ui/CurveList.h"
+#include "fv/ui/ImageView.h"
 #include "fv/ui/PlotNavigator.h"
 #include "fv/ui/SeriesPlot.h"
+#include "fv/ui/TargetPicker.h"
 #include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
@@ -25,6 +27,8 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPolygonF>
+#include <QSettings>
 #include <QSpinBox>
 #include <QTimer>
 #include <QToolButton>
@@ -43,6 +47,13 @@ namespace {
 constexpr double kGrabPixels = 7.0;      // how close to an end a press grabs it
 constexpr double kBodyPixels = 5.0;      // ... or to the line itself
 constexpr double kMinDragPixels = 3.0;   // shorter draws are clicks
+constexpr double kArrowPixels = 11.0;    // length of the arrowhead
+constexpr double kHandlePixels = 7.0;    // side of the handles at the ends
+
+const char* const kAlongKey = "cutLines/plotAgainstImageAxis";
+
+/// Whether the line runs along x more than along y.
+bool alongX(QPointF p0, QPointF p1) { return std::abs(p1.x() - p0.x()) >= std::abs(p1.y() - p0.y()); }
 
 QPointF snap(QPointF p) { return {std::round(p.x()), std::round(p.y())}; }
 
@@ -61,12 +72,6 @@ double distanceToSegment(QPointF p, QPointF a, QPointF b) {
 }
 
 double length(const CutLine& l) { return std::hypot(l.p1.x() - l.p0.x(), l.p1.y() - l.p0.y()); }
-
-/// Copy number `n`'s colour: away from the line's own and from its neighbours'.
-QColor copyColor(const QColor& line, std::size_t n) {
-    const double hue = std::max(line.hsvHueF(), 0.0F) + 0.618034 * static_cast<double>(n + 1);
-    return QColor::fromHsvF(static_cast<float>(hue - std::floor(hue)), n % 2 == 0 ? 0.8F : 0.5F, 1.0F);
-}
 
 QString layerName(const fv::Layer& layer, std::size_t index) {
     return layer.name.empty() ? Panel::tr("layer %1").arg(index + 1) : QString::fromStdString(layer.name);
@@ -90,7 +95,28 @@ void addArray(fv::remote::PluginResult& result, const std::string& name, const s
     result.arrays.push_back({name, image, {}, {}, {}});
 }
 
+bool contains(const std::vector<QString>& list, const QString& name) {
+    return std::find(list.begin(), list.end(), name) != list.end();
+}
+
+/// A copy's key: its layer's (empty: where the line is) and target.
+QString copyKey(const QString& layer, const QString& target) {
+    return target.isEmpty() ? layer : layer + QLatin1Char('@') + target;
+}
+
 } // namespace
+
+std::vector<Part> partsOn(const CutLine& l, const QString& target, bool followed) {
+    std::vector<Part> parts;
+    const bool follows = l.targets.empty();
+    if (follows && !followed) return parts;
+    for (std::size_t c = 0; c < l.copies.size(); ++c) {
+        const Copy& copy = l.copies[c];
+        if (follows || copy.target == target) parts.push_back({static_cast<int>(c), copy.p0, copy.p1, copy.color, !copy.layer});
+    }
+    if (follows || l.targets.front() == target) parts.push_back({-1, l.p0, l.p1, l.color, true});
+    return parts;
+}
 
 // --- Model -----------------------------------------------------------------
 
@@ -122,6 +148,7 @@ void Model::set(int index, const CutLine& line) {
     l.everyLayer = line.everyLayer;
     l.layerColors = line.layerColors;
     l.unplotted = line.unplotted;
+    l.targets = line.targets;
     emit changed();
 }
 
@@ -172,33 +199,86 @@ void Model::setProfile(int index, fv::LineProfile profile, QString error) {
     lines_[static_cast<std::size_t>(index)].error = std::move(error);
 }
 
-bool Model::setCopies(int index, QString layer, std::vector<Copy> copies) {
+bool Model::setPlaces(int index, QString target, bool closed, QString layer, std::vector<Copy> copies) {
     if (!line(index)) return false;
     CutLine& l = lines_[static_cast<std::size_t>(index)];
-    bool relisted = l.layer != layer || l.copies.size() != copies.size();
-    for (std::size_t i = 0; i < copies.size() && i < l.copies.size(); ++i) {
-        Copy& old = l.copies[i];
-        if (old.layer != copies[i].layer || old.key != copies[i].key) {
-            relisted = true;
-            continue;
-        }
-        relisted = relisted || old.color != copies[i].color;
-        copies[i].profile = std::move(old.profile);
-        copies[i].error = std::move(old.error);
+    bool relisted = l.layer != layer || l.target != target || l.closed != closed || l.copies.size() != copies.size();
+    if (l.target != target)   // its first target was unticked: the next one's profile is the line's now
+        for (Copy& old : l.copies)
+            if (!old.layer && old.target == target) {
+                l.profile = std::move(old.profile);
+                l.axes = old.axes;
+                l.error = std::move(old.error);
+            }
+    for (std::size_t i = 0; i < copies.size(); ++i) {
+        relisted = relisted || l.copies[i].key != copies[i].key || l.copies[i].color != copies[i].color ||
+                   l.copies[i].closed != copies[i].closed;
+        for (Copy& old : l.copies)
+            if (old.key == copies[i].key && old.layer == copies[i].layer) {
+                copies[i].profile = std::move(old.profile);
+                copies[i].axes = old.axes;
+                copies[i].error = std::move(old.error);
+                break;
+            }
     }
+    l.target = std::move(target);
+    l.closed = closed;
     l.layer = std::move(layer);
     l.copies = std::move(copies);
     return relisted;
 }
 
-void Model::setCopyProfile(int index, std::size_t layer, fv::LineProfile profile, QString error) {
+void Model::setAxes(const QString& target, const ImageAxes& axes) {
+    bool moved = false;
+    const auto set = [&](ImageAxes& now, const fv::LineProfile& profile) {
+        moved = moved || (now != axes && !profile.value.empty());
+        now = axes;
+    };
+    for (CutLine& l : lines_) {
+        if (l.targets.empty() ? target.isEmpty() : l.targets.front() == target) set(l.axes, l.profile);
+        for (Copy& c : l.copies)
+            if (c.target == target) set(c.axes, c.profile);
+    }
+    if (moved) emit axesChanged();
+}
+
+void Model::setLayers(int index, std::size_t visible) {
+    if (line(index)) lines_[static_cast<std::size_t>(index)].layers = visible;
+}
+
+void Model::setCopyProfile(int index, const QString& key, std::optional<std::size_t> layer, fv::LineProfile profile, QString error) {
     if (!line(index)) return;
     for (Copy& c : lines_[static_cast<std::size_t>(index)].copies)
-        if (c.layer == layer) {
+        if (c.key == key && c.layer == layer) {   // layers may share a name
             c.profile = std::move(profile);
             c.error = std::move(error);
-            return;   // one copy for each layer
+            return;
         }
+}
+
+void Model::renameTarget(const QString& from, const QString& to) {
+    bool any = false;
+    for (CutLine& l : lines_) {
+        if (l.target == from) l.target = to;
+        if (!contains(l.targets, from)) continue;
+        any = true;
+        std::erase(l.targets, to);   // a closed one that had the name
+        std::replace(l.targets.begin(), l.targets.end(), from, to);
+        const QString before = copyKey({}, from), after = copyKey({}, to);
+        const auto renamed = [&](QString key) {
+            if (key.endsWith(before)) key = key.chopped(before.size()) + after;
+            return key;
+        };
+        std::set<QString> unplotted;
+        for (const QString& key : l.unplotted) unplotted.insert(renamed(key));
+        l.unplotted = std::move(unplotted);
+        for (Copy& c : l.copies)
+            if (c.target == from) {
+                c.target = to;
+                c.key = renamed(c.key);
+            }
+    }
+    if (any) emit changed();
 }
 
 void Model::separate(int index) {
@@ -206,14 +286,18 @@ void Model::separate(int index) {
     CutLine l = lines_[static_cast<std::size_t>(index)];
     const std::vector<Copy> copies = std::exchange(lines_[static_cast<std::size_t>(index)].copies, {});
     l.everyLayer = false;
+    if (l.targets.size() > 1) l.targets.resize(1);
     set(index, l);
     for (const Copy& c : copies) {
         CutLine own;
+        if (!c.target.isEmpty()) own.targets = {c.target};
+        own.target = c.target;
+        own.profile = c.profile;   // a closed target's stays
         own.p0 = c.p0;
         own.p1 = c.p1;
         own.width = l.width;
         own.reduce = l.reduce;
-        if (l.layerColors) own.color = c.color;   // else the next ones, to tell them apart
+        if (l.layerColors || c.color != l.color) own.color = c.color;   // else the next ones, to tell them apart
         own.onImage = l.onImage;
         own.inPlot = l.inPlot && l.unplotted.count(c.key) == 0;
         add(std::move(own));
@@ -228,9 +312,21 @@ Tool::Tool(Model* model, QObject* parent) : CanvasTool(parent), model_(model) {
     connect(model_, &Model::copiesChanged, this, &Tool::update);
 }
 
-void Tool::setStandOut(std::optional<std::set<Part>> parts) {
+void Tool::setTarget(const QString& target) {
+    if (target == target_) return;
+    target_ = target;
+    update();
+}
+
+void Tool::setStandOut(std::optional<std::set<Index>> parts) {
     if (parts == standOut_) return;
     standOut_ = std::move(parts);
+    update();
+}
+
+void Tool::setArrows(bool on) {
+    if (on == arrows_) return;
+    arrows_ = on;
     update();
 }
 
@@ -248,7 +344,7 @@ Tool::Hit Tool::hitTest(QPointF screen) const {
         if (i != model_->selected()) order.push_back(i);
     for (int i : order) {
         const CutLine& l = lines[static_cast<std::size_t>(i)];
-        if (!l.onImage) continue;
+        if (!l.onImage || parts(l).empty()) continue;
         const QPointF a = toScreen(l.p0);
         const QPointF b = toScreen(l.p1);
         if (std::hypot(screen.x() - b.x(), screen.y() - b.y()) <= kGrabPixels) return {Handle::End, i};
@@ -269,9 +365,11 @@ bool Tool::mousePress(const fv::ui::CanvasMouseEvent& e) {
     if (!isActive()) return false;
     CutLine line;
     line.p0 = line.p1 = snap(e.frame);
+    drag_ = Drag{Handle::New, -1, line, e.frame, e.screen};   // before adding it: isDrawing()
     const int index = model_->add(line);
+    drag_->index = index;
+    drag_->original = *model_->line(index);
     model_->select(index);
-    drag_ = Drag{Handle::New, index, *model_->line(index), e.frame, e.screen};
     return true;
 }
 
@@ -306,6 +404,7 @@ void Tool::mouseRelease(const fv::ui::CanvasMouseEvent& e) {
         return;
     }
     if (canvas()) canvas()->setActiveTool(nullptr);   // one line per activation, like ROIs
+    emit lineDrawn();
 }
 
 void Tool::cancelDrag() {
@@ -340,8 +439,9 @@ void Tool::canvasClicked(QPointF frame) {
     const auto& lines = model_->lines();
     for (int i = 0; i < static_cast<int>(lines.size()); ++i) {   // a copy: its line
         const CutLine& l = lines[static_cast<std::size_t>(i)];
-        if (l.onImage && std::any_of(l.copies.begin(), l.copies.end(), [&](const Copy& c) {
-                return distanceToSegment(screen, toScreen(c.p0), toScreen(c.p1)) <= kBodyPixels;
+        const std::vector<Part> drawn = parts(l);
+        if (l.onImage && std::any_of(drawn.begin(), drawn.end(), [&](const Part& part) {
+                return distanceToSegment(screen, toScreen(part.p0), toScreen(part.p1)) <= kBodyPixels;
             })) {
             model_->select(i);
             return;
@@ -353,26 +453,34 @@ void Tool::canvasClicked(QPointF frame) {
 namespace {
 // The lines, as the tool and its snapshots draw them; those in `selection`
 // thicker, and `main` with handles (-1: none); with `standOut`, all but those
-// in grey.
+// in grey; with `arrows`, a head where each ends. Of each, the parts that
+// `partsOf` gives.
 void drawLines(QPainter* painter, const QwtScaleMap& xMap, const QwtScaleMap& yMap, const std::vector<CutLine>& lines,
-               const std::set<int>& selection, int main, const std::optional<std::set<Tool::Part>>& standOut) {
+               const std::function<std::vector<Part>(const CutLine&)>& partsOf, const std::set<int>& selection, int main,
+               const std::optional<std::set<Tool::Index>>& standOut, bool arrows) {
     painter->setRenderHint(QPainter::Antialiasing);
     const auto map = [&](QPointF p) { return QPointF(xMap.transform(p.x()), yMap.transform(p.y())); };
     for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
         const CutLine& l = lines[static_cast<std::size_t>(i)];
         if (!l.onImage) continue;
+        const std::vector<Part> parts = partsOf(l);
         const bool selected = selection.count(i) > 0;
-        const auto shown = [&](int copy, const QColor& color) {
-            return standOut && standOut->count({i, copy}) == 0 ? fv::ui::SeriesPlot::greyOnImage() : color;
-        };
-        const QColor own = shown(-1, l.color);
-        const QPointF a = map(l.p0);
-        const QPointF b = map(l.p1);
         const auto drawLine = [&](QPointF p0, QPointF p1, const QColor& color) {
             QPen pen(color, selected ? 2.5 : 1.5);
             pen.setCosmetic(true);
             painter->setPen(pen);
             painter->drawLine(map(p0), map(p1));
+            // The head, if it is not most of the line; short of the handle there.
+            const QPointF along = map(p1) - map(p0);
+            const double pixels = std::hypot(along.x(), along.y());
+            if (arrows && pixels > 2.5 * kArrowPixels) {
+                const QPointF u = along / pixels, side(-u.y(), u.x());
+                const QPointF tip = map(p1) - (i == main ? kHandlePixels / 2.0 : 0.0) * u;
+                const QPointF back = tip - kArrowPixels * u;
+                painter->setBrush(color);
+                painter->drawPolygon(QPolygonF{tip, back + kArrowPixels * 0.4 * side, back - kArrowPixels * 0.4 * side});
+                painter->setBrush(Qt::NoBrush);
+            }
             // The band averaged over, as dashed sides and ends.
             const double len = std::hypot(p1.x() - p0.x(), p1.y() - p0.y());
             if (l.width <= 1 || len <= 0.0) return;
@@ -387,16 +495,23 @@ void drawLines(QPainter* painter, const QwtScaleMap& xMap, const QwtScaleMap& yM
             painter->drawLine(a1, a2);
             painter->drawLine(b1, b2);
         };
-        for (std::size_t c = 0; c < l.copies.size(); ++c)
-            drawLine(l.copies[c].p0, l.copies[c].p1, shown(static_cast<int>(c), l.copies[c].color));
-        drawLine(l.p0, l.p1, own);
+        std::optional<QColor> own;   // where the line itself is, in this view's curve's colour
+        for (const Part& part : parts) {
+            const QColor color = standOut && standOut->count({i, part.copy}) == 0 ? fv::ui::SeriesPlot::greyOnImage() : part.color;
+            drawLine(part.p0, part.p1, color);
+            if (part.own) own = color;
+        }
+        if (!own) continue;
+        const QPointF a = map(l.p0);
+        const QPointF b = map(l.p1);
         if (i == main) {
             painter->setPen(QPen(Qt::black, 1.0));
-            painter->setBrush(own);
-            for (const QPointF& p : {a, b}) painter->drawRect(QRectF(p.x() - 3.5, p.y() - 3.5, 7.0, 7.0));
+            painter->setBrush(*own);
+            for (const QPointF& p : {a, b})
+                painter->drawRect(QRectF(p.x() - kHandlePixels / 2.0, p.y() - kHandlePixels / 2.0, kHandlePixels, kHandlePixels));
             painter->setBrush(Qt::NoBrush);
         }
-        painter->setPen(own);
+        painter->setPen(*own);
         painter->drawText(a + QPointF(6.0, -6.0), l.name);
     }
 }
@@ -404,23 +519,34 @@ void drawLines(QPainter* painter, const QwtScaleMap& xMap, const QwtScaleMap& yM
 // What a view that is not current shows of the lines: drawn, no input.
 class Snapshot : public fv::ui::CanvasTool {
 public:
-    explicit Snapshot(std::vector<CutLine> lines) : lines_(std::move(lines)) {}
+    /// Those that have parts on `target`; `followed`: see partsOn().
+    Snapshot(std::vector<CutLine> lines, QString target, bool followed, bool arrows)
+        : lines_(std::move(lines)), target_(std::move(target)), followed_(followed), arrows_(arrows) {}
     void draw(QPainter* painter, const QwtScaleMap& xMap, const QwtScaleMap& yMap) const override {
-        drawLines(painter, xMap, yMap, lines_, {}, -1, std::nullopt);
+        drawLines(painter, xMap, yMap, lines_, [this](const CutLine& l) { return partsOn(l, target_, followed_); }, {}, -1,
+                  std::nullopt, arrows_);
     }
 
 private:
     std::vector<CutLine> lines_;
+    QString target_;
+    bool followed_;
+    bool arrows_;
 };
 } // namespace
 
-fv::ui::CanvasTool* Tool::snapshot() const {
-    if (model_->lines().empty()) return nullptr;
-    return new Snapshot(model_->lines());
+fv::ui::CanvasTool* Tool::snapshot(const QString& target) const {
+    // Those that follow the view are measured on what the current one shows.
+    const bool followed = target == target_;
+    std::vector<CutLine> lines = model_->lines();
+    std::erase_if(lines, [&](const CutLine& l) { return partsOn(l, target, followed).empty(); });
+    if (lines.empty()) return nullptr;
+    return new Snapshot(std::move(lines), target, followed, arrows_);
 }
 
 void Tool::draw(QPainter* painter, const QwtScaleMap& xMap, const QwtScaleMap& yMap) const {
-    drawLines(painter, xMap, yMap, model_->lines(), model_->selection(), model_->selected(), standOut_);
+    drawLines(painter, xMap, yMap, model_->lines(), [this](const CutLine& l) { return parts(l); }, model_->selection(),
+              model_->selected(), standOut_, arrows_);
     const auto map = [&](QPointF p) { return QPointF(xMap.transform(p.x()), yMap.transform(p.y())); };
     for (const Marker& marker : markers_) {
         const QPointF m = map(marker.at);
@@ -431,27 +557,56 @@ void Tool::draw(QPainter* painter, const QwtScaleMap& xMap, const QwtScaleMap& y
     }
 }
 
-fv::Series profileSeries(const CutLine& line, const Copy* copy) {
+namespace {
+/// "cut1, amp2, bias.fits": the line, its layer if repeated, and the target.
+QString partName(const CutLine& line, const Copy* copy) {
+    QStringList parts{line.name};
+    if (copy) {
+        if (copy->layer) parts << copy->name;
+        else if (!copy->under.isEmpty()) parts << copy->under;
+    } else if (!line.layer.isEmpty()) {
+        parts << line.layer;
+    }
+    const QString target = copy && !copy->target.isEmpty() ? copy->target : line.target;
+    if (!target.isEmpty()) parts << fv::ui::TargetPicker::label(target, copy ? copy->closed : line.closed);
+    return parts.join(QStringLiteral(", "));
+}
+} // namespace
+
+fv::Series profileSeries(const CutLine& line, const Copy* copy, Along along) {
     const fv::LineProfile& profile = copy ? copy->profile : line.profile;
     const std::vector<double>& distance = profile.distance;
-    const QString layer = copy ? copy->name : line.layer;
     fv::Series s;
-    s.title = (layer.isEmpty() ? Panel::tr("Cut line %1").arg(line.name) : Panel::tr("Cut line %1, %2").arg(line.name, layer))
-                  .toStdString();
+    s.title = Panel::tr("Cut line %1").arg(partName(line, copy)).toStdString();
     s.x = {Panel::tr("distance along line").toStdString(), "px"};
     s.y = {Panel::tr("value").toStdString(), {}};
     if (distance.size() > 1)   // lineProfile's samples are equally spaced
         s.position = fv::Series::Steps{0.0, distance.back() / static_cast<double>(distance.size() - 1)};
-    s.values = profile.value;
+    std::vector<double> values = profile.value;
+    if (along == Along::Image) {
+        const QPointF p0 = copy ? copy->p0 : line.p0, p1 = copy ? copy->p1 : line.p1;
+        const bool x = alongX(p0, p1);
+        const ImageAxis& axis = x ? (copy ? copy->axes : line.axes).x : (copy ? copy->axes : line.axes).y;
+        double from = axis.at(x ? p0.x() : p0.y()), to = axis.at(x ? p1.x() : p1.y());
+        s.x = axis.quantity;
+        if (to < from) {
+            std::swap(from, to);
+            std::reverse(values.begin(), values.end());
+        }
+        const double steps = static_cast<double>(std::max<std::size_t>(distance.size(), 2) - 1);
+        s.position = fv::Series::Steps{from, to > from ? (to - from) / steps : std::abs(axis.scale)};
+    }
+    s.values = std::move(values);
     return s;
 }
 
 // --- Panel -----------------------------------------------------------------
 
 Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model_(model), tool_(tool) {
-    list_ = new fv::ui::CurveList({tr("Line"), tr("Image"), tr("Plot")});
+    list_ = new fv::ui::CurveList({tr("Line"), tr("Image"), tr("Plot"), tr("Measured On")});
     list_->headerItem()->setToolTip(1, tr("Draw the line on the image"));
     list_->headerItem()->setToolTip(2, tr("Plot its profile"));
+    list_->headerItem()->setToolTip(3, tr("The target whose pixels are plotted; in italics: whatever the view shows"));
     list_->setRootIsDecorated(false);
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
     list_->setToolTip(tr("Tick to show a line on the image or its profile in the plot; "
@@ -465,11 +620,17 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
     reduce_ = new QComboBox;
     reduce_->addItems({tr("Mean"), tr("Median")});
     reduce_->setToolTip(tr("How the pixels across the band are combined"));
+    alongBox_ = new QComboBox;
+    alongBox_->addItems({tr("Distance"), tr("Image axis")});
+    alongBox_->setToolTip(tr("What every profile is plotted against. Distance: from the start of the line, the way its "
+                             "arrow points. Image axis: x or y as beside the image, whichever the line runs along most, "
+                             "so it does not matter which way it was drawn"));
     everyLayer_ = new QCheckBox(tr("Every layer"));
-    everyLayer_->setToolTip(tr("Repeat the line on every other visible layer (amplifier or detector), at the same place "
-                               "counted from the first pixel read"));
     layerColors_ = new QCheckBox(tr("Colour by layer"));
     layerColors_->setToolTip(tr("Give each layer's copy of the line a colour of its own, instead of the line's"));
+    targets_ = new fv::ui::TargetPicker;
+    targets_->setToolTip(tr("What the line is measured on: whatever the view shows, or the targets ticked, at the same "
+                            "pixel coordinates in each. It is drawn only in views that show one of them"));
     delete_ = new QToolButton;
     delete_->setText(tr("Delete"));
     delete_->setToolTip(tr("Delete the selected lines (Delete). A copy on another layer is only left out of the plot"));
@@ -486,7 +647,6 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
 
     plot_ = new fv::ui::SeriesPlot;
     plot_->setTitlesFromCurves(false);   // also without a line
-    plot_->setAxisTitle(QwtAxis::XBottom, tr("distance along line [px]"));
     plot_->setAxisTitle(QwtAxis::YLeft, tr("value"));
     plot_->canvas()->setMouseTracking(true);
     plot_->canvas()->installEventFilter(this);
@@ -505,10 +665,13 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
     controls->addWidget(reduce_);
     controls->addWidget(everyLayer_);
     controls->addWidget(layerColors_);
+    controls->addWidget(targets_);
     controls->addWidget(delete_);
     controls->addWidget(clear_);
     controls->addWidget(grey);
     controls->addStretch(1);
+    controls->addWidget(new QLabel(tr("Plot against:")));
+    controls->addWidget(alongBox_);
     controls->addWidget(copy_);
     controls->addWidget(export_);
     auto* layout = new QVBoxLayout(this);
@@ -518,7 +681,7 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
     splitter->addWidget(list_);
     splitter->addWidget(plot_);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({200, 600});
+    splitter->setSizes({320, 600});
     layout->addWidget(splitter, 1);
     layout->addWidget(info_);
 
@@ -537,7 +700,7 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
         QAction* fft = menu.addAction(name.isEmpty() ? tr("FFT of Line") : tr("FFT of %1").arg(name), this,
                                       [this, name] { emit fftRequested(name); });
         QAction* separate = menu.addAction(tr("Make Separate Lines"), this, [this, index] { model_->separate(index); });
-        separate->setToolTip(tr("Turn its copies on other layers into lines of their own"));
+        separate->setToolTip(tr("Turn its copies on other layers and targets into lines of their own"));
         separate->setEnabled(index >= 0 && !model_->line(index)->copies.empty());
         colour->setEnabled(index >= 0);
         remove->setEnabled(index >= 0);
@@ -566,11 +729,15 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
     connect(reduce_, &QComboBox::currentIndexChanged, this, [this](int r) {
         editSelected([r](CutLine& l) { l.reduce = r == 1 ? fv::ProfileReduce::Median : fv::ProfileReduce::Mean; });
     });
+    connect(alongBox_, &QComboBox::currentIndexChanged, this, [this](int i) { setAlong(i == 1 ? Along::Image : Along::Distance); });
     connect(everyLayer_, &QCheckBox::toggled, this, [this](bool on) {
         editSelected([on](CutLine& l) { l.everyLayer = on; });
     });
     connect(layerColors_, &QCheckBox::toggled, this, [this](bool on) {
         editSelected([on](CutLine& l) { l.layerColors = on; });
+    });
+    connect(targets_, &fv::ui::TargetPicker::pickedChanged, this, [this](const std::vector<QString>& targets) {
+        editSelected([&](CutLine& l) { l.targets = targets; });
     });
     connect(delete_, &QToolButton::clicked, this, &Panel::deleteSelected);
     connect(clear_, &QToolButton::clicked, model_, &Model::clear);
@@ -583,6 +750,12 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
         if (relisted) rebuild();
     });
     connect(model_, &Model::profilesChanged, this, &Panel::updatePlot);
+    connect(model_, &Model::axesChanged, this, [this] {
+        if (along_ != Along::Image) return;
+        updatePlot();
+        plot_->navigator()->reset();   // a zoom was to positions on the old ones
+    });
+    alongBox_->setCurrentIndex(QSettings().value(kAlongKey, false).toBool() ? 1 : 0);
     rebuild();
 }
 
@@ -604,6 +777,11 @@ void Panel::rebuild() {
             item->setText(0, l.name);
             item->setCheckState(1, l.onImage ? Qt::Checked : Qt::Unchecked);
             item->setCheckState(2, l.inPlot ? Qt::Checked : Qt::Unchecked);
+            QFont font = list_->font();
+            font.setItalic(l.targets.empty());
+            item->setFont(3, font);
+            item->setText(3, fv::ui::TargetPicker::label(l.target, l.closed));
+            item->setToolTip(3, item->text(3));
             const int copies = static_cast<int>(l.copies.size());
             const bool opened = item->childCount() == 0 && copies > 0;
             while (item->childCount() > copies) delete item->takeChild(item->childCount() - 1);
@@ -616,6 +794,8 @@ void Panel::rebuild() {
                 QTreeWidgetItem* child = item->child(c);
                 child->setIcon(0, fv::ui::CurveList::swatch(copy.color));
                 child->setText(0, copy.name);
+                child->setText(3, fv::ui::TargetPicker::label(copy.target, copy.closed));
+                child->setToolTip(3, child->text(3));
                 child->setData(0, Qt::UserRole, copy.key);
                 child->setCheckState(2, l.unplotted.count(copy.key) > 0 ? Qt::Unchecked : Qt::Checked);
             }
@@ -665,7 +845,8 @@ void Panel::showSelected() {
     }
     width_->setEnabled(l);
     reduce_->setEnabled(l);
-    everyLayer_->setEnabled(l);
+    targets_->setEnabled(l);
+    targets_->setTargets(openTargets_, l ? l->targets : std::vector<QString>{});
     layerColors_->setEnabled(l && l->everyLayer);
     delete_->setEnabled(l);
     clear_->setEnabled(!model_->lines().empty());
@@ -734,8 +915,14 @@ void Panel::setOnScreen(bool on) {
     greyLines();
 }
 
+void Panel::setTargets(std::vector<QString> open) {
+    openTargets_ = std::move(open);
+    const CutLine* l = model_->line(model_->selected());
+    targets_->setTargets(openTargets_, l ? l->targets : std::vector<QString>{});
+}
+
 void Panel::greyLines() {
-    std::set<Tool::Part> parts;
+    std::set<Tool::Index> parts;
     const auto& lines = model_->lines();
     for (int i = 0; onScreen_ && fv::ui::SeriesPlot::greyOthers() && i < static_cast<int>(lines.size()); ++i)
         for (int c = -1; c < static_cast<int>(lines[static_cast<std::size_t>(i)].copies.size()); ++c)
@@ -743,10 +930,31 @@ void Panel::greyLines() {
     tool_->setStandOut(parts.empty() ? std::nullopt : std::optional(std::move(parts)));   // none selected: none greyed
 }
 
+void Panel::updateEveryLayer() {
+    const CutLine* l = model_->line(model_->selected());
+    const bool alone = l && l->layers == 1;
+    everyLayer_->setEnabled(l && (!alone || l->everyLayer));   // ticked, it can still be unticked
+    everyLayer_->setToolTip(alone ? tr("There is only one visible layer, so no other to repeat the line on. If the file has "
+                                       "more images, Image ▸ Show All HDUs as Mosaic (Ctrl+M) shows them together")
+                                  : tr("Repeat the line on every other visible layer (amplifier or detector), at the same "
+                                       "place counted from the first pixel read"));
+}
+
+void Panel::setAlong(Along along) {
+    if (along == along_) return;
+    along_ = along;
+    QSettings().setValue(kAlongKey, along == Along::Image);
+    tool_->setArrows(along == Along::Distance);   // otherwise the way it runs says nothing
+    tool_->setMarkers({});
+    updatePlot();
+    plot_->navigator()->reset();   // a zoom was to positions of the other kind
+}
+
 void Panel::updatePlot() {
     const auto& lines = model_->lines();
     std::vector<fv::ui::PlotCurve> curves;
     bool plotted = false;
+    QStringList axes;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const CutLine& l = lines[i];
         const auto add = [&](const fv::Series& series, const QColor& color, bool shown, int copy) {
@@ -754,14 +962,19 @@ void Panel::updatePlot() {
             curves.back().smooth = true;
             curves.back().selected = standsOut(static_cast<int>(i), copy);
             plotted = plotted || (shown && series.size() > 0);
+            const QString axis = QString::fromStdString(series.x.label());
+            if (shown && !axes.contains(axis)) axes << axis;
         };
-        add(profileSeries(l), l.color, l.inPlot, -1);
+        add(profileSeries(l, nullptr, along_), l.color, l.inPlot, -1);
         for (std::size_t c = 0; c < l.copies.size(); ++c)
-            add(profileSeries(l, &l.copies[c]), l.copies[c].color, l.inPlot && l.unplotted.count(l.copies[c].key) == 0,
+            add(profileSeries(l, &l.copies[c], along_), l.copies[c].color, l.inPlot && l.unplotted.count(l.copies[c].key) == 0,
                 static_cast<int>(c));
     }
+    if (axes.isEmpty()) axes << (along_ == Along::Image ? tr("x or y [px]") : tr("distance along line [px]"));
+    plot_->setAxisTitle(QwtAxis::XBottom, axes.join(QStringLiteral(", ")));
     plot_->setCurves(std::move(curves));
     greyLines();
+    updateEveryLayer();
     copy_->setEnabled(plotted);
     export_->setEnabled(plotted);
 
@@ -782,7 +995,7 @@ void Panel::updatePlot() {
     for (const Copy& c : l->copies) {
         if (c.key == picked) copy = &c;
         if (!c.error.isEmpty()) {
-            info_->setText(tr("%1, %2: %3").arg(l->name, c.name, c.error));
+            info_->setText(tr("%1: %2").arg(partName(*l, &c), c.error));
             return;
         }
     }
@@ -791,7 +1004,7 @@ void Panel::updatePlot() {
     std::size_t valid = 0;
     for (std::uint32_t c : profile.count) valid += c > 0 ? 1 : 0;
     QString text = tr("%1: (%2, %3) → (%4, %5), length %6 px, %7 samples (%8 with data), width %9 px (%10)")
-                       .arg(copy ? tr("%1, %2").arg(l->name, copy->name) : l->name)
+                       .arg(partName(*l, copy))
                        .arg(p0.x())
                        .arg(p0.y())
                        .arg(p1.x())
@@ -801,33 +1014,45 @@ void Panel::updatePlot() {
                        .arg(valid)
                        .arg(l->width)
                        .arg(reduceName(l->reduce));
-    if (l->everyLayer && !copy)
-        text += l->layer.isEmpty()     ? tr("; not on a layer, so not repeated")
-                : l->copies.empty()    ? tr("; no other layer to repeat it on")
-                                       : tr("; drawn on %1 and repeated on %2 more").arg(l->layer).arg(l->copies.size());
+    if (copy ? copy->closed : l->closed) text += tr("; its target is closed: this is its last profile");
+    const auto repeated = std::count_if(l->copies.begin(), l->copies.end(), [&](const Copy& c) {
+        return c.layer && (l->targets.empty() || c.target == l->target);
+    });
+    if (l->everyLayer && !copy && !l->closed) {   // why nothing came of it, before the rest
+        if (repeated > 0) text += tr("; drawn on %1 and repeated on %2 more").arg(l->layer).arg(repeated);
+        else if (l->layers == 1) text = tr("Not repeated: there is no other layer (Ctrl+M shows all HDUs as a mosaic). ") + text;
+        else if (l->layer.isEmpty()) text = tr("Not repeated: the line is not on a layer. ") + text;
+    }
     info_->setText(text);
 }
 
 bool Panel::eventFilter(QObject* watched, QEvent* event) {
     if (watched == plot_->canvas()) {
         if (event->type() == QEvent::MouseMove && static_cast<QMouseEvent*>(event)->buttons() == Qt::NoButton) {
-            // Mark the point under the plot cursor on every line plotted that is as long.
-            const double d =
-                std::max(0.0, plot_->invTransform(QwtAxis::XBottom, static_cast<QMouseEvent*>(event)->position().x()));
+            // Mark the point under the plot cursor on every line plotted that reaches it.
+            const double at = plot_->invTransform(QwtAxis::XBottom, static_cast<QMouseEvent*>(event)->position().x());
+            const auto along = [&](const CutLine& l, const Part& part, double len) {   // 0 at its start, 1 at its end
+                if (along_ == Along::Distance) return std::max(0.0, at) / len;
+                const bool x = alongX(part.p0, part.p1);
+                const ImageAxes& axes = part.copy < 0 ? l.axes : l.copies[static_cast<std::size_t>(part.copy)].axes;
+                const ImageAxis& axis = x ? axes.x : axes.y;
+                const double from = axis.at(x ? part.p0.x() : part.p0.y()), to = axis.at(x ? part.p1.x() : part.p1.y());
+                return (at - from) / (to - from);
+            };
             std::vector<Tool::Marker> markers;
             const auto& lines = model_->lines();
             for (std::size_t i = 0; i < lines.size(); ++i) {
                 const CutLine& l = lines[i];
                 const double len = length(l);
-                if (!l.inPlot || !l.onImage || len <= 0.0 || d > len) continue;
-                const auto mark = [&](QPointF p0, QPointF p1, int copy, const QColor& color) {
-                    const bool grey = tool_->standOut() && tool_->standOut()->count({static_cast<int>(i), copy}) == 0;
-                    markers.push_back({p0 + d / len * (p1 - p0), grey ? fv::ui::SeriesPlot::greyOnImage() : color});
-                };
-                mark(l.p0, l.p1, -1, l.color);
-                for (std::size_t c = 0; c < l.copies.size(); ++c)
-                    if (l.unplotted.count(l.copies[c].key) == 0)
-                        mark(l.copies[c].p0, l.copies[c].p1, static_cast<int>(c), l.copies[c].color);
+                if (!l.inPlot || !l.onImage || len <= 0.0) continue;
+                for (const Part& part : tool_->parts(l)) {
+                    if (part.copy >= 0 && l.unplotted.count(l.copies[static_cast<std::size_t>(part.copy)].key) > 0) continue;
+                    const double t = along(l, part, len);
+                    if (t < 0.0 || t > 1.0) continue;
+                    const bool grey = tool_->standOut() && tool_->standOut()->count({static_cast<int>(i), part.copy}) == 0;
+                    markers.push_back(
+                        {part.p0 + t * (part.p1 - part.p0), grey ? fv::ui::SeriesPlot::greyOnImage() : part.color});
+                }
             }
             tool_->setMarkers(std::move(markers));
         } else if (event->type() == QEvent::Leave) {
@@ -841,6 +1066,7 @@ bool Panel::eventFilter(QObject* watched, QEvent* event) {
 
 void Plugin::initialize(fv::ui::PluginHost& host) {
     host_ = &host;
+    model_.setParent(this);
     task_ = new fv::ui::LatestTask(this);
     tool_ = new Tool(&model_, this);
     host.addCanvasTool(tool_);
@@ -868,14 +1094,35 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     // The panel's own shortcut, beside L for drawing (as Ctrl+R / Ctrl+Shift+R
     // pair Regions and ROIs; Ctrl+L is Layers).
     dock->toggleViewAction()->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
-    // Show the plot when the first line is drawn.
+    // Show the plot when a line is added; one being drawn, once it is
+    // finished: the panel takes room from the image, which would move under
+    // the mouse.
     connect(&model_, &Model::changed, this, [this, dock, count = std::size_t{0}]() mutable {
-        if (model_.lines().size() > count && !dock->isVisible()) dock->show();
+        if (model_.lines().size() > count && !tool_->isDrawing() && !dock->isVisible()) dock->show();
         count = model_.lines().size();
+    });
+    connect(tool_, &Tool::lineDrawn, dock, [dock] {
+        if (!dock->isVisible()) dock->show();
     });
 
     connect(&model_, &Model::changed, this, &Plugin::scheduleProfiles);
-    connect(&host, &fv::ui::PluginHost::dataChanged, this, &Plugin::scheduleProfiles);
+    const auto shown = [this] {
+        tool_->setTarget(host_->shownTarget());
+        scheduleProfiles();
+    };
+    connect(&host, &fv::ui::PluginHost::dataChanged, this, shown);
+    connect(&host, &fv::ui::PluginHost::currentViewChanged, this, shown);
+    connect(&host, &fv::ui::PluginHost::axesChanged, this, &Plugin::refreshAxes);
+    connect(&host, &fv::ui::PluginHost::targetsChanged, this, [this, panel] {
+        panel->setTargets(host_->targets());
+        targetsChanged();
+    });
+    connect(&host, &fv::ui::PluginHost::targetRenamed, this, [this](const QString& from, const QString& to) {
+        model_.renameTarget(from, to);
+        targetsChanged();
+    });
+    panel->setTargets(host.targets());
+    tool_->setTarget(host.shownTarget());
 
     // Python: viewer.call_plugin("cutline", "get") -> lines and their profiles.
     host.addRemoteMethod("cutline", "get", [this](const QJsonObject&) {
@@ -890,7 +1137,9 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
                 addArray(result, n + ".value", c.profile.value);
                 addArray(result, n + ".x", c.profile.x);
                 addArray(result, n + ".y", c.profile.y);
-                copies.append(QJsonObject{{"layer", c.name},
+                copies.append(QJsonObject{{"layer", c.layer ? c.name : c.under},
+                                          {"target", c.target.isEmpty() ? l.target : c.target},
+                                          {"closed", c.closed},
                                           {"x0", c.p0.x()},
                                           {"y0", c.p0.y()},
                                           {"x1", c.p1.x()},
@@ -910,6 +1159,9 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
                                      {"every_layer", l.everyLayer},
                                      {"color_by_layer", l.layerColors},
                                      {"layer", l.layer},
+                                     {"target", l.target},
+                                     {"closed", l.closed},
+                                     {"targets", QJsonArray::fromStringList({l.targets.begin(), l.targets.end()})},
                                      {"copies", copies}});
             const std::string n = l.name.toStdString();
             addArray(result, n + ".distance", l.profile.distance);
@@ -939,94 +1191,197 @@ void Plugin::ensureProfiles() {
     if (profilesQueued_ || task_->busy()) computeProfiles(true);
 }
 
+void Plugin::targetsChanged() {
+    tool_->setTarget(host_->shownTarget());
+    std::map<QString, QByteArray> now;
+    for (const CutLine& l : model_.lines())
+        for (const QString& t : l.targets) now[t] = host_->targetStamp(t);
+    refreshAxes();   // set by hand, they change without the pixels
+    if (now == stamps_) return;   // those that follow the view hear of it by dataChanged()
+    scheduleProfiles();
+}
+
 void Plugin::placeCopies() {
-    const fv::Frame& frame = host_->frame();
-    const auto& layers = frame.layers();
     bool any = false, relisted = false;
+    const QString shown = host_->shownTarget().isEmpty() ? host_->displayName() : host_->shownTarget();
     for (int i = 0; i < static_cast<int>(model_.lines().size()); ++i) {
-        const CutLine& l = *model_.line(i);
-        any = any || l.everyLayer || !l.copies.empty();
-        std::optional<std::size_t> drawnOn;
-        if (l.everyLayer) drawnOn = layerUnder(frame, l);
+        const CutLine l = *model_.line(i);
+        any = any || !l.targets.empty() || l.everyLayer || !l.copies.empty() || l.target != shown;
         std::vector<Copy> copies;
-        for (std::size_t j = 0; drawnOn && j < layers.size(); ++j) {
-            if (j == *drawnOn || !layers[j].visible || !layers[j].hasPixels()) continue;
-            const fv::Affine2D place = fv::sameScanPlace(layers[*drawnOn], layers[j]);
-            const auto moved = [&](QPointF p) {
-                const auto [x, y] = place.apply(p.x(), p.y());
-                return QPointF(x, y);
-            };
-            Copy c;
-            c.layer = j;
-            c.key = QString::fromStdString(fv::turnKey(layers[j], j));
-            c.name = layerName(layers[j], j);
-            c.p0 = moved(l.p0);
-            c.p1 = moved(l.p1);
-            c.color = l.layerColors ? copyColor(l.color, j) : l.color;
-            copies.push_back(std::move(c));
+        QString onLayer;
+        std::size_t visible = 0;
+        // Its copies on one target: the first's go with the line itself.
+        const auto place = [&](const fv::Frame& frame, const QString& target, bool first, const QColor& color, std::size_t n) {
+            const auto& layers = frame.layers();
+            visible = std::max(visible, static_cast<std::size_t>(std::count_if(layers.begin(), layers.end(), [](const fv::Layer& x) {
+                                   return x.visible && x.hasPixels();
+                               })));
+            std::optional<std::size_t> drawnOn;
+            if (l.everyLayer) drawnOn = layerUnder(frame, l);
+            if (drawnOn) (first ? onLayer : copies.back().under) = layerName(layers[*drawnOn], *drawnOn);
+            for (std::size_t j = 0; drawnOn && j < layers.size(); ++j) {
+                if (j == *drawnOn || !layers[j].visible || !layers[j].hasPixels()) continue;
+                const fv::Affine2D to = fv::sameScanPlace(layers[*drawnOn], layers[j]);
+                const auto moved = [&](QPointF p) {
+                    const auto [x, y] = to.apply(p.x(), p.y());
+                    return QPointF(x, y);
+                };
+                Copy c;
+                c.target = target;
+                c.layer = j;
+                c.key = copyKey(QString::fromStdString(fv::turnKey(layers[j], j)), target);
+                c.name = layerName(layers[j], j);
+                c.p0 = moved(l.p0);
+                c.p1 = moved(l.p1);
+                c.color = l.layerColors ? fv::ui::CurveList::companionColor(l.color, n * layers.size() + j) : color;
+                copies.push_back(std::move(c));
+            }
+        };
+        if (l.targets.empty()) {
+            place(host_->frame(), {}, true, l.color, 0);
+            model_.setLayers(i, visible);
+            relisted = model_.setPlaces(i, shown, false, onLayer, std::move(copies)) || relisted;
+            continue;
         }
-        relisted = model_.setCopies(i, drawnOn ? layerName(layers[*drawnOn], *drawnOn) : QString(), std::move(copies)) || relisted;
+        bool closed = false;
+        for (std::size_t n = 0; n < l.targets.size(); ++n) {
+            const QString& target = l.targets[n];
+            const auto view = host_->target(target);
+            const QColor color = n == 0 ? l.color : fv::ui::CurveList::companionColor(l.color, n - 1);
+            if (n > 0) {   // at the same pixels
+                Copy c;
+                c.target = target;
+                c.key = copyKey({}, target);
+                c.name = target;
+                c.p0 = l.p0;
+                c.p1 = l.p1;
+                c.color = color;
+                c.closed = !view;
+                copies.push_back(std::move(c));
+            }
+            if (view) {
+                place(view->frame, target, n == 0, color, n);
+                continue;
+            }
+            if (n == 0) {
+                closed = true;
+                onLayer = l.layer;
+            }
+            for (const Copy& old : l.copies)   // on its layers, as they were
+                if (old.target == target && old.layer) {
+                    copies.push_back(old);
+                    copies.back().closed = true;
+                }
+        }
+        model_.setLayers(i, visible);
+        relisted = model_.setPlaces(i, l.targets.front(), closed, onLayer, std::move(copies)) || relisted;
     }
+    refreshAxes();
     if (any) emit model_.copiesChanged(relisted);
+}
+
+void Plugin::refreshAxes() {
+    const bool wanted = host_->imageView()->worldAxes();   // View ▸ Axes
+    const auto of = [wanted](const fv::FrameWorld& world) {   // as ImageView labels its canvas
+        ImageAxes axes;
+        const auto info = world.axes();
+        if (!wanted || !world.axisAligned() || info.size() < 2) return axes;
+        const fv::Affine2D map = *world.linearMap();
+        axes.x = {{info[0].name, info[0].unit}, map.a, map.tx};
+        axes.y = {{info[1].name, info[1].unit}, map.d, map.ty};
+        return axes;
+    };
+    std::set<QString> targets;
+    for (const CutLine& l : model_.lines()) targets.insert(l.targets.begin(), l.targets.end());
+    if (!model_.lines().empty()) model_.setAxes({}, of(host_->imageView()->world()));
+    for (const QString& name : targets)   // a closed one keeps its axes with its last profile
+        if (const auto view = host_->target(name)) {
+            const std::vector<fv::WorldLayer> layers = fv::worldLayers(view->frame);
+            model_.setAxes(name, of(fv::resolveWorld(layers, view->world)));
+        }
 }
 
 void Plugin::computeProfiles(bool wait) {
     profilesQueued_ = false;
     placeCopies();
+    struct Source {
+        fv::Frame frame;
+        std::size_t plane = 0;
+    };
     struct Line {
         QString name;
+        QString target;   // empty: what the view shows
         QPointF p0, p1;
         int width;
         fv::ProfileReduce reduce;
         std::optional<std::size_t> layer;   // read on this one only
-        bool copy = false;
+        QString copy;                       // its key; empty: the line itself
+        std::optional<std::size_t> copyLayer;
     };
     struct Out {
         Line line;
         fv::LineProfile profile;
         QString error;
     };
+    std::map<QString, Source> sources;   // those open
+    sources[QString()] = {host_->frame(), host_->plane()};
+    stamps_.clear();
+    for (const CutLine& l : model_.lines())
+        for (const QString& target : l.targets) {
+            if (stamps_.count(target) > 0) continue;
+            stamps_[target] = host_->targetStamp(target);
+            if (auto view = host_->target(target)) sources[target] = {std::move(view->frame), view->plane};
+        }
     std::vector<Line> lines;
     for (const CutLine& l : model_.lines()) {
-        std::optional<std::size_t> own;   // each is one layer's, also where it runs off it
-        if (!l.copies.empty()) own = layerUnder(host_->frame(), l);
-        lines.push_back({l.name, l.p0, l.p1, l.width, l.reduce, own});
-        for (const Copy& c : l.copies) lines.push_back({l.name, c.p0, c.p1, l.width, l.reduce, c.layer, true});
+        const auto add = [&](const QString& target, QPointF p0, QPointF p1, std::optional<std::size_t> layer, const QString& copy) {
+            const auto source = sources.find(target);
+            if (source == sources.end()) return;   // closed: the last profile stays
+            // Repeated on every layer, each is one layer's, also where it runs off it.
+            const auto own = !layer && l.everyLayer ? layerUnder(source->second.frame, l) : layer;
+            lines.push_back({l.name, target, p0, p1, l.width, l.reduce, own, copy, layer});
+        };
+        add(l.targets.empty() ? QString() : l.targets.front(), l.p0, l.p1, std::nullopt, {});
+        for (const Copy& c : l.copies) add(c.target, c.p0, c.p1, c.layer, c.key);
     }
     // Copies only: on a worker thread for a server's target.
-    const auto sample = [lines, frame = host_->frame(), plane = host_->plane()] {
+    const auto sample = [lines, sources] {
         std::vector<Out> out;
-        fv::Frame alone = frame;   // with one layer visible
-        for (fv::Layer& layer : alone.layers()) layer.visible = false;
         for (const Line& l : lines) {
             Out o{l, {}, {}};
-            if (l.layer) alone.layers()[*l.layer].visible = true;
+            const Source& source = sources.at(l.target);
+            fv::Frame frame = source.frame;
+            if (l.layer)
+                for (std::size_t i = 0; i < frame.layers().size(); ++i) frame.layers()[i].visible = i == *l.layer;
             if (!frame.empty()) {
                 try {   // a target on a server: sampled there, and that can fail
-                    o.profile = fv::lineProfile(l.layer ? alone : frame, plane, l.p0.x(), l.p0.y(), l.p1.x(), l.p1.y(), l.width,
-                                                l.reduce);
+                    o.profile = fv::lineProfile(frame, source.plane, l.p0.x(), l.p0.y(), l.p1.x(), l.p1.y(), l.width, l.reduce);
                 } catch (const std::exception& e) {
                     o.error = QString::fromStdString(e.what());
                 }
             }
-            if (l.layer) alone.layers()[*l.layer].visible = false;
             out.push_back(std::move(o));
         }
         return out;
     };
     const auto apply = [this](std::vector<Out> out) {
-        // Lines may have been added or removed meanwhile: match by name.
+        // Lines may have been added, removed or kept to other targets meanwhile: match by name.
         for (Out& o : out)
-            for (int i = 0; i < static_cast<int>(model_.lines().size()); ++i)
-                if (model_.line(i)->name == o.line.name) {
-                    if (o.line.copy) model_.setCopyProfile(i, *o.line.layer, std::move(o.profile), std::move(o.error));
-                    else model_.setProfile(i, std::move(o.profile), std::move(o.error));
-                    break;
-                }
+            for (int i = 0; i < static_cast<int>(model_.lines().size()); ++i) {
+                const CutLine& l = *model_.line(i);
+                if (l.name != o.line.name) continue;
+                if (!o.line.copy.isEmpty()) model_.setCopyProfile(i, o.line.copy, o.line.copyLayer, std::move(o.profile), std::move(o.error));
+                else if (o.line.target == (l.targets.empty() ? QString() : l.targets.front()))
+                    model_.setProfile(i, std::move(o.profile), std::move(o.error));
+                break;
+            }
         emit model_.profilesChanged();
         publishSeries();
     };
-    if (!wait && fv::frameServer(host_->frame())) {
+    const bool remote = std::any_of(lines.begin(), lines.end(), [&](const Line& l) {
+        return fv::frameServer(sources.at(l.target).frame) != nullptr;
+    });
+    if (!wait && remote) {
         task_->run([sample, apply]() -> std::function<void()> {
             return [apply, out = sample()]() mutable { apply(std::move(out)); };
         });
@@ -1052,7 +1407,7 @@ void Plugin::publishSeries() {
             const QString copyId = id + ':' + c.key;
             if (std::find(ids.begin(), ids.end(), copyId) != ids.end()) continue;   // layers of one name
             ids.push_back(copyId);
-            host_->addSeries(copyId, tr("Cut line %1, %2").arg(name, c.name), tr("Cut lines"), [this, name, key = c.key] {
+            host_->addSeries(copyId, tr("Cut line %1").arg(partName(l, &c)), tr("Cut lines"), [this, name, key = c.key] {
                 ensureProfiles();
                 for (const CutLine& line : model_.lines())
                     if (line.name == name)

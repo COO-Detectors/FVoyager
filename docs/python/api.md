@@ -99,6 +99,7 @@ fit together.
 .. autoclass:: fvoyager.Event
 .. autoclass:: fvoyager.PluginInfo
 .. autoexception:: fvoyager.FVoyagerError
+   :members: reportable
 .. autoexception:: fvoyager.RegionFileWarning
 .. autoexception:: fvoyager.MathWarning
 ```

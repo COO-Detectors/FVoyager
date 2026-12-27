@@ -74,7 +74,7 @@ if(FV_BUILD_VIEWER)
   # Archon plugin: .acf parsing, tap lines, the frame layout and tap extraction.
   add_executable(test_archon test_archon.cpp testing.h ${PROJECT_SOURCE_DIR}/plugins/archon/ArchonConfig.cpp)
   target_include_directories(test_archon PRIVATE ${PROJECT_SOURCE_DIR}/plugins/archon)
-  target_link_libraries(test_archon PRIVATE fv::warnings)
+  target_link_libraries(test_archon PRIVATE fv::core fv::warnings)
   add_test(NAME plugins.archon COMMAND test_archon)
 endif()
 
@@ -198,6 +198,25 @@ if(FV_BUILD_VIEWER)
   set_tests_properties(ui.series_plot plugins.plot_panel plugins.table_plot plugins.plot_sources
                        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+  # Plugins stamped for this build, for another one, and not at all: only the
+  # first is loaded, and no code of the others runs. Not in the plugins' folder.
+  foreach(stamp this other none)
+    set(target test_stamp_${stamp})
+    add_library(${target} MODULE stamp_plugin.h stamp_plugin.cpp stamp_plugin.json)
+    set_target_properties(${target} PROPERTIES AUTOMOC ON PREFIX ""
+      LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/stamp_plugins"
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/stamp_plugins")
+    target_link_libraries(${target} PRIVATE fv::ui fv::warnings)
+  endforeach()
+  fv_stamp_plugin(test_stamp_this)
+  fv_stamp_plugin(test_stamp_other VERSION 9.8.7 INTERFACE 0123456789ab)
+  add_executable(test_plugin_stamp test_plugin_stamp.cpp testing.h)
+  target_link_libraries(test_plugin_stamp PRIVATE fv::ui fv::core fv::warnings)
+  target_compile_definitions(test_plugin_stamp PRIVATE FV_PLUGIN_INTERFACE="${FV_PLUGIN_INTERFACE}")
+  add_dependencies(test_plugin_stamp test_stamp_this test_stamp_other test_stamp_none)
+  add_test(NAME ui.plugin_stamp COMMAND test_plugin_stamp $<TARGET_FILE_DIR:test_stamp_this>)
+  set_tests_properties(ui.plugin_stamp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   # The plugins' panels with plots, built from the plugins'
   # sources, in a small window with a PluginHost (panel_fixture.h), offscreen.
   function(fv_panel_test name plugin)
@@ -215,6 +234,12 @@ if(FV_BUILD_VIEWER)
   fv_panel_test(overscan_panel overscan OverscanPlugin.h OverscanPlugin.cpp)
   fv_panel_test(fft_panel fft Fft.h Fft.cpp)
 
+  # The histogram beside the colour bar: what its value axis spans, offscreen.
+  add_executable(test_levels_histogram test_levels_histogram.cpp testing.h)
+  target_link_libraries(test_levels_histogram PRIVATE fv::ui fv::core fv::warnings)
+  add_test(NAME ui.levels_histogram COMMAND test_levels_histogram)
+  set_tests_properties(ui.levels_histogram PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   # The view area (several views in one window), built from the app's source, offscreen.
   add_executable(test_view_area test_view_area.cpp testing.h
                  ${PROJECT_SOURCE_DIR}/src/app/ViewArea.h ${PROJECT_SOURCE_DIR}/src/app/ViewArea.cpp)
@@ -223,6 +248,18 @@ if(FV_BUILD_VIEWER)
   target_link_libraries(test_view_area PRIVATE fv::ui fv::core fv::warnings)
   add_test(NAME ui.view_area COMMAND test_view_area)
   set_tests_properties(ui.view_area PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# Crash reports: messages scrubbed, and nothing done unless started.
+add_executable(test_reporting test_reporting.cpp testing.h)
+target_link_libraries(test_reporting PRIVATE fv::reporting fv::core fv::warnings)
+add_test(NAME reporting.unit COMMAND test_reporting)
+# Real crashes, in builds whose reports go to this computer (see the script).
+if("${FV_SENTRY_DSN_VIEWER} ${FV_SENTRY_DSN_SERVER}" MATCHES "@127\\.0\\.0\\.1:8797/1 .*@127\\.0\\.0\\.1:8797/2")
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME reporting.crashes
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/check_crash_reports.py" "$<TARGET_FILE_DIR:fvoyager-server>")
+  set_tests_properties(reporting.crashes PROPERTIES RUN_SERIAL ON TIMEOUT 240)
 endif()
 
 # Headless server the Python client tests run against.
@@ -261,6 +298,11 @@ add_executable(test_profile test_profile.cpp testing.h)
 target_link_libraries(test_profile PRIVATE fv::core fv::warnings)
 target_compile_definitions(test_profile PRIVATE FV_PROFILES_DIR="${PROJECT_SOURCE_DIR}/profiles")
 add_test(NAME core.profile COMMAND test_profile)
+
+# Files as they are shown: placed, labelled and corrected by their profile.
+add_executable(test_file_load test_file_load.cpp testing.h)
+target_link_libraries(test_file_load PRIVATE fv::core fv::cfitsio fv::warnings)
+add_test(NAME core.file_load COMMAND test_file_load)
 
 # Locale-independent number parsing, with the strtod_l fallback that Apple's
 # libc++ needs forced on (src/core/ParseNumber.h is internal to fvcore).

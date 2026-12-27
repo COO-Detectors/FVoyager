@@ -280,6 +280,28 @@ def _fits(path, extensions):
     path.write_bytes(out)
 
 
+def test_profiles(viewer, files):
+    image = ramp(4, 5)
+    np.save(files / "half_1.npy", image)
+    np.save(files / "plain.npy", image)
+
+    t = viewer.open_file(files / "half_1.npy")
+    assert t.info().profile == "half" and t.info().profile_notes == []
+    np.testing.assert_allclose(t.data(), image / 2)
+    t = viewer.open_file(files / "half_1.npy", profile=False)
+    assert t.info().profile == ""
+    np.testing.assert_array_equal(t.data(), image)
+    assert viewer.open_file(files / "half_1.npy").info().profile == ""   # as it was
+    assert viewer.open_file(files / "half_1.npy", profile=True).info().profile == "half"
+
+    t = viewer.open_file(files / "plain.npy")
+    assert t.info().profile == ""
+    t = viewer.open_file(files / "plain.npy", profile="half")
+    np.testing.assert_allclose(t.data(), image / 2)
+    with pytest.raises(fv.FVoyagerError, match="no instrument profile"):
+        viewer.open_file(files / "plain.npy", profile="other")
+
+
 def test_entries_by_name(viewer, files):
     path = files / "mef.fits"
     _fits(path, {"AMPA": np.full((4, 5), 1, np.int16), "AMPB": np.full((4, 5), 2, np.int16)})
@@ -295,6 +317,8 @@ def test_entries_by_name(viewer, files):
     assert header["EXTNAME"] == "AMPA" and header["NAXIS1"] == "5"
     primary = {k: v for k, v, _ in viewer.read_header(path)}
     assert primary["INSTRUME"] == "TESTCAM"
+    empty = viewer.open_file(path, name="b", hdu=0)   # the primary HDU: no image
+    assert empty.info().hdu == 0 and list(empty.info().layers) == []
     with pytest.raises(fv.FVoyagerError, match="no entry named AMPX"):
         viewer.open_file(path, hdu="AMPX")
     with pytest.raises(fv.FVoyagerError):

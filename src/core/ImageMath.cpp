@@ -26,7 +26,7 @@
 namespace fv::math {
 
 MathError::MathError(const std::string& message, std::size_t begin, std::size_t end)
-    : std::runtime_error(message), begin_(begin), end_(std::max(begin, end)) {}
+    : Failure(message), begin_(begin), end_(std::max(begin, end)) {}
 
 namespace {
 
@@ -93,6 +93,17 @@ std::vector<FunctionDef> makeFunctions() {
     f.push_back({{"clip", "clip(x, low, high)", "x limited to [low, high]", false}, 3, 3, "clamp($1, $0, $2)"});
     f.push_back({{"where", "where(condition, a, b)", "a where the condition holds, else b", false}, 3, 3,
                  "if(($0), ($1), ($2))"});
+    // On whole numbers, as numpy's; NaN for any others (ImageMathKernel.cpp).
+    f.push_back({{"left_shift", "left_shift(x, n)", "x << n: the bits of x moved up by n, x × 2ⁿ", false}, 2, 2,
+                 "fv_shl($0, $1)"});
+    f.push_back({{"right_shift", "right_shift(x, n)", "x >> n: the bits of x moved down by n, x // 2ⁿ", false}, 2, 2,
+                 "fv_shr($0, $1)"});
+    f.push_back({{"bitwise_and", "bitwise_and(x, y)", "the bits set in both x and y", false}, 2, 2, "fv_and($0, $1)"});
+    f.push_back({{"bitwise_or", "bitwise_or(x, y)", "the bits set in x, y or both", false}, 2, 2, "fv_or($0, $1)"});
+    f.push_back({{"bitwise_xor", "bitwise_xor(x, y)", "the bits set in only one of x and y", false}, 2, 2,
+                 "fv_xor($0, $1)"});
+    f.push_back({{"bitwise_not", "bitwise_not(x)", "every bit of x flipped, as a signed number: -x - 1", false}, 1, 1,
+                 "fv_not($0)"});
     auto reduction = [&](const std::string& name, Reduce r, const std::string& help, bool nan, int args = 1,
                          const std::string& extra = "") {
         const std::string sig = name + "(x" + extra + ", axis=None" +
@@ -266,7 +277,7 @@ std::vector<Token> tokenize(std::string_view s) {
             ++i;
             add(TokenKind::Comma, b, i);
         } else {
-            static const char* const ops[] = {"**", "//", "==", "!=", "<=", ">=", "<", ">", "+", "-",
+            static const char* const ops[] = {"**", "//", "<<", ">>", "==", "!=", "<=", ">=", "<", ">", "+", "-",
                                               "*",  "/",  "%",  "^",  "&",  "|",  "~"};
             const char* found = nullptr;
             for (const char* op : ops)
@@ -410,15 +421,23 @@ private:
         return comparison();
     }
     int comparison() {
-        int l = sum();
+        int l = shift();
         for (;;) {
             const Token* t = peek();
             if (!t || t->kind != TokenKind::Operator) return l;
             static const std::set<std::string> cmp{"==", "!=", "<", "<=", ">", ">="};
             if (!cmp.count(t->text)) return l;
             ++pos_;
-            l = binary(t->text, l, sum());
+            l = binary(t->text, l, shift());
         }
+    }
+    int shift() {   // below + and -, above comparisons, as in Python
+        int l = sum();
+        while (isOp("<<") || isOp(">>")) {
+            const std::string op = tokens_[pos_++].text;
+            l = binary(op, l, sum());
+        }
+        return l;
     }
     int sum() {
         int l = term();
@@ -988,6 +1007,8 @@ public:
         case Node::Binary: {
             const std::string a = emit(n.args[0]), b = emit(n.args[1]);
             if (n.op == "**") return "(" + a + "^" + b + ")";
+            if (n.op == "<<") return "fv_shl(" + a + ", " + b + ")";
+            if (n.op == ">>") return "fv_shr(" + a + ", " + b + ")";
             if (n.op == "//") return "floor(" + a + "/" + b + ")";
             // Python's modulo: the sign of the divisor.
             if (n.op == "%") return "(" + a + "-" + b + "*floor(" + a + "/" + b + "))";
@@ -1244,13 +1265,13 @@ void run(const Parsed& p, int index, LayerJob& job, const Bound& bound, const Sh
     }
 }
 
-Metadata resultHeader(const Metadata& from, const std::string& expression) {
+Metadata resultHeader(const Metadata& from, const std::string& history) {
     Metadata out;
     // The values are physical numbers now: no scaling or blank value.
     static const std::set<std::string> drop{"BSCALE", "BZERO", "BLANK", "BITPIX"};
     for (const MetadataRecord& r : from.records())
         if (!drop.count(r.key)) out.append(r);
-    out.append({"HISTORY", "", "FVoyager Image Math: " + expression});
+    out.append({"HISTORY", "", history});
     return out;
 }
 
@@ -1339,7 +1360,7 @@ Result evaluate(const Request& request, const Resolver& resolve) {
         });
         Provenance prov;
         prov.hduName = ref.name;
-        auto document = std::make_shared<ImageDocument>(image, resultHeader(ref.metadata(), request.expression), prov);
+        auto document = std::make_shared<ImageDocument>(image, resultHeader(ref.metadata(), "FVoyager Image Math: " + request.expression), prov);
         Layer layer;
         layer.name = ref.name;
         layer.document = std::move(document);
@@ -1357,6 +1378,90 @@ Result evaluate(const Request& request, const Resolver& resolve) {
         result.frame.layers().push_back(std::move(layer));
     }
     return result;
+}
+
+// --- PixelExpression ----------------------------------------------------------
+
+struct PixelExpression::Compiled {
+    std::string kernelText;
+    std::vector<Variable> variables;
+    /// Compiled kernels not in use: compiling costs more than a tile.
+    std::mutex mutex;
+    std::vector<std::unique_ptr<detail::Kernel>> idle;
+
+    std::unique_ptr<detail::Kernel> take() {
+        {
+            const std::lock_guard lock(mutex);
+            if (!idle.empty()) {
+                auto kernel = std::move(idle.back());
+                idle.pop_back();
+                return kernel;
+            }
+        }
+        auto kernel = std::make_unique<detail::Kernel>(kernelText, variables.size());
+        for (std::size_t k = 0; k < variables.size(); ++k) kernel->variable(k) = variables[k].value;
+        return kernel;
+    }
+    void giveBack(std::unique_ptr<detail::Kernel> kernel) {
+        const std::lock_guard lock(mutex);
+        idle.push_back(std::move(kernel));
+    }
+};
+
+PixelExpression::PixelExpression(std::string expression)
+    : text_(std::move(expression)), compiled_(std::make_unique<Compiled>()) {
+    const Parsed parsed = Parser(text_).parse();
+    if (parsed.inputs.empty()) throw MathError("must use x, the image's own values");
+    for (const Input& in : parsed.inputs)
+        if (in.label != "x")
+            throw MathError("can only use x, the image's own values, not " + in.label, in.begin, in.end);
+    for (const Node& n : parsed.nodes) {
+        if (n.kind == Node::Header) throw MathError("cannot use header values", n.begin, n.end);
+        if (!n.layer.empty()) throw MathError("cannot pick layers", n.begin, n.end);
+        if (n.kind == Node::Call && n.reduction)
+            throw MathError("must work pixel by pixel, without mean(), max() and the like", n.begin, n.end);
+    }
+    LayerJob job;
+    job.sources.resize(1);
+    const Bound bound;
+    Emitter emitter(parsed, job, bound);
+    compiled_->kernelText = emitter.emit(parsed.root);
+    compiled_->variables = std::move(emitter.variables);
+    try {
+        compiled_->giveBack(compiled_->take());   // whether it compiles
+    } catch (const std::runtime_error& e) {
+        throw MathError(e.what());
+    }
+}
+
+PixelExpression::~PixelExpression() = default;
+
+void PixelExpression::apply(float* values, std::size_t n) const {
+    std::unique_ptr<detail::Kernel> kernel = compiled_->take();
+    double* x = nullptr;
+    for (std::size_t k = 0; k < compiled_->variables.size(); ++k)
+        if (compiled_->variables[k].kind == Variable::Image) x = &kernel->variable(k);
+    for (std::size_t i = 0; i < n; ++i) {
+        *x = static_cast<double>(values[i]);
+        values[i] = static_cast<float>(kernel->value());
+    }
+    compiled_->giveBack(std::move(kernel));
+}
+
+std::shared_ptr<ImageDocument> PixelExpression::apply(const ImageDocument& image) const {
+    Operand operand;
+    Layer layer;
+    // Only read, and not kept beyond this call.
+    layer.document = std::shared_ptr<ImageDocument>(const_cast<ImageDocument*>(&image), [](ImageDocument*) {});
+    operand.frame.layers().push_back(std::move(layer));
+    const Result result = evaluate({text_, {}, ResultType::Float32},
+                                   [&](const std::string&) { return std::optional<Operand>(operand); });
+    return std::make_shared<ImageDocument>(result.frame.layers().front().document->image(), header(image.metadata()),
+                                           image.provenance());
+}
+
+Metadata PixelExpression::header(const Metadata& from) const {
+    return resultHeader(from, "FVoyager: values changed on loading by the instrument profile: " + text_);
 }
 
 } // namespace fv::math

@@ -5,6 +5,7 @@
 // and evaluated pixel by pixel (ExprTk) per layer, with numpy-style
 // broadcasting and reductions computed first.
 
+#include "fv/core/Error.h"
 #include "fv/core/Frame.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/export.h"
@@ -12,8 +13,8 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,7 +23,7 @@ namespace fv::math {
 
 /// What went wrong, with where in the expression (characters [begin, end)
 /// of the text typed; begin == end: no particular place).
-class FV_CORE_EXPORT MathError : public std::runtime_error {
+class FV_CORE_EXPORT MathError : public Failure {
 public:
     explicit MathError(const std::string& message, std::size_t begin = 0, std::size_t end = 0);
     std::size_t begin() const { return begin_; }
@@ -161,5 +162,33 @@ struct Result {
 
 /// Computes the expression. Throws MathError.
 FV_CORE_EXPORT Result evaluate(const Request& request, const Resolver& resolve);
+
+/// An expression that corrects an image's own values pixel by pixel, the
+/// image being `x`: `x / 65536`. No reductions, header values or other
+/// images, so it can be computed on any part of the image. The result is
+/// float32. Usable from several threads at once.
+class FV_CORE_EXPORT PixelExpression {
+public:
+    /// Throws MathError if `expression` does not parse or is not of this kind.
+    explicit PixelExpression(std::string expression);
+    ~PixelExpression();
+    PixelExpression(const PixelExpression&) = delete;
+    PixelExpression& operator=(const PixelExpression&) = delete;
+
+    const std::string& text() const { return text_; }
+    /// Replaces `n` values; NaN is no data.
+    void apply(float* values, std::size_t n) const;
+    /// The corrected image (all planes; its blank value becomes NaN), with
+    /// header(): a new document of the same file entry.
+    std::shared_ptr<ImageDocument> apply(const ImageDocument& image) const;
+    /// `from` for the corrected values: without scaling and blank value,
+    /// and with a HISTORY card naming the expression.
+    Metadata header(const Metadata& from) const;
+
+private:
+    struct Compiled;
+    std::string text_;
+    std::unique_ptr<Compiled> compiled_;
+};
 
 } // namespace fv::math

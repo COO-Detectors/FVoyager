@@ -150,6 +150,13 @@ struct StretchedHistogram {
     }
 };
 
+/// The values a histogram drawn beside the levels should span so that both
+/// can be seen: the bulk of the pixels (`bulk`, percentiles of the data)
+/// and the levels. Unless one would squash the other: with levels far
+/// wider than the data or away from it, the bulk alone; with levels that
+/// are a sliver of the data, a few widths around them.
+FV_CORE_EXPORT Levels histogramRange(Levels bulk, Levels levels);
+
 /// Samples at most ~maxSamples pixels on a regular grid, like autoLevels,
 /// so it is cheap enough to recompute while the levels are dragged;
 /// maxSamples = 0 uses every pixel.

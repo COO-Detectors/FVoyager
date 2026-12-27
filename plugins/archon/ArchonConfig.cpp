@@ -1,5 +1,7 @@
 #include "ArchonConfig.h"
 
+#include "fv/core/Error.h"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -45,7 +47,7 @@ bool parseNumber(std::string_view text, double& out) {
     return end == s.c_str() + s.size();
 }
 
-[[noreturn]] void bad(const std::string& why) { throw std::invalid_argument(why); }
+[[noreturn]] void bad(const std::string& why) { throw fv::InvalidInput(why); }
 
 } // namespace
 

@@ -121,6 +121,9 @@ public:
     };
     /// Which detector and output a source is; nullopt if unknown.
     std::optional<Slot> slot(const LayoutInput& input) const;
+    /// Whether the profile's `exclude` names it: no part of the focal
+    /// plane, so left out of mosaics (io::LeaveOut); place() then does
+    /// not apply.
     bool excluded(const LayoutInput& input) const;
     /// Where a mosaic would put one source, for the scan order and CCD
     /// sections of a source shown on its own; nullopt if the profile does
@@ -197,7 +200,7 @@ FV_CORE_EXPORT ProfileWorld profileWorld(const Profile& profile);
 struct ProfileDraft {
     std::string id, name, description;
     QJsonObject match;                    ///< `[match]`; empty: chosen by hand only
-    const Profile* base = nullptr;        ///< copies its layout, detector types, sections, group and world
+    const Profile* base = nullptr;        ///< copies its layout, detector types, sections, values, group and world
     std::optional<ViewRecord> defaults;   ///< its trims, turns and hidden layers become `[defaults]`
     std::optional<LinearWorld> world;     ///< a map set by hand: `world.scale` and `world.offset`
 };
@@ -234,6 +237,21 @@ struct FV_CORE_EXPORT ProfileSections {
     /// Nullopt if the profile has no `[sections]`; throws std::runtime_error
     /// ("<id>: sections: what") if it is malformed.
     static std::optional<ProfileSections> of(const Profile& profile);
+};
+
+/// The `[values]` part: an Image Math expression every image of the
+/// instrument's files goes through as it is loaded, `x` being its values
+/// (math::PixelExpression).
+///
+///     [values]
+///     expression = "x / 65536"
+struct FV_CORE_EXPORT ProfileValues {
+    std::string expression;
+
+    /// Nullopt if the profile has no `[values]`; throws std::runtime_error
+    /// ("<id>: values: what") if it is malformed or the expression is not
+    /// one of a pixel's own value.
+    static std::optional<ProfileValues> of(const Profile& profile);
 };
 
 /// The `[labels]` part: short names for a mosaic's layers, drawn in each

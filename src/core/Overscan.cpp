@@ -1,5 +1,7 @@
 #include "fv/core/Overscan.h"
 
+#include "fv/core/Error.h"
+
 #include "PlaneAccess.h"
 
 #include <algorithm>
@@ -170,11 +172,11 @@ std::vector<double> chebyshevFit(const std::vector<double>& t, const std::vector
 
 OverscanModel fitOverscan(const PlaneView& plane, PixelRect overscan, const std::optional<PixelRect>& data,
                           const OverscanOptions& options) {
-    if (!plane.valid()) throw std::invalid_argument("no image");
+    if (!plane.valid()) throw InvalidInput("no image");
     const PixelRect image{0, static_cast<long long>(plane.width) - 1, 0, static_cast<long long>(plane.height) - 1};
     OverscanModel m;
     m.region = overscan.intersected(image);
-    if (m.region.empty()) throw std::invalid_argument("the overscan region is outside the image");
+    if (m.region.empty()) throw InvalidInput("the overscan region is outside the image");
     m.perRow = options.axis == OverscanAxis::Rows ||
                (options.axis == OverscanAxis::Auto && m.region.height() >= m.region.width());
 
@@ -192,7 +194,7 @@ OverscanModel fitOverscan(const PlaneView& plane, PixelRect overscan, const std:
             else m.used.y1 -= options.skip;
         }
         if (m.used.empty())
-            throw std::invalid_argument("skipping " + std::to_string(options.skip) + " " +
+            throw InvalidInput("skipping " + std::to_string(options.skip) + " " +
                                         (m.perRow ? "columns" : "rows") + " leaves no overscan pixels");
     }
 
@@ -208,7 +210,7 @@ OverscanModel fitOverscan(const PlaneView& plane, PixelRect overscan, const std:
         if (constant) all.push_back(v);
         ++m.pixelsUsed;
     });
-    if (m.pixelsUsed == 0) throw std::invalid_argument("the overscan region has no valid pixels");
+    if (m.pixelsUsed == 0) throw InvalidInput("the overscan region has no valid pixels");
     m.lines.resize(perLine.size());
     m.measured.resize(perLine.size());
     m.rejected.assign(perLine.size(), false);
@@ -281,7 +283,7 @@ OverscanModel fitOverscan(const PlaneView& plane, PixelRect overscan, const std:
 }
 
 dip::Image subtractOverscan(const PlaneView& plane, const OverscanModel& model) {
-    if (!plane.valid()) throw std::invalid_argument("no image");
+    if (!plane.valid()) throw InvalidInput("no image");
     using DT = dip::DataType::DT;
     const DT dt = plane.type.dt;
     const bool single = dt == DT::BIN || dt == DT::UINT8 || dt == DT::SINT8 || dt == DT::UINT16 ||

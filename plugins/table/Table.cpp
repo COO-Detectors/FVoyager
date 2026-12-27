@@ -2,6 +2,7 @@
 
 #include "TableModel.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/io/ImageFile.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/plugin/PluginHost.h"
@@ -346,7 +347,7 @@ fv::Series Panel::series() const {
 
 fv::Series Panel::columnSeries(const PlotColumns& columns) const {
     const std::shared_ptr<fv::TableReader> reader = model_->reader();
-    if (!reader) throw std::invalid_argument("no table is shown");
+    if (!reader) throw fv::InvalidInput("no table is shown");
     const auto quantity = [&](std::size_t c) { return fv::Quantity{reader->columns()[c].name, reader->columns()[c].unit}; };
     const std::uint64_t rows = std::min(reader->rowCount(), kMaxSeriesRows);
     fv::Series s;

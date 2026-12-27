@@ -20,6 +20,7 @@
 
 namespace fv {
 class Downsampler;
+class ProfileLibrary;
 class Pyramid;
 } // namespace fv
 
@@ -50,6 +51,10 @@ struct Target {
     /// Made from several files (a whole exposure): all of them, in order,
     /// also while one entry is shown, so the mosaic can come back; else empty.
     std::vector<std::string> mosaicFiles;
+    ProfileUse profile;                     ///< how the file was opened, as to profiles
+    /// The profiles it was opened with, for opening it again; null: the
+    /// store's (setProfiles), or a window's own.
+    std::shared_ptr<const ProfileLibrary> profiles;
     /// Computed by Image Math: its expression and bindings (label -> target);
     /// empty otherwise (cleared when the target is shown anew).
     std::string expression;
@@ -75,6 +80,7 @@ struct FileTarget {
     FrameSettings settings;         ///< trims, turns and world (the profile's map included)
     std::vector<Region> rois;       ///< source "roi"
     std::vector<Region> regions;    ///< added regions (Target::remoteRegions)
+    ProfileUse profile = {};        ///< Target::profile
 };
 
 class FV_CORE_EXPORT TargetStore : public RemoteApi {
@@ -143,6 +149,13 @@ public:
     /// for the turned frame, since header sections turn with their layers.
     static FrameSettingsState describeSettings(const Frame& frame, const FrameSettings& settings,
                                                const std::function<std::vector<Region>(const Frame&)>& regions);
+    /// `frame` turned and trimmed by `settings` (a copy; the pixels are
+    /// shared), and what could not be trimmed. `regions` as above.
+    static Frame frameWithSettings(const Frame& frame, const FrameSettings& settings,
+                                   const std::function<std::vector<Region>(const Frame&)>& regions,
+                                   std::vector<std::string>* trimNotes = nullptr);
+    /// `target`'s frame as a view shows it: turned and trimmed.
+    static Frame frameAsShown(const Target& target);
     /// Checks the parts `settings` has; throws RemoteError(BadRequest).
     static void validateSettings(const FrameSettings& settings);
 
@@ -181,7 +194,8 @@ public:
                          std::optional<int> hdu = std::nullopt) const;
     /// Creates target `name` from a file's frame (or replaces the one of
     /// that name), with the settings, ROIs and regions in `from`; then
-    /// shows it if `display`. Throws RemoteError(BadRequest) for an empty
+    /// shows it if `display`. A target that already shows the same file(s),
+    /// at whichever entry, keeps its own ROIs and regions instead. Throws RemoteError(BadRequest) for an empty
     /// name.
     virtual void addFileFrame(const std::string& name, Frame frame, FileTarget from, bool display = true);
     /// Gives target `from` the name `to`: TargetEvent::Removed for the old
@@ -247,6 +261,8 @@ public:
     /// --root); none (the default): they are Unsupported. Throws
     /// std::runtime_error for a root that is not a directory.
     void setFileRoots(const std::vector<std::filesystem::path>& roots);
+    /// Instrument profiles for files opened by a client that sends none; null: none.
+    void setProfiles(std::shared_ptr<const ProfileLibrary> profiles) { profiles_ = std::move(profiles); }
     const std::vector<std::filesystem::path>& fileRoots() const { return roots_; }
     /// Most entries listFiles returns.
     static constexpr std::size_t kMaxFileEntries = 5000;
@@ -264,9 +280,9 @@ public:
     /// What opening `file` shows, wherever it is opened: the entry named
     /// (as entryOf); else, if `together` and it has several images, all of
     /// them as one frame (nullopt); else its default image; else its first
-    /// table (a catalogue: a target with an empty frame). Throws
-    /// RemoteError(BadRequest) if there is nothing to show, or for an entry
-    /// without an image in a file that has images.
+    /// table. An entry without an image (a table, an HDF5 group) is a target
+    /// with an empty frame, whose header there is to show. Throws
+    /// RemoteError(BadRequest) if there is no such entry, or nothing to show.
     static std::optional<int> entryToOpen(const io::ImageFile& file, const std::optional<int>& hdu,
                                           const std::string& name, bool together);
     /// Inputs resolve as pullFrame does (targets, or the window's file by
@@ -306,7 +322,8 @@ protected:
     virtual std::string resolveFile(const std::string& path) const;
     /// Loads a file for openFile() as a displayed target and returns the
     /// target's name. The command's path comes from resolveFile(), any
-    /// [entry] suffix taken off. Here: without instrument profiles.
+    /// [entry] suffix taken off. Here: with the profiles sent, else those
+    /// the target was opened with, else setProfiles()'s.
     virtual std::string loadFile(const OpenFileCommand& command);
     /// A result was recomputed, or its mathNote or recompute changed, on
     /// the host thread (after showFrame for a new result).
@@ -343,6 +360,7 @@ private:
     std::vector<std::string> keepParts_;
     PluginHandler pluginHandler_;
     std::vector<std::filesystem::path> roots_;   ///< canonical
+    std::shared_ptr<const ProfileLibrary> profiles_;
     TaskRunner taskRunner_;
     bool installing_ = false;   // inside installResult's showFrame
 

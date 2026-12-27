@@ -1,4 +1,5 @@
 #include "AppConfig.h"
+#include "CrashReports.h"
 #include "MainWindow.h"
 #ifdef _WIN32
 #include "WinConsole.h"
@@ -11,6 +12,7 @@
 #include "fv/core/remote/ConnectionFile.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/core/remote/RemoteClient.h"
+#include "fv/reporting/CrashReporter.h"
 #include "fv/ui/BuildInfo.h"
 #include "fv/ui/plugin/PluginManager.h"
 
@@ -150,7 +152,7 @@ int main(int argc, char* argv[]) {
     CLI::App cli{kDescription, "fvoyager"};
     fv::config::CliOptions options;
     std::vector<std::string> files;
-    bool mosaic = false, newWindow = false, noRemote = false, listPlugins = false, versions = false, selfTest = false;
+    bool mosaic = false, newWindow = false, crashTest = false, noRemote = false, listPlugins = false, versions = false, selfTest = false;
     cli.add_option("files", files, "image files to open")->type_name("FILE");
     cli.add_flag("--mosaic", mosaic, "open the files given as one mosaic");
     cli.add_flag("--new-window", newWindow, "start a new viewer even if one is running");
@@ -162,6 +164,7 @@ int main(int argc, char* argv[]) {
     cli.add_flag("--list-plugins", listPlugins, "load the plugins, list them and exit");
     cli.add_flag("--version", versions, "print the versions of FVoyager and its libraries");
     cli.add_flag("--self-test", selfTest, "check that the libraries work, and exit");
+    cli.add_flag("--crash-test", crashTest)->group("");   // hidden: tests crash reports (docs/BUILDING.md)
     fv::config::addConfigOptions(cli, options, config);
     try {
         // CLI11 wants them last first.
@@ -210,6 +213,20 @@ int main(int argc, char* argv[]) {
     // Preferences of earlier versions, kept in QSettings, move to fvoyager.toml.
     const QString migrationError = fv::app::migrateOldSettings();
 
+    // Before the window, whose plugins may crash as they load. Sends nothing
+    // unless the user has agreed.
+    fv::app::applyCrashReports();
+    struct StopReports {
+        ~StopReports() { fv::reporting::stop(); }
+    } const stopReports;
+    if (crashTest) {
+        if (!fv::reporting::running()) {
+            std::cerr << "fvoyager: crash reports are not on (reports.send), or not in this build\n";
+            return 1;
+        }
+        fv::reporting::crashOnPurpose();
+    }
+
     fv::app::MainWindow window;
     if (listPlugins) {   // loads them (needs a display; QT_QPA_PLATFORM=offscreen works)
         int failed = 0;
@@ -248,6 +265,9 @@ int main(int argc, char* argv[]) {
                                  QApplication::translate("main", "Some settings were ignored:\n\n%1")
                                      .arg(problems.join(QLatin1Char('\n'))));
         });
+
+    // Asked once the window is up; it stays usable meanwhile.
+    QTimer::singleShot(0, &window, [&window] { fv::app::askAboutCrashReports(&window); });
 
     return QApplication::exec();
 }
