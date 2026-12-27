@@ -32,7 +32,8 @@ public:
 ```
 
 A plugin with the wrong IID, another `apiVersion` than
-`fv::ui::kPluginApiVersion`, or a missing or duplicate `id` is refused.
+`fv::ui::kPluginApiVersion`, or a missing or duplicate `id` is refused, and
+so is one [built for another FVoyager](#built-for-this-fvoyager).
 Help ▸ Plugins… and `fvoyager --list-plugins` show why.
 
 ## Building
@@ -47,6 +48,25 @@ fv_add_plugin(myplugin SOURCES MyPlugin.h MyPlugin.cpp myplugin.json)
 Plugins must be built against the same FVoyager, Qt and compiler as the
 viewer.
 
+### Built for this FVoyager
+
+`fv_add_plugin()` also stamps the plugin with what it is built against: the
+FVoyager version, and a hash of the public headers (`src/core/include`,
+`src/ui/include`) and the DIPlib and Qwt versions, called the *interface*. The
+viewer reads the stamp before it loads the plugin's code, and refuses a plugin
+whose interface is not its own, or that has no stamp:
+
+```
+built for FVoyager 1.2.0 (interface 0123456789ab), this is 1.3.0 (interface ba9876543210); rebuild the plugin
+```
+
+Only the interface has to be the same. The version changes with every commit
+and is there for the message. After editing a public header, even a comment
+in it, build the plugins as well as the viewer: a plain `cmake --build` does.
+
+For a plugin library you declare yourself with `add_library(… MODULE …)` and
+`AUTOMOC`, call `fv_stamp_plugin(<target>)`.
+
 ## Compatibility
 
 The aim, from version 1.0 on: a plugin's source written for one version
@@ -58,8 +78,9 @@ to the plugin API, but not removed or changed. Until 1.0 anything may change.
   [core API reference](core-api.md). Other headers may change at any time, and
   so may the parts of `PluginHost` that only the viewer calls.
 - **A built plugin** still has to be rebuilt for each FVoyager version, even
-  when its source needs no change. Keeping built plugins working within a major
-  version is a later goal.
+  when its source needs no change; the viewer refuses it when the
+  [interface](#built-for-this-fvoyager) differs. Keeping built plugins working
+  within a major version is a later goal.
 - **CI reports** changes to either, but does not enforce anything yet (see
   *API changes* in [Building](../BUILDING.md)).
 

@@ -198,6 +198,25 @@ if(FV_BUILD_VIEWER)
   set_tests_properties(ui.series_plot plugins.plot_panel plugins.table_plot plugins.plot_sources
                        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+  # Plugins stamped for this build, for another one, and not at all: only the
+  # first is loaded, and no code of the others runs. Not in the plugins' folder.
+  foreach(stamp this other none)
+    set(target test_stamp_${stamp})
+    add_library(${target} MODULE stamp_plugin.h stamp_plugin.cpp stamp_plugin.json)
+    set_target_properties(${target} PROPERTIES AUTOMOC ON PREFIX ""
+      LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/stamp_plugins"
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/stamp_plugins")
+    target_link_libraries(${target} PRIVATE fv::ui fv::warnings)
+  endforeach()
+  fv_stamp_plugin(test_stamp_this)
+  fv_stamp_plugin(test_stamp_other VERSION 9.8.7 INTERFACE 0123456789ab)
+  add_executable(test_plugin_stamp test_plugin_stamp.cpp testing.h)
+  target_link_libraries(test_plugin_stamp PRIVATE fv::ui fv::core fv::warnings)
+  target_compile_definitions(test_plugin_stamp PRIVATE FV_PLUGIN_INTERFACE="${FV_PLUGIN_INTERFACE}")
+  add_dependencies(test_plugin_stamp test_stamp_this test_stamp_other test_stamp_none)
+  add_test(NAME ui.plugin_stamp COMMAND test_plugin_stamp $<TARGET_FILE_DIR:test_stamp_this>)
+  set_tests_properties(ui.plugin_stamp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   # The plugins' panels with plots, built from the plugins'
   # sources, in a small window with a PluginHost (panel_fixture.h), offscreen.
   function(fv_panel_test name plugin)

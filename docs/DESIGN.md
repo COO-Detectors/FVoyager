@@ -2136,6 +2136,26 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   `fv::ui::kPluginApiVersion` (1), a missing or duplicate id. Failures are
   logged and listed in Help ▸ Plugins…; `fvoyager --list-plugins` prints
   them (exit 1 if any failed).
+- **Built for this viewer** (2026-12-27): plugins hold core structs such as
+  `Layer` by value, so one built against other headers may crash.
+  `fv_stamp_plugin()` (called by `fv_add_plugin()`) has moc put two values in
+  the Qt metadata (`-M`), beside the JSON file: `fvoyagerVersion` and
+  `fvoyagerInterface`. `PluginManager` refuses a plugin with another
+  interface, or without one, before any of its code runs, and names both
+  versions.
+  - *The interface* is a hash of every header in `src/core/include` and
+    `src/ui/include` and the DIPlib and Qwt versions, worked out when CMake
+    configures; an edited header configures again. It is stricter than needed
+    (a changed comment counts) but never misses a layout or virtual function
+    that changed in a header.
+  - *Not the version from git:* it changes with every commit, so building
+    only the viewer would refuse plugins that still fit, and it stays the same
+    while headers are edited, the case a developer meets most.
+  - *Stamping again:* AUTOMOC does not run moc when only its options change,
+    so a changed stamp also removes the target's AUTOMOC timestamp. Each new
+    version thus runs moc for, and links, every plugin again.
+  - *Not covered:* the compiler and its options. Qt itself refuses a plugin
+    built with a newer Qt, and on Windows debug against release.
 - **Search path:** `$FV_PLUGIN_PATH` (':'-separated; ';' on Windows), then
   relative to the executable: the build tree's `../lib/fvoyager/plugins`,
   then the install's `<LIBDIR>/fvoyager/plugins`, `plugins` on Windows.
@@ -2993,9 +3013,8 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     same report lists what breaks it. Nearly every change to `Frame.h` does:
     plugins hold `Layer`, `Series` and other structs by value, so any new
     field changes a size they were compiled with.
-  - *Open:* the loader does not notice this. `apiVersion` is the same for
-    every version so far, so a plugin built for another version is loaded and
-    may crash. It needs a stamp of the version it was built with.
+  - Until then the loader refuses a plugin built against another interface
+    ("Built for this viewer", above).
   - *Open:* external plugins need the headers and a CMake package installed.
     `CanvasView` and `ImageView`, which `PluginHost` hands out, are not in the
     surface; decide that when the package is made.
