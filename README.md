@@ -1,5 +1,11 @@
 <p align="center"><img src="data/icons/fvoyager-logo.svg" alt="FVoyager" width="480"></p>
 
+<p align="center">
+  <a href="https://github.com/weatherhead99/FVoyager/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/weatherhead99/FVoyager/ci.yml?branch=main&amp;label=tests" alt="Tests"></a>
+  <a href="https://github.com/weatherhead99/FVoyager/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fweatherhead99%2FFVoyager%2Fbadges%2Fcoverage.json" alt="Coverage"></a>
+  <a href="https://github.com/weatherhead99/FVoyager/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fweatherhead99%2FFVoyager%2Fbadges%2Fapi.json" alt="API changes"></a>
+</p>
+
 ## Intro
 
 FVoyager is a viewer for scientific detector images: FITS, HDF5 and live data from Python and Jupyter.
@@ -78,6 +84,6 @@ There are a few more to come, but the above are already implemented at least in 
 ## More documentation (warning AI slop)
 
 
-- [The manual](docs/index.md) (built as web pages with Sphinx: see [Building the manual](docs/BUILDING.md#building-the-manual))
+- [The manual](https://weatherhead99.github.io/FVoyager/) (built as web pages with Sphinx: see [Building the manual](docs/BUILDING.md#building-the-manual))
 - [Building FVoyager](docs/BUILDING.md)
 - [Design](docs/DESIGN.md)

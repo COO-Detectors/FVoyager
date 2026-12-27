@@ -282,6 +282,11 @@ mkdir -p coverage && gcovr -f src/ -f plugins/ --html-details coverage/index.htm
 CI shows the totals in the run's summary and keeps the report as the
 *coverage* artifact. No minimum is asked for.
 
+After each successful *Checks* job on `main`, `tools/badges.py` turns the
+coverage and the [API report](#api-changes) into the README's badges. CI
+commits them to the branch `badges`, where shields.io reads them. The API
+badge is about the latest change to `main` only.
+
 **clang-tidy** reads the C++ code for likely bugs, with the checks chosen in
 `.clang-tidy`. It needs the `linux-checks` build, for the compiler flags and
 the generated files. In a pull request CI checks only the sources it changes:

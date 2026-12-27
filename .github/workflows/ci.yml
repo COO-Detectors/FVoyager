@@ -124,7 +124,8 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           mkdir -p coverage
-          .venv/bin/gcovr -j "$(nproc)" -f src/ -f plugins/ --html-details coverage/index.html --txt coverage/summary.txt
+          .venv/bin/gcovr -j "$(nproc)" -f src/ -f plugins/ --html-details coverage/index.html --txt coverage/summary.txt \
+            --json-summary coverage/summary.json
           {
             echo "### C++ coverage"; echo '```'; tail -n 4 coverage/summary.txt; echo '```'
             echo "### Python coverage"; echo '```'; grep -E '^(Name|src|python|TOTAL)' python-coverage.txt || true; echo '```'
@@ -184,7 +185,7 @@ jobs:
           GRIFFE: .venv/bin/griffe
         # The checkout is a merge into the base branch, or main's own commit:
         # either way its first parent is what it is added to.
-        run: tools/api_report.sh HEAD^1 plugin-api/main plugin-api/new | tee -a "$GITHUB_STEP_SUMMARY"
+        run: tools/api_report.sh HEAD^1 plugin-api/main plugin-api/new | tee -a api-report.md "$GITHUB_STEP_SUMMARY"
 
       - name: Replace main's plugin API
         id: keep
@@ -198,6 +199,52 @@ jobs:
         with:
           path: plugin-api/main
           key: plugin-api-${{ github.sha }}
+
+      - name: The README's badges
+        id: badges
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: tools/badges.py coverage/summary.json python-coverage.txt api-report.md badges
+
+      - uses: actions/upload-artifact@v4
+        if: steps.badges.outcome == 'success'
+        with:
+          name: badges
+          path: badges
+
+  # What shields.io reads for the README's coverage and API badges, on a branch
+  # of its own. A job of its own too, as only this one may write to the repository.
+  badges:
+    name: Publish the README's badges
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: badges
+          path: new
+
+      - name: Commit them to the branch "badges"
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q -b badges branch
+          cd branch
+          git remote add origin "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          if [ -n "$(git ls-remote --heads origin badges)" ]; then
+            git fetch -q --depth 1 origin badges
+            git reset -q --hard FETCH_HEAD
+          fi
+          cp ../new/*.json .
+          git add -A
+          if git diff --cached --quiet; then echo "Unchanged."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Badges for ${GITHUB_SHA::7}"
+          git push -q origin badges
 
   windows:
     name: Windows (MSVC, Conan)
