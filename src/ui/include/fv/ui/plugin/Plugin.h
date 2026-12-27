@@ -19,6 +19,8 @@
 // actions, canvas tools and methods for the remote (Python) API. Plugins
 // must be built against the same FVoyager, Qt and compiler as the app.
 
+#include "fv/ui/export.h"
+
 #include <QtPlugin>
 
 namespace fv::ui {
@@ -31,9 +33,11 @@ inline constexpr int kPluginApiVersion = 1;
 
 #define FV_PLUGIN_IID "org.fvoyager.Plugin/1"
 
-class Plugin {
+class FV_UI_EXPORT Plugin {
 public:
-    virtual ~Plugin() = default;
+    // Defined in the library, so that the library describes this class and
+    // CI can compare it between versions (docs/BUILDING.md, "API changes").
+    virtual ~Plugin();
     /// Called once after loading, on the GUI thread. The host outlives the
     /// plugin; widgets and tools given to it are owned by the application.
     virtual void initialize(PluginHost& host) = 0;

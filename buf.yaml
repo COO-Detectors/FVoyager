@@ -1,0 +1,9 @@
+# The remote API's schema, compared between versions by CI's Checks job
+# (docs/BUILDING.md, "API changes").
+version: v2
+modules:
+  - path: proto
+breaking:
+  # As strict as "a field is never removed, renumbered or retyped".
+  use:
+    - PACKAGE

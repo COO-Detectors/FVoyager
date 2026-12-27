@@ -2978,6 +2978,27 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
 - On Windows plugins must be built with the same compiler, Qt and DIPlib as
   the application. The SDK is not yet exported as a CMake package for
   out-of-tree plugins (see §12).
+- **Compatibility** (asked for 2026-12-26). From 1.0 on, the source of a
+  plugin written for one version compiles with every later one of the same
+  major version: the API grows, but nothing in it is removed or changed. This
+  stays a report until external plugins are known to exist. The surface is
+  `tools/plugin_surface.h`. CI has ABI Compliance Checker compare the built
+  libraries with those of `main` (`tools/plugin_api.py`; docs/BUILDING.md,
+  "API changes"), beside `buf` for the protocol and `griffe` for the Python
+  API.
+  - It reads the libraries through ABI Dumper, not the headers. From the
+    headers it needs no build, but with GCC 16 it took `vector<string>` for
+    `vector<Affine2D>` and reported changes that were not there.
+  - A stable ABI, so that built plugins keep working, is a lesser goal. The
+    same report lists what breaks it. Nearly every change to `Frame.h` does:
+    plugins hold `Layer`, `Series` and other structs by value, so any new
+    field changes a size they were compiled with.
+  - *Open:* the loader does not notice this. `apiVersion` is the same for
+    every version so far, so a plugin built for another version is loaded and
+    may crash. It needs a stamp of the version it was built with.
+  - *Open:* external plugins need the headers and a CMake package installed.
+    `CanvasView` and `ImageView`, which `PluginHost` hands out, are not in the
+    surface; decide that when the package is made.
 
 ## 8. Remote API
 
@@ -4505,7 +4526,8 @@ Steps:
 - **Compatibility within a major version** (asked for 2026-12-26; from 1.0
   on, nothing is enforced before): a viewer, `fvoyager-server` and Python
   client of the same major version must work with each other. Until 1.0 is
-  tagged the protocol and the APIs stay free to change. Then, in CI:
+  tagged the protocol and the APIs stay free to change. CI already reports
+  what each change breaks (docs/BUILDING.md, "API changes"). Then, in CI:
   - *the schema:* `fvoyager.proto` against the first release of the same
     major version (such as `buf breaking`), failing on fields removed,
     renumbered or retyped;
