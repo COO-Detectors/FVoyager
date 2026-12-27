@@ -4038,10 +4038,12 @@ For 1.0 (each is described in §12 unless another section is named):
 - *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*;
   several named fits on one histogram; splitting an image into its
   outputs; fits of y against x, and the gain and photon transfer plugin;
-  the plugin parts of instrument profiles and instrument plugins (§3, steps
-  4 and 7), and saved mosaic definitions.
+  what is left of instrument profiles: the plugin parts and instrument
+  plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
+  mosaic definitions.
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
-  and file formats as plugins, and writing FITS and HDF5; Tiled and SAMP.
+  and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
+  disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
   keyboard shortcuts; the overview panel; image moments; the timeline (§5).
 - *For others to build on:* the plugin SDK as a CMake package; CURVE for
@@ -4050,8 +4052,19 @@ For 1.0 (each is described in §12 unless another section is named):
 
 After 1.0, in a 1.x release or 2.0 (not decided): radial cut lines;
 contours; compositing; the further overscan methods; and every remote
-source but Tiled and SAMP, that is plain HTTPS and S3, xrootd, Zarr and the
-Keck Observatory Archive.
+source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
+and S3, xrootd and the Keck Observatory Archive. Also `fvoyager-server`
+offering its targets as Zarr, which is a separate thing from reading it.
+
+**Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
+Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
+or an address, should do for the pixels of both. Tiled then adds what Zarr
+does not have: browsing and searching its tree, its metadata, tables, and
+signing in. To try first: whether its Zarr endpoints are fast enough, take
+the same sign-in, and cover the arrays people have; if not, Tiled's own
+block reads go behind the same `RemotePixels`. A Zarr array has no overviews
+unless it is stored as a multiscale (OME-Zarr) one, so zoomed-out views of
+a large one need thought.
 
 For 2.0: first the console with PyDIP (milestone 8, §9), and plugins written
 in Python, which need it; then the processing graph and its node editor
