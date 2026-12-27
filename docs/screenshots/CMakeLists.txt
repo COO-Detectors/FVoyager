@@ -8,3 +8,4 @@ set_target_properties(fvoyager_screenshots PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/screenshots$<0:>"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/screenshots$<0:>")
 target_link_libraries(fvoyager_screenshots PRIVATE fv::ui fv::warnings)
+fv_stamp_plugin(fvoyager_screenshots)   # else the viewer refuses it
