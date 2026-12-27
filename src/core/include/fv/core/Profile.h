@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -117,6 +118,13 @@ public:
     /// problem. Missing folders are empty ones.
     explicit ProfileLibrary(const std::vector<std::filesystem::path>& folders);
 
+    /// Profiles from TOML texts, as texts() gives them: a later one replaces
+    /// an earlier one with the same id. Bad ones become problems.
+    static ProfileLibrary fromTexts(const std::vector<std::string>& texts);
+    /// Every profile as TOML, complete: with its id and the shared detector
+    /// types it uses. For a computer that does not have the folders.
+    std::vector<std::string> texts() const;
+
     /// `profiles` in FVoyager's data folder (on Linux
     /// ~/.local/share/FVoyager/FVoyager/profiles), next to `colormaps`.
     static std::filesystem::path userDirectory();
@@ -132,6 +140,9 @@ public:
     Choice best(const ProfileMatchInput& input) const;
 
 private:
+    /// Takes in the profiles that have, or get from `shared`, every detector type they name.
+    void take(std::map<std::string, Profile> byId, const std::map<std::string, QJsonObject>& shared);
+
     std::vector<Profile> profiles_;
     std::vector<Problem> problems_;
 };

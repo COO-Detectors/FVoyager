@@ -1,0 +1,8 @@
+# For test_server_access.py: halves the values of files named half_*.
+version = 1
+id = "half"
+name = "Half"
+[match]
+file = "half_*"
+[values]
+expression = "x / 2"

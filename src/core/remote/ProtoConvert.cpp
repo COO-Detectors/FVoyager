@@ -213,6 +213,32 @@ Region fromPb(const fvpb::Region& in) {
     return r;
 }
 
+namespace {
+
+void toPb(const LinearWorld& w, fvpb::LinearWorld* m) {
+    m->set_scale_x(w.scaleX);
+    m->set_offset_x(w.offsetX);
+    m->set_scale_y(w.scaleY);
+    m->set_offset_y(w.offsetY);
+    m->set_unit(w.unit);
+    m->set_name_x(w.nameX);
+    m->set_name_y(w.nameY);
+}
+
+LinearWorld fromPb(const fvpb::LinearWorld& m) {
+    LinearWorld l;
+    l.scaleX = m.scale_x();
+    l.offsetX = m.offset_x();
+    l.scaleY = m.scale_y();
+    l.offsetY = m.offset_y();
+    l.unit = m.unit();
+    if (!m.name_x().empty()) l.nameX = m.name_x();
+    if (!m.name_y().empty()) l.nameY = m.name_y();
+    return l;
+}
+
+} // namespace
+
 void toPb(const TargetSummary& t, fvpb::TargetInfo* out) {
     out->set_name(t.name);
     for (const std::string& l : t.layers) out->add_layers(l);
@@ -222,6 +248,15 @@ void toPb(const TargetSummary& t, fvpb::TargetInfo* out) {
     if (t.hdu) out->set_hdu(*t.hdu);
     out->set_world_source(worldSourceText(t.worldSource));
     out->set_revision(t.revision);
+    if (t.profile) {
+        fvpb::ProfileUse* p = out->mutable_profile();
+        p->set_id(t.profile->id);
+        p->set_name(t.profile->name);
+        p->set_by_hand(t.profile->byHand);
+        p->set_untrimmed(t.profile->untrimmed);
+        p->set_values_as_stored(t.profile->valuesAsStored);
+        for (const std::string& n : t.profile->notes) p->add_notes(n);
+    }
 }
 
 TargetSummary fromPb(const fvpb::TargetInfo& in) {
@@ -234,6 +269,11 @@ TargetSummary fromPb(const fvpb::TargetInfo& in) {
     if (in.has_hdu()) t.hdu = in.hdu();
     t.worldSource = worldSourceFromText(in.world_source());
     t.revision = in.revision();
+    if (in.has_profile()) {
+        const fvpb::ProfileUse& p = in.profile();
+        t.profile = ProfileUse{p.id(), p.name(), p.by_hand(), p.untrimmed(), p.values_as_stored(),
+                               {p.notes().begin(), p.notes().end()}};
+    }
     return t;
 }
 
@@ -270,16 +310,8 @@ void toPb(const FrameSettings& settings, fvpb::FrameSettings* out) {
     if (settings.world) {
         const WorldSettings& w = *settings.world;
         fvpb::WorldSettings* p = out->mutable_world();
-        if (w.manual) {
-            fvpb::LinearWorld* m = p->mutable_manual();
-            m->set_scale_x(w.manual->scaleX);
-            m->set_offset_x(w.manual->offsetX);
-            m->set_scale_y(w.manual->scaleY);
-            m->set_offset_y(w.manual->offsetY);
-            m->set_unit(w.manual->unit);
-            m->set_name_x(w.manual->nameX);
-            m->set_name_y(w.manual->nameY);
-        }
+        if (w.manual) toPb(*w.manual, p->mutable_manual());
+        if (w.profile) toPb(*w.profile, p->mutable_profile());
         p->set_ignore_header(!w.useHeader);
         if (w.headerAlt != ' ') p->set_header_alt(std::string(1, w.headerAlt));
     }
@@ -301,17 +333,8 @@ FrameSettings fromPb(const fvpb::FrameSettings& in) {
     if (in.has_world()) {
         const fvpb::WorldSettings& w = in.world();
         WorldSettings& out = s.world.emplace();
-        if (w.has_manual()) {
-            const fvpb::LinearWorld& m = w.manual();
-            LinearWorld& l = out.manual.emplace();
-            l.scaleX = m.scale_x();
-            l.offsetX = m.offset_x();
-            l.scaleY = m.scale_y();
-            l.offsetY = m.offset_y();
-            l.unit = m.unit();
-            if (!m.name_x().empty()) l.nameX = m.name_x();
-            if (!m.name_y().empty()) l.nameY = m.name_y();
-        }
+        if (w.has_manual()) out.manual = fromPb(w.manual());
+        if (w.has_profile()) out.profile = fromPb(w.profile());
         out.useHeader = !w.ignore_header();
         if (w.header_alt().size() > 1)
             throw RemoteError(RemoteError::Code::BadRequest,
@@ -471,6 +494,28 @@ void toPb(const LayerInfo& info, fvpb::LayerGeometry* out) {
     if (info.crop) rect(*info.crop, h->mutable_crop());
     rect(info.shown, out->mutable_shown());
     if (info.blank) out->set_blank(*info.blank);
+    if (info.scan) {
+        fvpb::ScanOrder* s = out->mutable_scan();
+        s->set_from_right(info.scan->fromRight);
+        s->set_from_top(info.scan->fromTop);
+        s->set_fast_along_y(info.scan->fastAlongY);
+    }
+    if (info.ccd) {
+        fvpb::CcdSections* c = out->mutable_ccd();
+        c->set_serial_prescan(info.ccd->serialPrescan);
+        c->set_parallel_prescan(info.ccd->parallelPrescan);
+        c->set_columns(info.ccd->columns);
+        c->set_rows(info.ccd->rows);
+    }
+    for (const std::string& s : info.ignoredSections) out->add_ignored_sections(s);
+    if (info.values) {
+        fvpb::LayerValues* v = out->mutable_values();
+        v->set_expression(info.values->expression);
+        v->set_profile(info.values->profile);
+        v->set_applied(info.values->applied);
+        v->set_problem(info.values->problem);
+    }
+    out->set_hidden(info.hidden);
 }
 
 LayerInfo fromPb(const fvpb::LayerGeometry& geometry) {
@@ -501,6 +546,18 @@ LayerInfo fromPb(const fvpb::LayerGeometry& geometry) {
     const fvpb::PixelRect& s = geometry.shown();
     info.shown = PixelRect{s.x0(), s.x1(), s.y0(), s.y1()};
     if (geometry.has_blank()) info.blank = geometry.blank();
+    if (geometry.has_scan())
+        info.scan = ScanOrder{geometry.scan().from_right(), geometry.scan().from_top(), geometry.scan().fast_along_y()};
+    if (geometry.has_ccd()) {
+        const fvpb::CcdSections& c = geometry.ccd();
+        info.ccd = CcdSections{c.serial_prescan(), c.parallel_prescan(), c.columns(), c.rows()};
+    }
+    info.ignoredSections.assign(geometry.ignored_sections().begin(), geometry.ignored_sections().end());
+    if (geometry.has_values()) {
+        const fvpb::LayerValues& v = geometry.values();
+        info.values = LayerValues{v.expression(), v.profile(), v.applied(), v.problem()};
+    }
+    info.hidden = geometry.hidden();
     return info;
 }
 

@@ -135,7 +135,7 @@ for frame in camera:                       # live data: newer frames replace
   *Read whole at most* limit. Right-click an
   entry to close it (closing a target also tells connected Python
   clients).
-- `v.open_file(path, name="", hdu=None)` opens a file on the viewer's
+- `v.open_file(path, name="", hdu=None, profile=None)` opens a file on the viewer's
   own computer as a target, as File ▸ *Open as Targets…* does (its
   mosaic placed by its profile; `hdu` for one entry, by index or by name:
   `hdu="AMPE"`, `hdu="/exposure/ccd5"`). Any file you can read works; `~` is expanded, but
@@ -145,7 +145,14 @@ for frame in camera:                       # live data: newer frames replace
   no image, only tables, gives a target with no layers, and so does an
   `hdu` without an image, such as an HDF5 group. On a
   `fvoyager-server`, `open_file` reads files under its `--root` folders
-  instead.
+  instead. `profile` picks the
+  [instrument profile](../manual/profiles.md): an id (`"deimos-dtu"`),
+  `True` for the best match or `False` for none, so the images come as
+  stored. Left out, it is what was chosen for the file before, else the best
+  match. On a viewer the choice is remembered with the file, as in its
+  menu; on a server it lasts while the file is open.
+  `v.open_file(...).info()` says what was used (`profile`,
+  `profile_notes`).
 - `v.list_hdus(path)` lists a file's entries (`HduList` of `HduInfo`) in
   tree order: for HDF5 the root `/`, each group, then what it holds, each
   with `parent` (the group's index; `None` at the top and for FITS) and

@@ -20,6 +20,7 @@
 
 namespace fv {
 class Downsampler;
+class ProfileLibrary;
 class Pyramid;
 } // namespace fv
 
@@ -50,6 +51,10 @@ struct Target {
     /// Made from several files (a whole exposure): all of them, in order,
     /// also while one entry is shown, so the mosaic can come back; else empty.
     std::vector<std::string> mosaicFiles;
+    ProfileUse profile;                     ///< how the file was opened, as to profiles
+    /// The profiles it was opened with, for opening it again; null: the
+    /// store's (setProfiles), or a window's own.
+    std::shared_ptr<const ProfileLibrary> profiles;
     /// Computed by Image Math: its expression and bindings (label -> target);
     /// empty otherwise (cleared when the target is shown anew).
     std::string expression;
@@ -75,6 +80,7 @@ struct FileTarget {
     FrameSettings settings;         ///< trims, turns and world (the profile's map included)
     std::vector<Region> rois;       ///< source "roi"
     std::vector<Region> regions;    ///< added regions (Target::remoteRegions)
+    ProfileUse profile = {};        ///< Target::profile
 };
 
 class FV_CORE_EXPORT TargetStore : public RemoteApi {
@@ -254,6 +260,8 @@ public:
     /// --root); none (the default): they are Unsupported. Throws
     /// std::runtime_error for a root that is not a directory.
     void setFileRoots(const std::vector<std::filesystem::path>& roots);
+    /// Instrument profiles for files opened by a client that sends none; null: none.
+    void setProfiles(std::shared_ptr<const ProfileLibrary> profiles) { profiles_ = std::move(profiles); }
     const std::vector<std::filesystem::path>& fileRoots() const { return roots_; }
     /// Most entries listFiles returns.
     static constexpr std::size_t kMaxFileEntries = 5000;
@@ -313,7 +321,8 @@ protected:
     virtual std::string resolveFile(const std::string& path) const;
     /// Loads a file for openFile() as a displayed target and returns the
     /// target's name. The command's path comes from resolveFile(), any
-    /// [entry] suffix taken off. Here: without instrument profiles.
+    /// [entry] suffix taken off. Here: with the profiles sent, else those
+    /// the target was opened with, else setProfiles()'s.
     virtual std::string loadFile(const OpenFileCommand& command);
     /// A result was recomputed, or its mathNote or recompute changed, on
     /// the host thread (after showFrame for a new result).
@@ -350,6 +359,7 @@ private:
     std::vector<std::string> keepParts_;
     PluginHandler pluginHandler_;
     std::vector<std::filesystem::path> roots_;   ///< canonical
+    std::shared_ptr<const ProfileLibrary> profiles_;
     TaskRunner taskRunner_;
     bool installing_ = false;   // inside installResult's showFrame
 
