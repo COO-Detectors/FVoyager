@@ -4811,8 +4811,9 @@ Steps:
     and mostly written).** Four wishes that belong together:
     - *Several histograms in one panel (written, 2026-12-26):* the panel
       lists the whole image, the visible area and every ROI, drawn over one
-      another with the same bins, as counts or densities; each follows what
-      is shown or stays with chosen targets. Still to do:
+      another, as counts or densities; each follows what is shown or stays
+      with chosen targets. The bins follow one rule but come from each one's
+      own pixels, so only densities compare directly. Still to do:
       - ***Fit All:*** fits every listed histogram and gives a table with
         one row for each: for bias frames, the read noise of every
         amplifier at once. In ADU at first; electrons need a gain, from a
