@@ -81,6 +81,9 @@ jobs:
             cfitsio-devel libcurl-devel hdf5-devel wcslib-devel tomlplusplus-devel ceres-solver-devel \
             zeromq-devel cppzmq-devel \
             protobuf-devel python3-pip
+          # The cache is packed with zstd, which refuses a library of another
+          # version, and the packages above bring in a newer library.
+          dnf -y upgrade zstd libzstd
 
       - uses: actions/checkout@v4
         with:
