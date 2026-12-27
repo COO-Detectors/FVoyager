@@ -20,8 +20,10 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest"]
+# Bug reports to the developers, once turned on (fvoyager.reporting).
+reporting = ["sentry-sdk>=2"]
 # What CI checks beside the tests: `ruff check python`, `pytest --cov`.
-checks = ["fvoyager[test]", "pytest-cov", "ruff"]
+checks = ["fvoyager[test,reporting]", "pytest-cov", "ruff"]
 
 # The version comes from git tags (vX.Y.Z) of the whole repository; after a
 # tag: X.Y.Z.postN+g<hash> (the viewer's cmake/FVGitVersion.cmake matches).

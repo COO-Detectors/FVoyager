@@ -4,7 +4,9 @@
 // implementation on the host thread. TargetStore is the headless
 // implementation; the application extends it to drive the window.
 
+#include "fv/core/Error.h"
 #include "fv/core/Display.h"
+#include "fv/core/Frame.h"
 #include "fv/core/FrameServer.h"
 #include "fv/core/Geometry.h"
 #include "fv/core/Metadata.h"
@@ -21,7 +23,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,14 +30,23 @@
 namespace fv::remote {
 
 /// Thrown by RemoteApi implementations; sent to the client as an Error.
-class FV_CORE_EXPORT RemoteError : public std::runtime_error {
+class FV_CORE_EXPORT RemoteError : public Failure {
 public:
     enum class Code { Internal, Unauthorized, BadRequest, NotFound, Unsupported };
-    RemoteError(Code code, const std::string& message) : std::runtime_error(message), code_(code) {}
+    RemoteError(Code code, const std::string& message) : Failure(message), code_(code) {}
     Code code() const { return code_; }
+    bool reportable() const noexcept override { return code_ == Code::Internal; }
 
 private:
     Code code_;
+};
+
+/// The other program's error, or no answer from it: not a bug of this one.
+class FV_CORE_EXPORT ReplyError : public RemoteError {
+public:
+    using RemoteError::RemoteError;
+    ~ReplyError() override;
+    bool reportable() const noexcept override { return false; }
 };
 
 /// One layer's pixels and placement, sent or returned.
@@ -50,6 +60,9 @@ struct FV_CORE_EXPORT LayerData {
     /// Layer::ignoredSections, for plugins that show a layer's result with
     /// its header; not part of the wire protocol.
     std::vector<std::string> ignoredSections = {};
+    /// Layer::scan and Layer::ccd, likewise.
+    std::optional<ScanOrder> scan = std::nullopt;
+    std::optional<CcdSections> ccd = std::nullopt;
 };
 
 /// Create or update a named target (docs/DESIGN.md §8, "Targets").
@@ -77,6 +90,7 @@ struct TargetSummary {
     /// unique within the server's lifetime; 0: not known (an older server,
     /// or a viewer's file). A mirror that missed events compares it.
     std::uint64_t revision = 0;
+    std::optional<ProfileUse> profile = std::nullopt;   ///< "file:<path>": how instrument profiles were used
 };
 
 // Every member has an initializer, so commands can name only the fields
@@ -192,6 +206,12 @@ struct FV_CORE_EXPORT LayerInfo {
     std::optional<PixelRect> crop;
     PixelRect shown;                   ///< pixels drawn; the pyramid covers these
     std::optional<double> blank;       ///< no-data value of level-0 tiles
+    // From the file's instrument profile; as in Layer.
+    std::optional<ScanOrder> scan = std::nullopt;
+    std::optional<CcdSections> ccd = std::nullopt;
+    std::vector<std::string> ignoredSections = {};
+    std::optional<LayerValues> values = std::nullopt;
+    bool hidden = false;               ///< not shown at first
 };
 
 /// Tiles of one layer's resolution pyramid (fv/core/TileSource.h), built
@@ -228,6 +248,14 @@ struct OpenFileCommand {
     std::string target;          ///< empty = the file's name
     std::optional<int> hdu;      ///< unset: all image HDUs as one frame if several, else the default
     std::string hduName;         ///< or the entry by name (extName: EXTNAME, an HDF5 path)
+    /// Instrument profiles to choose from (ProfileLibrary::texts()); unset:
+    /// those the target was opened with, else the server's own.
+    std::optional<std::vector<std::string>> profiles = std::nullopt;
+    // Kept while the file is open; unset: as it is now, else the default.
+    std::optional<std::string> profile = std::nullopt;   ///< kBestProfile, "" (none) or a profile's id
+    std::optional<bool> untrimmed = std::nullopt;        ///< FileChoices::untrimmed
+    std::optional<bool> valuesAsStored = std::nullopt;   ///< FileChoices::valuesAsStored
+    static constexpr const char* kBestProfile = "*";     ///< the best match (no id has this)
 };
 
 /// Which entry's header readHeader gives.
@@ -418,6 +446,9 @@ public:
     /// BadRequest if it would hold more than `maxPixels` (capped at
     /// kMaxRasterPixels; 0 = that).
     virtual FrameRaster raster(const FrameQuery& query, std::size_t maxPixels = 0);
+    /// frameSpectral. BadRequest for a bad spec, or a result (one segment's
+    /// size) over kMaxRasterPixels.
+    virtual SpectralEstimate spectral(const FrameQuery& query, const SpectralSpec& spec);
     /// roiStats for a rectangle that need not be stored.
     virtual RoiStats areaStats(const FrameQuery& query, const Region& roi);
 

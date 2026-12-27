@@ -1,11 +1,13 @@
 #include "OverscanPlugin.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Metadata.h"
-#include "fv/core/io/FitsMosaic.h"
-#include "fv/core/io/FitsSections.h"
+#include "fv/core/io/HeaderSections.h"
+#include "fv/core/io/Mosaic.h"
 #include "fv/ui/PlotNavigator.h"
+#include "fv/ui/SeriesPlot.h"
 #include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
@@ -21,11 +23,6 @@
 #include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
-#include <qwt_legend.h>
-#include <qwt_plot.h>
-#include <qwt_plot_curve.h>
-#include <qwt_plot_grid.h>
-#include <qwt_symbol.h>
 
 #include <algorithm>
 #include <cmath>
@@ -165,27 +162,11 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     layer_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     layer_->setToolTip(tr("The layer whose overscan the plot shows"));
 
-    plot_ = new QwtPlot;
-    plot_->setCanvasBackground(Qt::black);
-    plot_->setMinimumHeight(120);
-    auto* grid = new QwtPlotGrid;
-    grid->setPen(QColor(80, 80, 80), 0.0, Qt::DotLine);
-    grid->attach(plot_);
-    measured_ = new QwtPlotCurve(tr("overscan"));
-    measured_->setStyle(QwtPlotCurve::NoCurve);
-    measured_->setSymbol(new QwtSymbol(QwtSymbol::Ellipse, QColor(0, 220, 255), QColor(0, 220, 255), QSize(3, 3)));
-    measured_->attach(plot_);
-    rejected_ = new QwtPlotCurve(tr("rejected"));
-    rejected_->setStyle(QwtPlotCurve::NoCurve);
-    rejected_->setSymbol(new QwtSymbol(QwtSymbol::XCross, Qt::NoBrush, QPen(QColor(255, 80, 80)), QSize(7, 7)));
-    rejected_->attach(plot_);
-    model_ = new QwtPlotCurve(tr("subtracted"));
-    model_->setPen(QColor(255, 191, 0), 1.5);
-    model_->setRenderHint(QwtPlotItem::RenderAntialiased);
-    model_->attach(plot_);
-    plot_->insertLegend(new QwtLegend, QwtPlot::TopLegend);
+    plot_ = new fv::ui::SeriesPlot;
+    plot_->setTitlesFromCurves(false);
     plot_->setAxisTitle(QwtAxis::YLeft, tr("bias"));
-    navigator_ = new fv::ui::PlotNavigator(plot_);
+    plot_->setLegendShown(true);
+    plotCurves({}, {}, {});
     info_ = new QLabel;
     info_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     info_->setWordWrap(true);
@@ -224,6 +205,7 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     connect(autoUpdate_, &QCheckBox::toggled, this, &Panel::readControls);
     connect(layer_, &QComboBox::activated, this, [this] {
         updateDisplay();
+        host_.setSeriesMade(kSeries, !profileValues().empty());
         host_.notifySeriesChanged(kSeries);
     });
     connect(update_, &QPushButton::clicked, this, [this] {
@@ -361,12 +343,18 @@ void Panel::setSettings(const Settings& settings) {
 
 void Panel::invalidate(int delayMs) {
     dirty_ = true;
+    if (source_.empty()) host_.setSeriesMade(kSeries, false);
     if (!settings_.autoUpdate) {
         info_->setText(tr("The image or settings changed; press Update."));
         return;
     }
     // Keep the target current even when the panel is hidden, once it exists.
     if (isVisible() || targetShown_) timer_->start(delayMs);
+    else host_.notifySeriesChanged(kSeries);   // computed when a consumer (Plot, FFT) asks
+}
+
+void Panel::bringUpToDate() {
+    if (dirty_ && settings_.autoUpdate) recompute();
 }
 
 void Panel::recompute() {
@@ -376,13 +364,13 @@ void Panel::recompute() {
     r.title = sourceTitle_.isEmpty() ? tr("the image") : sourceTitle_;
     r.plane = sourcePlane_;
     try {
-        if (source_.empty()) throw std::invalid_argument(tr("no image").toStdString());
+        if (source_.empty()) throw fv::InvalidInput(tr("no image").toStdString());
         r.regionUsed = resolvedRegion();
         if (r.regionUsed.isEmpty()) {
             const auto& layers = source_.layers();
             const bool ignored = std::any_of(layers.begin(), layers.end(),
                                              [](const fv::Layer& l) { return l.ignoresSection("BIASSEC"); });
-            throw std::invalid_argument((ignored ? tr("the instrument profile ignores this file's BIASSEC: set up CCD "
+            throw fv::InvalidInput((ignored ? tr("the instrument profile ignores this file's BIASSEC: set up CCD "
                                                       "Regions, or draw an ROI over the overscan and pick it here")
                                                  : tr("no overscan section (BIASSEC) in the header: set up CCD Regions, or "
                                                       "draw an ROI over the overscan and pick it here"))
@@ -395,9 +383,9 @@ void Panel::recompute() {
         if (!roi.isEmpty()) {
             for (const fv::Region& region : sourceRois_)
                 if (QString::fromStdString(region.name) == roi) roiRegion = region;
-            if (!roiRegion) throw std::invalid_argument(tr("no ROI named \"%1\"").arg(roi).toStdString());
+            if (!roiRegion) throw fv::InvalidInput(tr("no ROI named \"%1\"").arg(roi).toStdString());
             if (!roiRegion->isAxisRectangle())
-                throw std::invalid_argument(tr("ROI \"%1\" is not a rectangle: the overscan needs one").arg(roi).toStdString());
+                throw fv::InvalidInput(tr("ROI \"%1\" is not a rectangle: the overscan needs one").arg(roi).toStdString());
         }
         for (std::size_t i = 0; i < source_.layers().size(); ++i) {
             const fv::Layer& layer = source_.layers()[i];
@@ -411,7 +399,7 @@ void Panel::recompute() {
             std::optional<fv::PixelRect> dataSection;
             const auto ds = layer.ignoresSection("DATASEC")
                                 ? std::nullopt
-                                : fv::io::parseFitsSection(header.value("DATASEC").value_or(""));
+                                : fv::io::parseHeaderSection(header.value("DATASEC").value_or(""));
             if (ds)
                 dataSection = fv::regionPixels(fv::io::sectionRegion("DATASEC", *ds), view.width, view.height);
             else if (const fv::Region* d = findRegion(sourceRegions_, kCcdImageArea, i))
@@ -430,7 +418,7 @@ void Panel::recompute() {
             } else if (!keyword.isEmpty()) {
                 const std::string value = header.value(keyword.toStdString()).value_or("");
                 lr.region = keyword + " " + QString::fromStdString(value);
-                if (const auto section = fv::io::parseFitsSection(value))
+                if (const auto section = fv::io::parseHeaderSection(value))
                     overscan = fv::regionPixels(fv::io::sectionRegion(keyword.toStdString(), *section), view.width, view.height);
                 else lr.error = value.empty() ? tr("no %1 in the header").arg(keyword) : tr("%1 is not a section").arg(keyword);
             } else {
@@ -462,7 +450,7 @@ void Panel::recompute() {
                 header2.append({"BIASLVL", QString::number(lr.model.level, 'g', 10).toStdString(), "mean overscan level subtracted"});
             }
             r.output.push_back({layer.name.empty() ? "corrected" : layer.name, fv::subtractOverscan(view, applied), header2,
-                                layer.toFrame, layer.crop, layer.label, layer.ignoredSections});
+                                layer.toFrame, layer.crop, layer.label, layer.ignoredSections, layer.scan, layer.ccd});
             r.layers.push_back(std::move(lr));
         }
         const bool any = std::any_of(r.layers.begin(), r.layers.end(), [](const LayerResult& l) { return l.corrected; });
@@ -477,12 +465,28 @@ void Panel::recompute() {
     result_ = std::move(r);
     updateDisplay();
     if (result_.error.isEmpty() && targetShown_) updateTarget();
+    host_.setSeriesMade(kSeries, !profileValues().empty());
     host_.notifySeriesChanged(kSeries);
 }
 
 const Result& Panel::result() {
     if (dirty_) recompute();
     return result_;
+}
+
+void Panel::plotCurves(fv::Series measured, fv::Series rejected, fv::Series model) {
+    measured.title = tr("overscan").toStdString();
+    rejected.title = tr("rejected").toStdString();
+    model.title = tr("subtracted").toStdString();
+    std::vector<fv::ui::PlotCurve> curves{
+        {std::move(measured), QColor(0, 220, 255), fv::ui::CurveStyle::Points},
+        {std::move(rejected), QColor(255, 80, 80), fv::ui::CurveStyle::Crosses},
+        {std::move(model), QColor(255, 191, 0), fv::ui::CurveStyle::Line},
+    };
+    curves[0].pointSize = 4.0;
+    curves[2].width = 1.5;
+    curves[2].smooth = true;
+    plot_->setCurves(std::move(curves));
 }
 
 void Panel::updateDisplay() {
@@ -500,35 +504,29 @@ void Panel::updateDisplay() {
         layer_->setVisible(layer_->count() > 1);
     }
     if (!r.error.isEmpty() || layer_->count() == 0) {
-        measured_->setSamples(QVector<QPointF>{});
-        rejected_->setSamples(QVector<QPointF>{});
-        model_->setSamples(QVector<QPointF>{});
-        plot_->replot();
+        plotCurves({}, {}, {});
         info_->setText(tr("Overscan: %1").arg(r.error));
         return;
     }
     const LayerResult& l = r.layers[std::size_t(layer_->currentData().toInt())];
     const fv::OverscanModel& m = l.model;
-    QVector<QPointF> measured, rejected, model;
-    std::size_t nRejected = 0;
+    fv::Series measured, rejected, model;
+    std::vector<double> at, level, rejectedAt, rejectedLevel;
     for (std::size_t i = 0; i < m.lines.size(); ++i) {
         if (!std::isfinite(m.measured[i])) continue;
         const bool rej = i < m.rejected.size() && m.rejected[i];
-        (rej ? rejected : measured).append({m.lines[i], m.measured[i]});
-        nRejected += rej;
+        (rej ? rejectedAt : at).push_back(m.lines[i]);
+        (rej ? rejectedLevel : level).push_back(m.measured[i]);
     }
-    for (std::size_t i = 0; i < m.model.size(); ++i) model.append({double(i), m.model[i]});
-    measured_->setSamples(measured);
-    rejected_->setSamples(rejected);
-    model_->setSamples(model);
+    const std::size_t nRejected = rejectedAt.size();
     plot_->setAxisTitle(QwtAxis::XBottom, m.perRow ? tr("row") : tr("column"));
-    if (!navigator_->zoomed()) {
+    if (!plot_->navigator()->zoomed()) {
         // Zoom on the overscan's lines and the measured values (the model
         // may run off beyond them when extrapolated).
         double lo = INFINITY, hi = -INFINITY;
-        for (const QPointF& p : measured) {
-            lo = std::min(lo, p.y());
-            hi = std::max(hi, p.y());
+        for (double v : level) {
+            lo = std::min(lo, v);
+            hi = std::max(hi, v);
         }
         for (std::size_t i = std::size_t(m.perRow ? m.used.y0 : m.used.x0); i <= std::size_t(m.perRow ? m.used.y1 : m.used.x1) && i < m.model.size(); ++i) {
             lo = std::min(lo, m.model[i]);
@@ -542,7 +540,12 @@ void Panel::updateDisplay() {
         }
         plot_->setAxisScale(QwtAxis::XBottom, 0, double(std::max<std::size_t>(m.model.size(), 1) - 1));
     }
-    plot_->replot();
+    measured.position = fv::Series::Points{std::move(at)};
+    measured.values = std::move(level);
+    rejected.position = fv::Series::Points{std::move(rejectedAt)};
+    rejected.values = std::move(rejectedLevel);
+    model.values = m.model;   // one for each row or column
+    plotCurves(std::move(measured), std::move(rejected), std::move(model));
 
     const std::size_t corrected =
         std::size_t(std::count_if(r.layers.begin(), r.layers.end(), [](const LayerResult& x) { return x.corrected; }));
@@ -606,7 +609,9 @@ std::vector<double> Panel::profileValues() const {
 QString Panel::profileTitle() const {
     const int i = layer_->currentData().isValid() ? layer_->currentData().toInt() : -1;
     if (i < 0 || std::size_t(i) >= result_.layers.size()) return tr("Overscan profile");
-    return tr("Overscan profile (%1)").arg(result_.layers[std::size_t(i)].region);
+    const LayerResult& l = result_.layers[std::size_t(i)];
+    if (layer_->count() > 1) return tr("Overscan profile of %1 (%2)").arg(l.name, l.region);
+    return tr("Overscan profile (%1)").arg(l.region);
 }
 
 void Panel::applyJson(const QJsonObject& p) {
@@ -713,15 +718,17 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     host.addToolAction(action);
 
     // The overscan profile, e.g. for the FFT panel (periodic pickup noise).
-    host.addSeries(kSeries, tr("Overscan profile"), [this] {
-        fv::ui::DataSeries s;
-        s.title = panel_->profileTitle();
-        s.x = panel_->profileLines();
-        s.y = panel_->profileValues();
-        s.xLabel = tr("row or column [px]");
-        s.yLabel = tr("overscan level");
+    host.addSeries(kSeries, tr("Overscan profile"), tr("Overscan"), [this] {
+        panel_->bringUpToDate();
+        fv::Series s;
+        s.title = panel_->profileTitle().toStdString();
+        s.x = {tr("row or column").toStdString(), "px"};
+        s.y = {tr("overscan level").toStdString(), {}};
+        if (const std::vector<double> lines = panel_->profileLines(); !lines.empty())   // one after another
+            s.position = fv::Series::Steps{lines.front(), 1.0};
+        s.values = panel_->profileValues();
         return s;
-    });
+    }, false);
 
     const auto reply = [this, dock](const QJsonObject& params, bool display) {
         panel_->applyJson(params);

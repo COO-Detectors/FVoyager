@@ -1,5 +1,7 @@
 #include "fv/core/ColorMapFile.h"
 
+#include "fv/core/Error.h"
+
 #include <QByteArray>
 #include <QFile>
 #include <QJsonArray>
@@ -28,7 +30,7 @@ using Channels = std::array<double, 4>;
 
 constexpr qint64 kMaxFileSize = 8 * 1024 * 1024;
 
-[[noreturn]] void bad(const std::string& what) { throw std::invalid_argument(what); }
+[[noreturn]] void bad(const std::string& what) { throw InvalidInput(what); }
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -488,7 +490,7 @@ ColorMap parseColorMap(std::string_view bytes, std::string_view fileName) {
 ColorMap readColorMap(const std::filesystem::path& path) {
     QFile file(toQString(path));
     if (!file.open(QIODevice::ReadOnly))
-        throw std::runtime_error("could not read " + path.string() + ": " + file.errorString().toStdString());
+        throw Failure("could not read " + path.string() + ": " + file.errorString().toStdString());
     if (file.size() > kMaxFileSize) bad(path.filename().string() + " is too large for a colour map");
     const QByteArray bytes = file.readAll();
     try {
@@ -526,7 +528,7 @@ void writeColorMap(const ColorMap& map, const std::filesystem::path& path) {
     const std::string json = colorMapJson(map);
     if (!file.open(QIODevice::WriteOnly) || file.write(json.data(), qint64(json.size())) != qint64(json.size()) ||
         !file.commit())
-        throw std::runtime_error("could not write " + path.string() + ": " + file.errorString().toStdString());
+        throw Failure("could not write " + path.string() + ": " + file.errorString().toStdString());
 }
 
 } // namespace fv

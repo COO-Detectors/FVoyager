@@ -2,6 +2,7 @@
 
 #include "ProtoConvert.h"
 #include "fv/core/TileSource.h"
+#include "fv/core/remote/InternalError.h"
 
 #include <zmq_addon.hpp>
 
@@ -38,15 +39,15 @@ struct RemoteClient::Impl {
         frames.push_back(serialize(request));
         for (zmq::message_t& b : buffers) frames.push_back(std::move(b));
         if (!zmq::send_multipart(dealer, frames))
-            throw RemoteError(RemoteError::Code::Internal, "could not send to viewer '" + info.name + "'");
+            throw ReplyError(RemoteError::Code::Internal, "could not send to viewer '" + info.name + "'");
 
         const auto deadline = std::chrono::steady_clock::now() + timeout;
         for (;;) {
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
                                                                                      std::chrono::steady_clock::now());
             if (left.count() <= 0)
-                throw RemoteError(RemoteError::Code::Internal,
-                                  "no reply from viewer '" + info.name + "' within " +
+                throw ReplyError(RemoteError::Code::Internal,
+                                 "no reply from viewer '" + info.name + "' within " +
                                       std::to_string(timeout.count()) + " ms");
             dealer.set(zmq::sockopt::rcvtimeo, static_cast<int>(left.count()));
             std::vector<zmq::message_t> in;
@@ -55,7 +56,12 @@ struct RemoteClient::Impl {
             if (!reply.ParseFromArray(in[0].data(), static_cast<int>(in[0].size())))
                 throw RemoteError(RemoteError::Code::Internal, "malformed reply");
             if (reply.id() != id) continue;
-            if (reply.has_error()) throw RemoteError(fromPb(reply.error().code()), reply.error().message());
+            if (reply.has_error()) {
+                const fvpb::Error& e = reply.error();
+                if (!e.exception().empty())   // a bug there (see fv/core/Error.h)
+                    notifyInternalError({e.exception(), e.message(), requestName(request), e.version()});
+                throw ReplyError(fromPb(e.code()), e.message());
+            }
             if (replyBuffers)
                 for (std::size_t i = 1; i < in.size(); ++i) replyBuffers->push_back(std::move(in[i]));
             return reply;
@@ -299,6 +305,15 @@ FrameRaster RemoteClient::raster(const FrameQuery& query, std::size_t maxPixels)
     return decodeRaster(r.raster(), buffers, 0);
 }
 
+SpectralEstimate RemoteClient::spectral(const FrameQuery& query, const SpectralSpec& spec) {
+    fvpb::Request req;
+    toPb(query, req.mutable_get_spectral()->mutable_query());
+    toPb(spec, req.mutable_get_spectral());
+    std::vector<zmq::message_t> buffers;
+    const fvpb::Reply r = impl_->call(req, {}, &buffers);
+    return decodeSpectral(r.spectral(), buffers, 0);
+}
+
 RoiStats RemoteClient::areaStats(const FrameQuery& query, const Region& roi) {
     fvpb::Request req;
     toPb(query, req.mutable_get_area_stats()->mutable_query());
@@ -319,6 +334,13 @@ TargetSummary RemoteClient::openFile(const OpenFileCommand& command) {
     o->set_target(command.target);
     if (command.hdu) o->set_hdu(*command.hdu);
     o->set_hdu_name(command.hduName);
+    if (command.profiles) {
+        fvpb::ProfileTexts* p = o->mutable_profiles();
+        for (const std::string& text : *command.profiles) p->add_texts(text);
+    }
+    if (command.profile) o->set_profile(*command.profile);
+    if (command.untrimmed) o->set_untrimmed(*command.untrimmed);
+    if (command.valuesAsStored) o->set_values_as_stored(*command.valuesAsStored);
     const fvpb::Reply r = impl_->call(req);
     if (r.targets().targets_size() != 1) throw RemoteError(RemoteError::Code::Internal, "open_file: no target in reply");
     return fromPb(r.targets().targets(0));

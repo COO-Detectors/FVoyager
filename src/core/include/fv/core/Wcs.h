@@ -10,6 +10,7 @@
 // Built without wcslib (FV_HAVE_WCSLIB off), available() is false, headers
 // list no alternates and fromHeader throws.
 
+#include "fv/core/Error.h"
 #include "fv/core/Geometry.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/export.h"
@@ -17,15 +18,14 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace fv {
 
-class FV_CORE_EXPORT WcsError : public std::runtime_error {
+class FV_CORE_EXPORT WcsError : public Failure {
 public:
-    using std::runtime_error::runtime_error;
+    using Failure::Failure;
 };
 
 /// One world axis.

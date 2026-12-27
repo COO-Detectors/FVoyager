@@ -1,5 +1,6 @@
 #include "fv/core/Profile.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/Metadata.h"
 
 #include <QFile>
@@ -43,11 +44,11 @@ std::string label(const std::string& source) { return source.empty() ? std::stri
 [[noreturn]] void fail(const std::string& source, const toml::node& node, const std::string& what) {
     std::ostringstream out;
     out << label(source) << ':' << node.source().begin.line << ':' << node.source().begin.column << ": " << what;
-    throw std::runtime_error(out.str());
+    throw Failure(out.str());
 }
 
 [[noreturn]] void fail(const std::string& source, const std::string& what) {
-    throw std::runtime_error(label(source) + ": " + what);
+    throw Failure(label(source) + ": " + what);
 }
 
 toml::table parseToml(std::string_view text, const std::string& source) {
@@ -57,13 +58,13 @@ toml::table parseToml(std::string_view text, const std::string& source) {
         std::ostringstream out;
         out << label(source) << ':' << e.source().begin.line << ':' << e.source().begin.column << ": "
             << e.description();
-        throw std::runtime_error(out.str());
+        throw Failure(out.str());
     }
 }
 
 std::string readText(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
-    if (!in) throw std::runtime_error(file.string() + ": cannot be read");
+    if (!in) throw Failure(file.string() + ": cannot be read");
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
@@ -426,11 +427,40 @@ ProfileLibrary::ProfileLibrary(const std::vector<fs::path>& folders) {
         }
     }
 
+    take(std::move(byId), types);
+}
+
+ProfileLibrary ProfileLibrary::fromTexts(const std::vector<std::string>& texts) {
+    ProfileLibrary out;
+    std::map<std::string, Profile> byId;
+    for (const std::string& text : texts) {
+        try {
+            Profile profile = Profile::parse(text);
+            byId.insert_or_assign(profile.id(), std::move(profile));
+        } catch (const std::exception& e) {
+            out.problems_.push_back({{}, e.what()});
+        }
+    }
+    out.take(std::move(byId), {});
+    return out;
+}
+
+std::vector<std::string> ProfileLibrary::texts() const {
+    std::vector<std::string> out;
+    for (const Profile& p : profiles_) {
+        QJsonObject data = p.data();
+        data.insert(QStringLiteral("id"), qstr(p.id()));   // it may come from the file's name
+        out.push_back(Profile::toToml(data));
+    }
+    return out;
+}
+
+void ProfileLibrary::take(std::map<std::string, Profile> byId, const std::map<std::string, QJsonObject>& shared) {
     for (auto& [id, profile] : byId) {
         bool complete = true;
         for (const std::string& type : profile.detectorTypesUsed()) {
             if (profile.hasDetectorType(type)) continue;
-            if (const auto it = types.find(type); it != types.end()) {
+            if (const auto it = shared.find(type); it != shared.end()) {
                 profile.addDetectorType(type, it->second);
             } else {
                 problems_.push_back({profile.file(), "detector type \"" + type +

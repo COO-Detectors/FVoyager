@@ -152,16 +152,17 @@ void CanvasView::setLayers(const std::vector<CanvasLayer>& layers, bool resetVie
         item->setVisible(layers[i].visible);
     }
 
-    if (layers.empty()) {
-        placeholder_->attach(this);
-    } else {
-        placeholder_->detach();
-    }
+    placeholder_->setVisible(layers.empty());   // stays attached: the plot deletes it
     if (resetView) {
         zoomToFit();
     } else {
         replot();
     }
+}
+
+CanvasView::~CanvasView() {
+    for (const QPointer<CanvasTool>& tool : tools_)   // they outlive it, and may be told to redraw
+        if (tool) tool->canvas_ = nullptr;
 }
 
 void CanvasView::setRegions(std::vector<fv::Region> regions) {
@@ -324,6 +325,14 @@ QString CanvasView::selectedRoi() const {
     return QString::fromStdString(regions_->selected());
 }
 
+void CanvasView::setGreyRois(std::set<std::string> names) {
+    if (names == regions_->greyRois()) return;
+    regions_->setGreyRois(std::move(names));
+    replot();
+}
+
+const std::set<std::string>& CanvasView::greyRois() const { return regions_->greyRois(); }
+
 void CanvasView::setSelectedRoi(const std::string& name, bool notify) {
     if (name == regions_->selected()) return;
     regions_->setSelected(name);
@@ -450,7 +459,7 @@ void CanvasView::setPlaceholderText(const QString& text) {
                                  : text);
     label.setColor(Qt::gray);
     placeholder_->setText(label);
-    if (placeholder_->plot()) replot();
+    if (placeholder_->isVisible()) replot();
 }
 
 namespace {
@@ -1006,7 +1015,7 @@ bool CanvasView::eventFilter(QObject* watched, QEvent* event) {
             if (roiDrawing_ && (roiTool_ || (mouse->modifiers() & Qt::ShiftModifier))) {
                 hit.handle = RoiHandle::New;
                 hit.roi.source = fv::kRoiSource;
-                hit.roi.style = fv::roiStyle();
+                hit.roi.style = fv::roiStyle(regions_->regions());
                 const QPointF p = toFrame(pos);
                 hit.roi.shape = roiShape_;
                 hit.roi.cx = p.x();

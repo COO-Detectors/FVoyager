@@ -3,9 +3,12 @@
 // HDUs, HDF5 compound and string datasets) when they are picked in the HDU
 // list, paging through them a block of rows at a time. Columns can be
 // filtered by name, cells copied, the table exported as CSV, a numeric
-// column sent to the FFT panel, and any table read from Python
+// column sent to the FFT panel, columns plotted, and any table read from Python
 // (viewer.table()).
 
+#include "PlotDialog.h"
+
+#include "fv/core/Series.h"
 #include "fv/core/Table.h"
 #include "fv/ui/plugin/Plugin.h"
 
@@ -31,7 +34,6 @@ struct PluginResult;
 
 namespace fv::ui {
 class PluginHost;
-struct DataSeries;
 }
 
 namespace fv::plugins::table {
@@ -57,7 +59,11 @@ public:
     /// The numeric column the FFT gets (the current cell's), for the
     /// "table" series; nullopt if the current column is not numeric.
     std::optional<std::size_t> seriesColumn() const;
-    fv::ui::DataSeries series() const;
+    fv::Series series() const;
+    /// Columns of the table shown against one another, for the Plot panel;
+    /// rows beyond a limit are left out, which the title says. Throws if
+    /// they cannot be read.
+    fv::Series columnSeries(const PlotColumns& columns) const;
 
     // Remote API (viewer.table(), viewer.table_info()).
     QJsonObject infoJson(const std::shared_ptr<fv::TableReader>& reader, int entry) const;
@@ -72,6 +78,8 @@ private:
     void copySelection();
     void exportCsv();
     void fftOfColumn(int modelColumn);
+    /// Asks which columns to plot, starting from `y` (a reader column).
+    void plotColumns(std::optional<std::size_t> y);
     void showContextMenu(const QPoint& pos, bool header);
     void updateCurrent();
     void resizeColumns();
@@ -85,6 +93,7 @@ private:
     QSpinBox* goTo_ = nullptr;
     QToolButton* copyButton_ = nullptr;
     QToolButton* exportButton_ = nullptr;
+    QToolButton* plotButton_ = nullptr;
     QLabel* info_ = nullptr;
     int entry_ = -1;
     std::optional<std::size_t> seriesColumn_;

@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 #include <cstdint>
@@ -362,6 +363,18 @@ void testMethods() {
     check("max", {900, 6, 7, nan});
     check("decimate", {1, nan, 7, nan});
 
+    // The median, whatever the order: every permutation of 4 and 3 pixels.
+    std::vector<float> order = {1, 2, 5, 900};
+    do {
+        float out = 0;
+        findDownsampler("median")->downsample(order.data(), &out, 1, 1);
+        FV_CHECK(out == 3.5f);
+        std::vector<float> three = order;
+        std::replace(three.begin(), three.end(), 900.0f, nan);
+        findDownsampler("median")->downsample(three.data(), &out, 1, 1);
+        FV_CHECK(out == 2);
+    } while (std::next_permutation(order.begin(), order.end()));
+
     // Over levels and tile edges, odd sizes and an integer blank value.
     const std::size_t w = 1101, h = 1035;
     TestPlane<std::int16_t> a(w, h);
@@ -388,6 +401,15 @@ void testMethods() {
             }
     }
 }
+
+/// The tile threads run on while the process exits, so the methods must
+/// outlive every static object. This one is made before the registry (on
+/// first use), so its destructor runs after the registry's would.
+struct AtExit {
+    ~AtExit() {
+        if (!findDownsampler("mean")) std::_Exit(EXIT_FAILURE);
+    }
+} atExit;
 
 } // namespace
 

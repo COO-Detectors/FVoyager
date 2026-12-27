@@ -21,6 +21,9 @@ namespace fvpb = ::fvoyager::v1;
 fvpb::Error::Code toPb(RemoteError::Code code);
 RemoteError::Code fromPb(fvpb::Error::Code code);
 
+/// The name of the request's body field ("open_file"); "" if it has none.
+std::string requestName(const fvpb::Request& request);
+
 fvpb::TargetChanged::Kind toPb(TargetEvent event);
 TargetEvent fromPb(fvpb::TargetChanged::Kind kind);
 
@@ -83,6 +86,12 @@ MathOutcome fromPb(const fvpb::MathReply& reply);
 HduListing fromPb(const fvpb::HduList& list);
 void encodeRaster(const FrameRaster& raster, fvpb::RasterReply* out, std::vector<zmq::message_t>& buffers);
 FrameRaster decodeRaster(const fvpb::RasterReply& reply, std::vector<zmq::message_t>& frames, std::size_t first);
+
+void toPb(const SpectralSpec& spec, fvpb::GetSpectralRequest* out);   // all but the query
+/// Throws RemoteError(BadRequest) for an unknown name.
+SpectralSpec spectralSpec(const fvpb::GetSpectralRequest& request);
+void encodeSpectral(const SpectralEstimate& estimate, fvpb::SpectralReply* out, std::vector<zmq::message_t>& buffers);
+SpectralEstimate decodeSpectral(const fvpb::SpectralReply& reply, std::vector<zmq::message_t>& frames, std::size_t first);
 
 zmq::message_t serialize(const google::protobuf::MessageLite& message);
 

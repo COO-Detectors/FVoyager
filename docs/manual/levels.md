@@ -1,33 +1,57 @@
 # Levels and stretch
 
-The histogram right of the image sets which values the colour map spans, and how
-(the stretch).
+The levels are the two values between which the colour map runs; the stretch
+is how it is spread between them. Both are set at the right of the image.
+
+```{figure} ../images/levels.png
+:alt: The levels histogram, the colour bar and the stretched histogram
+:width: 32%
+
+From left to right: the histogram of the pixel values with the levels (yellow
+lines), the colour map with its colour stops, and the
+[stretched histogram](#stretched-histogram). The stretch and the level buttons
+are below.
+```
 
 ## Levels
 
-Drag the yellow lines on the histogram to set the low/high
-levels, or the yellow band between them to move both. *Min/Max* uses the data
-range. *Auto* uses the auto-levels method chosen from its arrow:
-*Percentiles* (0.5–99.5 % by default; 0.1–99.9 to 5–95 %, or
-*Custom…*), *ZScale* (as in ds9 and IRAF, good for sky images with
-bright stars; *ZScale Contrast…* sets its contrast, 0.25 by default,
-larger narrows the levels) or *σ-clipped* (the median ± 3σ after
-clipping outliers, good for bias, dark and flat frames with hot pixels
-or cosmic rays; *σ-Clipped Width…* sets the 3). The method chosen is
-used for every view and whenever levels are set automatically (a new
-file, HDU or plane reset, per-layer levels), and is kept between runs;
-the *Auto* button's tooltip names it. *Box* (or Tools ▸ Levels from
-Box, B) sets the levels from part of the image: drag a box on it and
-the levels come from the pixels inside, with the Auto method; the tool
-then turns itself off, so dragging pans again (Esc cancels, a click
-does nothing). For a lasting area, right-click an ROI in the ROIs panel
-▸ *Set Levels from ROI*. Over a server's image, before its full
-resolution has arrived, the status bar says the levels came from the
-overview. The stretch (linear,
-sqrt, log, asinh) is chosen below the histogram. The *Log* button next
-to *Auto* / *Min/Max* switches both histograms between log counts (the
-default) and linear counts. Right-click the histogram's value axis for
-*Scientific notation* (labels like `1.25e4`), which keeps the axis narrow.
+**By hand:** drag a yellow line to set the low or high level, or the yellow band
+between them to move both.
+
+**Min/Max** uses the range of the data.
+
+**Auto** uses the method chosen from its arrow:
+
+| Method | Levels | Good for |
+|---|---|---|
+| *Percentiles* | 0.5–99.5 % of the pixels by default; 0.1–99.9 to 5–95 %, or *Custom…* | Most images |
+| *ZScale* | As in ds9 and IRAF. *ZScale Contrast…* (0.25) sets its contrast: larger narrows the levels | Sky images with bright stars |
+| *σ-clipped* | The median ± 3σ after leaving out outliers. *σ-Clipped Width…* sets the 3 | Bias, dark and flat frames with hot pixels or cosmic rays |
+
+The method is used in every view and whenever levels are set automatically, such
+as for a new file or HDU. It is kept between runs, and the button's tooltip
+names it.
+
+**Box** (or Tools ▸ *Levels from Box*, **B**) uses only part of the image: drag a
+box, and the levels come from the pixels inside, by the *Auto* method. The tool
+then turns itself off (Esc cancels). To keep an area for this, right-click an ROI
+in the ROIs panel ▸ *Set Levels from ROI*.
+
+**In a mosaic,** all layers share the levels. Tick *Auto levels per layer* in the
+Layers panel to give each its own; dragging the yellow lines turns that off
+again.
+
+**For an image on a server,** the levels may be set before its full resolution
+has arrived. The status bar then says that they came from the overview.
+
+## Stretch and axis
+
+- The box below the histogram chooses the **stretch**: linear, sqrt, log or
+  asinh.
+- **Log** switches both histograms between logarithmic counts (at first) and
+  linear ones. It does not change the image.
+- Right-click the value axis ▸ **Scientific notation** for labels like `1.25e4`,
+  which keep the axis narrow.
 
 ## Window/level drag
 
@@ -115,22 +139,46 @@ what they change:
   it, and *Auto* or *Box* replace it. Contrast/bias stays on top of
   whatever the levels are, as in ds9.
 
+## What the levels histogram spans
+
+The value axis scales itself, so that both the pixels and the levels can be
+seen: it covers the middle 99 % of the pixels (0.5–99.5 %) and the levels,
+with a little room. One hot pixel, or another image's levels, therefore does
+not squash the rest into a line.
+
+- Where the levels are much wider than the pixels' values, or lie elsewhere,
+  the axis shows the pixels only. *Auto* brings the levels back to them.
+- Where the levels are a thin slice of the values, as *ZScale* often gives
+  with bright stars, it shows a few widths around the levels.
+- Small arrows at the ends tell what lies beyond: `▲ max 65535` for pixels,
+  `▲ level 40000` for a level.
+
+It is worked out anew for each image, HDU and target, and when the levels
+are moved out of it, but stays put while you drag them within it. Right-click
+the histogram and untick *Automatic range* to have the axis span every value;
+the choice is kept between runs.
+
 ## Zooming the levels histogram
 
 Right-drag on it to zoom the value axis
 about the pointer (drag up to zoom in, down to zoom out) for finer level
-placement; when you let go it is recomputed with full resolution over the
-zoomed range. While zoomed, left-drag outside the level band to pan.
-Right-click (without dragging) → *Reset zoom* returns to the full range.
+placement; when you let go it is recomputed with finer bins over the zoomed
+range. While zoomed, left-drag outside the level band to pan.
+Right-click (without dragging) → *Reset zoom* returns to the automatic
+range; so does going to another image.
 
 ## Stretched histogram
 
 Right of the gradient bar is a histogram of the
 pixel values *after* the levels and stretch, on the same axis as the bar,
 so each bin sits beside the colour those pixels get. Changing the stretch
-or levels updates it (from a pixel sample while dragging the levels, then
-from every pixel when you let go). Each bin is filled with the colour
-those pixels get (File ▸ Settings ▸ Canvas turns that off for a plain
-fill). ▲/▼ give the percentage of pixels clipped above the
-high level or below the low level. The *Stretched histogram* checkbox
-under the stretch selector shows or hides it.
+or levels updates it. The *Stretched histogram* checkbox under the stretch
+selector shows or hides it.
+
+- **▲/▼** give the percentage of pixels above the high level and below the low
+  one.
+- **Each bin** is filled with the colour those pixels get. File ▸ Settings ▸
+  Display turns that off for a plain fill.
+- **Large images** are counted from a sample of about 4 million pixels, and from
+  fewer while you drag the levels. To count every pixel, untick File ▸ Settings ▸
+  Display ▸ *Use the resolution pyramid*.

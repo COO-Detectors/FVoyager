@@ -32,6 +32,11 @@ RemoteError::Code fromPb(fvpb::Error::Code code) {
     return RemoteError::Code::Internal;
 }
 
+std::string requestName(const fvpb::Request& request) {
+    const auto* field = fvpb::Request::descriptor()->FindFieldByNumber(static_cast<int>(request.body_case()));
+    return field ? std::string(field->name()) : std::string();
+}
+
 fvpb::TargetChanged::Kind toPb(TargetEvent event) {
     switch (event) {
     case TargetEvent::Added: return fvpb::TargetChanged::ADDED;
@@ -208,6 +213,32 @@ Region fromPb(const fvpb::Region& in) {
     return r;
 }
 
+namespace {
+
+void toPb(const LinearWorld& w, fvpb::LinearWorld* m) {
+    m->set_scale_x(w.scaleX);
+    m->set_offset_x(w.offsetX);
+    m->set_scale_y(w.scaleY);
+    m->set_offset_y(w.offsetY);
+    m->set_unit(w.unit);
+    m->set_name_x(w.nameX);
+    m->set_name_y(w.nameY);
+}
+
+LinearWorld fromPb(const fvpb::LinearWorld& m) {
+    LinearWorld l;
+    l.scaleX = m.scale_x();
+    l.offsetX = m.offset_x();
+    l.scaleY = m.scale_y();
+    l.offsetY = m.offset_y();
+    l.unit = m.unit();
+    if (!m.name_x().empty()) l.nameX = m.name_x();
+    if (!m.name_y().empty()) l.nameY = m.name_y();
+    return l;
+}
+
+} // namespace
+
 void toPb(const TargetSummary& t, fvpb::TargetInfo* out) {
     out->set_name(t.name);
     for (const std::string& l : t.layers) out->add_layers(l);
@@ -217,6 +248,15 @@ void toPb(const TargetSummary& t, fvpb::TargetInfo* out) {
     if (t.hdu) out->set_hdu(*t.hdu);
     out->set_world_source(worldSourceText(t.worldSource));
     out->set_revision(t.revision);
+    if (t.profile) {
+        fvpb::ProfileUse* p = out->mutable_profile();
+        p->set_id(t.profile->id);
+        p->set_name(t.profile->name);
+        p->set_by_hand(t.profile->byHand);
+        p->set_untrimmed(t.profile->untrimmed);
+        p->set_values_as_stored(t.profile->valuesAsStored);
+        for (const std::string& n : t.profile->notes) p->add_notes(n);
+    }
 }
 
 TargetSummary fromPb(const fvpb::TargetInfo& in) {
@@ -229,6 +269,11 @@ TargetSummary fromPb(const fvpb::TargetInfo& in) {
     if (in.has_hdu()) t.hdu = in.hdu();
     t.worldSource = worldSourceFromText(in.world_source());
     t.revision = in.revision();
+    if (in.has_profile()) {
+        const fvpb::ProfileUse& p = in.profile();
+        t.profile = ProfileUse{p.id(), p.name(), p.by_hand(), p.untrimmed(), p.values_as_stored(),
+                               {p.notes().begin(), p.notes().end()}};
+    }
     return t;
 }
 
@@ -265,16 +310,8 @@ void toPb(const FrameSettings& settings, fvpb::FrameSettings* out) {
     if (settings.world) {
         const WorldSettings& w = *settings.world;
         fvpb::WorldSettings* p = out->mutable_world();
-        if (w.manual) {
-            fvpb::LinearWorld* m = p->mutable_manual();
-            m->set_scale_x(w.manual->scaleX);
-            m->set_offset_x(w.manual->offsetX);
-            m->set_scale_y(w.manual->scaleY);
-            m->set_offset_y(w.manual->offsetY);
-            m->set_unit(w.manual->unit);
-            m->set_name_x(w.manual->nameX);
-            m->set_name_y(w.manual->nameY);
-        }
+        if (w.manual) toPb(*w.manual, p->mutable_manual());
+        if (w.profile) toPb(*w.profile, p->mutable_profile());
         p->set_ignore_header(!w.useHeader);
         if (w.headerAlt != ' ') p->set_header_alt(std::string(1, w.headerAlt));
     }
@@ -296,17 +333,8 @@ FrameSettings fromPb(const fvpb::FrameSettings& in) {
     if (in.has_world()) {
         const fvpb::WorldSettings& w = in.world();
         WorldSettings& out = s.world.emplace();
-        if (w.has_manual()) {
-            const fvpb::LinearWorld& m = w.manual();
-            LinearWorld& l = out.manual.emplace();
-            l.scaleX = m.scale_x();
-            l.offsetX = m.offset_x();
-            l.scaleY = m.scale_y();
-            l.offsetY = m.offset_y();
-            l.unit = m.unit();
-            if (!m.name_x().empty()) l.nameX = m.name_x();
-            if (!m.name_y().empty()) l.nameY = m.name_y();
-        }
+        if (w.has_manual()) out.manual = fromPb(w.manual());
+        if (w.has_profile()) out.profile = fromPb(w.profile());
         out.useHeader = !w.ignore_header();
         if (w.header_alt().size() > 1)
             throw RemoteError(RemoteError::Code::BadRequest,
@@ -466,6 +494,28 @@ void toPb(const LayerInfo& info, fvpb::LayerGeometry* out) {
     if (info.crop) rect(*info.crop, h->mutable_crop());
     rect(info.shown, out->mutable_shown());
     if (info.blank) out->set_blank(*info.blank);
+    if (info.scan) {
+        fvpb::ScanOrder* s = out->mutable_scan();
+        s->set_from_right(info.scan->fromRight);
+        s->set_from_top(info.scan->fromTop);
+        s->set_fast_along_y(info.scan->fastAlongY);
+    }
+    if (info.ccd) {
+        fvpb::CcdSections* c = out->mutable_ccd();
+        c->set_serial_prescan(info.ccd->serialPrescan);
+        c->set_parallel_prescan(info.ccd->parallelPrescan);
+        c->set_columns(info.ccd->columns);
+        c->set_rows(info.ccd->rows);
+    }
+    for (const std::string& s : info.ignoredSections) out->add_ignored_sections(s);
+    if (info.values) {
+        fvpb::LayerValues* v = out->mutable_values();
+        v->set_expression(info.values->expression);
+        v->set_profile(info.values->profile);
+        v->set_applied(info.values->applied);
+        v->set_problem(info.values->problem);
+    }
+    out->set_hidden(info.hidden);
 }
 
 LayerInfo fromPb(const fvpb::LayerGeometry& geometry) {
@@ -496,6 +546,18 @@ LayerInfo fromPb(const fvpb::LayerGeometry& geometry) {
     const fvpb::PixelRect& s = geometry.shown();
     info.shown = PixelRect{s.x0(), s.x1(), s.y0(), s.y1()};
     if (geometry.has_blank()) info.blank = geometry.blank();
+    if (geometry.has_scan())
+        info.scan = ScanOrder{geometry.scan().from_right(), geometry.scan().from_top(), geometry.scan().fast_along_y()};
+    if (geometry.has_ccd()) {
+        const fvpb::CcdSections& c = geometry.ccd();
+        info.ccd = CcdSections{c.serial_prescan(), c.parallel_prescan(), c.columns(), c.rows()};
+    }
+    info.ignoredSections.assign(geometry.ignored_sections().begin(), geometry.ignored_sections().end());
+    if (geometry.has_values()) {
+        const fvpb::LayerValues& v = geometry.values();
+        info.values = LayerValues{v.expression(), v.profile(), v.applied(), v.problem()};
+    }
+    info.hidden = geometry.hidden();
     return info;
 }
 
@@ -685,10 +747,10 @@ HduListing fromPb(const fvpb::HduList& in) {
         io::ImageFileEntry e;
         e.index = h.index();
         switch (h.kind()) {   // unknown kinds (a newer server): Other
-            case fvpb::HduInfo::IMAGE: e.kind = io::FitsHduKind::Image; break;
-            case fvpb::HduInfo::ASCII_TABLE: e.kind = io::FitsHduKind::AsciiTable; break;
-            case fvpb::HduInfo::BINARY_TABLE: e.kind = io::FitsHduKind::BinaryTable; break;
-            default: e.kind = io::FitsHduKind::Other; break;
+            case fvpb::HduInfo::IMAGE: e.kind = io::EntryKind::Image; break;
+            case fvpb::HduInfo::ASCII_TABLE: e.kind = io::EntryKind::AsciiTable; break;
+            case fvpb::HduInfo::BINARY_TABLE: e.kind = io::EntryKind::BinaryTable; break;
+            default: e.kind = io::EntryKind::Other; break;
         }
         e.extName = h.ext_name();
         e.bitpix = h.bitpix();
@@ -706,14 +768,43 @@ HduListing fromPb(const fvpb::HduList& in) {
     return l;
 }
 
+namespace {
+
+/// One 2-D array of doubles as a reply's array; none if it is empty.
+template <class Reply>
+void encodePlane(const dip::Image& image, Reply* out, std::vector<zmq::message_t>& buffers) {
+    if (!image.IsForged()) return;
+    google::protobuf::RepeatedPtrField<fvpb::ArrayHeader> headers;
+    encodeLayers({LayerData{{}, image, {}, std::nullopt, std::nullopt}}, &headers, buffers);
+    out->mutable_array()->Swap(&headers[0]);
+}
+
+/// The same back, contiguous (strides 1 and the width), as the core makes them.
+template <class Reply>
+dip::Image decodePlane(const Reply& in, std::vector<zmq::message_t>& frames, std::size_t first) {
+    if (!in.has_array()) return {};
+    google::protobuf::RepeatedPtrField<fvpb::ArrayHeader> headers;
+    *headers.Add() = in.array();
+    std::vector<LayerData> arrays = decodeLayers(headers, frames, first);
+    dip::Image image = std::move(arrays.at(0).image);
+    if (image.Dimensionality() != 2 || image.TensorElements() != 1)
+        throw RemoteError(RemoteError::Code::BadRequest, "the reply's array is not 2-D");
+    if (image.DataType() != dip::DT_DFLOAT || image.Stride(0) != 1 ||
+        image.Stride(1) != static_cast<dip::sint>(image.Size(0))) {
+        dip::Image copy({image.Size(0), image.Size(1)}, 1, dip::DT_DFLOAT);
+        copy.Copy(image);
+        image = std::move(copy);
+    }
+    return image;
+}
+
+} // namespace
+
 void encodeRaster(const FrameRaster& raster, fvpb::RasterReply* out, std::vector<zmq::message_t>& buffers) {
     out->set_x0(raster.x0);
     out->set_y0(raster.y0);
     out->set_valid(raster.valid);
-    if (!raster.image.IsForged()) return;
-    google::protobuf::RepeatedPtrField<fvpb::ArrayHeader> headers;
-    encodeLayers({LayerData{{}, raster.image, {}, std::nullopt, std::nullopt}}, &headers, buffers);
-    out->mutable_array()->Swap(&headers[0]);
+    encodePlane(raster.image, out, buffers);
 }
 
 FrameRaster decodeRaster(const fvpb::RasterReply& in, std::vector<zmq::message_t>& frames, std::size_t first) {
@@ -721,21 +812,59 @@ FrameRaster decodeRaster(const fvpb::RasterReply& in, std::vector<zmq::message_t
     r.x0 = in.x0();
     r.y0 = in.y0();
     r.valid = in.valid();
-    if (!in.has_array()) return r;
-    google::protobuf::RepeatedPtrField<fvpb::ArrayHeader> headers;
-    *headers.Add() = in.array();
-    std::vector<LayerData> arrays = decodeLayers(headers, frames, first);
-    dip::Image image = std::move(arrays.at(0).image);
-    if (image.Dimensionality() != 2 || image.TensorElements() != 1)
-        throw RemoteError(RemoteError::Code::BadRequest, "raster is not a 2-D array");
-    if (image.DataType() != dip::DT_DFLOAT || image.Stride(0) != 1 ||
-        image.Stride(1) != static_cast<dip::sint>(image.Size(0))) {   // frameRaster's layout
-        dip::Image copy({image.Size(0), image.Size(1)}, 1, dip::DT_DFLOAT);
-        copy.Copy(image);
-        image = std::move(copy);
-    }
-    r.image = std::move(image);
+    r.image = decodePlane(in, frames, first);
     return r;
+}
+
+void toPb(const SpectralSpec& spec, fvpb::GetSpectralRequest* out) {
+    out->set_quantity(spectralQuantityName(spec.quantity));
+    out->set_window(fftWindowName(spec.window));
+    out->set_keep_mean(!spec.subtractMean);
+    out->set_average(spectralAverageName(spec.average));
+    out->set_method(spectralMethodName(spec.method));
+    out->set_segment(static_cast<std::uint32_t>(std::min<std::size_t>(spec.segment, UINT32_MAX)));
+    out->set_overlap(spec.overlap);
+}
+
+SpectralSpec spectralSpec(const fvpb::GetSpectralRequest& in) {
+    SpectralSpec spec;
+    const auto named = [](const std::string& what, const std::string& name, auto parse, auto& value) {
+        if (name.empty()) return;   // the default
+        const auto v = parse(name);
+        if (!v) throw RemoteError(RemoteError::Code::BadRequest, "unknown " + what + " \"" + name + "\"");
+        value = *v;
+    };
+    named("quantity", in.quantity(), spectralQuantityFromName, spec.quantity);
+    named("window", in.window(), fftWindowFromName, spec.window);
+    named("method", in.method(), spectralMethodFromName, spec.method);
+    named("average", in.average(), spectralAverageFromName, spec.average);
+    spec.subtractMean = !in.keep_mean();
+    if (in.segment() > 0) spec.segment = in.segment();
+    if (in.has_overlap()) spec.overlap = in.overlap();
+    return spec;
+}
+
+void encodeSpectral(const SpectralEstimate& e, fvpb::SpectralReply* out, std::vector<zmq::message_t>& buffers) {
+    out->set_x0(e.x0);
+    out->set_y0(e.y0);
+    out->set_width(e.width);
+    out->set_height(e.height);
+    out->set_valid(e.valid);
+    out->set_segments(e.segments);
+    encodePlane(e.values, out, buffers);
+}
+
+SpectralEstimate decodeSpectral(const fvpb::SpectralReply& in, std::vector<zmq::message_t>& frames, std::size_t first) {
+    SpectralEstimate e;
+    e.x0 = in.x0();
+    e.y0 = in.y0();
+    e.width = in.width();
+    e.height = in.height();
+    e.valid = in.valid();
+    e.segments = in.segments();
+    e.values = decodePlane(in, frames, first);
+    if (!e.values.IsForged()) throw RemoteError(RemoteError::Code::BadRequest, "the reply has no array");
+    return e;
 }
 
 zmq::message_t serialize(const google::protobuf::MessageLite& message) {

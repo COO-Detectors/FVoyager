@@ -29,6 +29,9 @@ struct ViewRecord {
     std::optional<ViewRect> view;
     std::optional<std::size_t> plane;
     std::optional<Levels> levels;             ///< shared levels (unused with per-layer levels)
+    /// The profile expression the values shown went through (LayerValues):
+    /// `levels` are of those values.
+    std::string values;
     std::optional<bool> perLayerLevels;
     std::optional<Stretch> stretch;
     std::optional<ColorMap> colorMap;
@@ -87,5 +90,18 @@ struct KeepResult {
 /// Parts `window` has no value for are left as `next` has them.
 FV_CORE_EXPORT KeepResult keepView(const ViewRecord& next, const ViewRecord& window, const KeepFrame& windowFrame,
                                    unsigned parts, const KeepFrame& nextFrame);
+
+/// What Keep View put over a target's own record, so that the record can be
+/// given back: a look only carried over is not the target's own.
+struct CarriedView {
+    ViewRecord own;                 ///< the record before
+    ViewRecord shown;               ///< what the window showed right after
+    std::vector<KeepPart> parts;    ///< carried over (KeepResult::kept)
+};
+
+/// `now` (what the window shows) with each value that was carried over and
+/// not changed since put back to the target's own. A value the target had
+/// none of its own for stays as shown.
+FV_CORE_EXPORT ViewRecord ownRecord(const ViewRecord& now, const CarriedView& carried);
 
 } // namespace fv

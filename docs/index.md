@@ -23,6 +23,7 @@ manual/image-math
 manual/plugins/index
 manual/profiles
 manual/settings
+manual/crash-reports
 ```
 
 ```{toctree}

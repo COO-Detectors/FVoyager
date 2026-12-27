@@ -1,35 +1,57 @@
 # Settings and files
 
-File ▸ Settings… (Ctrl+,). *Live panning* (on by default)
-redraws the image while you drag; turn it off if panning very large
-zoomed-out images feels sluggish, and the view is moved as a snapshot and
-redrawn on release instead. *Background* is what shows around the image
-and through NaN / blank pixels: a chosen *Colour* (black by default) or
-the *Colour map's low end* (so reversed grey gives a white canvas); it
-applies to plugin panels such as FFT too. *Colour the stretched
-histogram with the colour map* (on by default) fills the histogram
-beside each colour bar with the colours it maps to. *Memory* is
-described under [Memory](keep-view-and-memory.md#memory). *Dropped files*
-says what dropping files on the window does: *Open, replacing the file
-shown* (the default; several files become one mosaic) or *Add to
-targets* (each becomes its own target, see [Several files at
-once](opening-data.md#several-files-at-once-targets)); holding Ctrl
-while dropping does the other one. *Keep open* (16 files) and *Memory
-for open files* (1024 MB) say how many files stay open after they are
-read, so that switching HDUs or opening a file again does not read it
-again: this matters for gzipped FITS files, which are decompressed whole
-when opened and held in memory while open (other files hold almost
-nothing). Beyond either limit the least recently used file is closed.
-*Read in parts above* (20 % of memory) is the size from which an image
-is read in parts from disk as it is looked at instead of whole, and
-*Read whole at most* (50 %) the largest image that is ever read whole,
-for Python's `data()`, Image Math and plugins that need every pixel
-(see [Opening data](opening-data.md)); the line below them gives both
-in bytes for this computer.
-Settings are saved between runs, in a file you can also edit by hand
-(below). A setting greyed out in the dialog is set for this run by an
-environment variable, `--config` or the command line; its tooltip says
-which.
+File ▸ Settings… (Ctrl+,) has three tabs. Settings are saved between runs,
+in a file you can also edit by hand (below). A setting greyed out in the
+dialog is set for this run by an environment variable, `--config` or the
+command line; its tooltip says which.
+
+## Display
+
+- *Live panning* (on by default) redraws the image while you drag; turn it
+  off if panning very large zoomed-out images feels sluggish, and the view is
+  moved as a snapshot and redrawn on release instead.
+- *Background* is what shows around the image and through NaN / blank pixels:
+  a chosen *Colour* (black by default) or the *Colour map's low end* (so
+  reversed grey gives a white canvas). It applies to plugin panels such as FFT
+  too.
+- *Colour the stretched histogram with the colour map* (on by default) fills
+  the histogram beside each colour bar with the colours it maps to.
+- *Start with the panels folded* (on by default) gives the image the whole
+  window at first.
+- *Image Pyramid*: *Use the resolution pyramid* (on by default) draws
+  zoomed-out images from averaged smaller copies; off, every pixel is drawn and
+  counted, which is exact but slow for large images. *Pyramid memory* and
+  *Coloured tiles* limit the memory for it.
+
+## Files
+
+- *Dropped files* says what dropping files on the window does: *Open,
+  replacing the file shown* (the default; several files become one mosaic) or
+  *Add to targets* (each becomes its own target, see [Several files at
+  once](opening-data.md#several-files-at-once-targets)); holding Ctrl while
+  dropping does the other one.
+- *Keep open* (16 files) and *Memory for open files* (1024 MB) say how many
+  files stay open after they are read, so that switching HDUs or opening a file
+  again does not read it again: this matters for gzipped FITS files, which are
+  decompressed whole when opened and held in memory while open (other files
+  hold almost nothing). Beyond either limit the least recently used file is
+  closed.
+- *Read in parts above* (20 % of memory) is the size from which an image is
+  read in parts from disk as it is looked at instead of whole, and *Read whole
+  at most* (50 %) the largest image that is ever read whole, for Python's
+  `data()`, Image Math and plugins that need every pixel (see [Opening
+  data](opening-data.md#images-too-large-for-memory)); the line below them gives both in bytes for this
+  computer. With *Read in parts above* at 0, images are always read whole.
+- *Remember how files were shown* is described under
+  [Memory](keep-view-and-memory.md#memory).
+
+## General
+
+- *Accept connections from Python* (on by default) lets scripts and notebooks
+  on this computer show images and read data back (see the [Python
+  guide](../python/guide.md)).
+- *Send crash reports* (released packages only) is described under [Crash
+  reports](crash-reports.md).
 
 ## Configuration file, variables and options
 
@@ -81,24 +103,27 @@ name = "lab"
 | `files.dropped` | `"open"` | Dropped files: `"open"` or `"targets"` |
 | `files.open` | `16` | Keep open (files) |
 | `files.memory_mb` | `1024` | Memory for open files |
-| `files.read_in_parts` | `20` | Read in parts above (% of memory) |
+| `files.read_in_parts` | `20` | Read in parts above (% of memory; 0: never) |
 | `files.whole_read_limit` | `50` | Read whole at most (% of memory) |
 | `files.remember_views` | `true` | Remember how files were shown |
 | `pyramid.enabled` | `true` | Use the resolution pyramid |
 | `pyramid.memory_mb` | `512` | Pyramid memory |
 | `pyramid.colored_tiles_mb` | `256` | Coloured tiles |
 | `remote.enabled` | `true` | Accept connections from Python |
+| `reports.send` | `"ask"` | Send crash reports: `"yes"`, `"no"`, or `"ask"` when the viewer next starts |
 | `remote.name` | `""` | The viewer's name for `fv.connect("NAME")` (`--name`) |
 
 `fvoyager --help` lists the keys with their variables and the files
 read; `fvoyager --print-config` prints the values in effect and where
-each came from (its output is itself a valid `fvoyager.toml`). A key that
-is not known, or a value of the wrong type, is skipped with a warning
-when the viewer starts. Saving from the dialog keeps the file's other
+each came from (its output is itself a valid `fvoyager.toml`).
+
+In a file or a variable, a key that is not known, or a value of the wrong type or
+out of range, is skipped with a warning when the viewer starts. On the command line
+it is an error, and the viewer does not start.
+
+Saving from the dialog keeps the file's other
 keys but not its comments, and leaves out values that are the same as
 the system-wide ones, so that later system-wide changes reach you.
-Settings of versions before this file existed are moved into it the
-first time the viewer starts.
 
 ## Where things are kept
 
@@ -120,7 +145,9 @@ Environment variables:
 | Variable | Use |
 |---|---|
 | `FVOYAGER_*` | Settings, as above (`fvoyager --help` lists them) |
+| `FVOYAGER_SERVER_*` | Settings of [`fvoyager-server`](opening-data.md#server-settings) |
 | `FVOYAGER_CONFIG` | A configuration file read after yours |
+| `FVOYAGER_RUNTIME_DIR` | Where viewers and servers say how to connect to them, for Python and *Find Servers* |
 | `FV_PLUGIN_PATH` | More folders to load plugins from |
 | `FV_PROFILE_PATH` | More folders of instrument profiles |
 | `FV_SPNAV_SOCKET` | spacenavd's socket, if not `/var/run/spnav.sock` |

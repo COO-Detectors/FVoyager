@@ -6,11 +6,11 @@ opens FITS and HDF5 files, receives images from live coding environments
 multi-detector mosaics on a single canvas, and runs processing defined as
 editable node graphs.
 
-Status (2026-12-25), by milestone (§11):
+Status (2026-12-27), by milestone (§11):
 
 - **Written:** milestones 1–4 (4 except CURVE); the HDF5 loader with
   MATLAB v7.3 files (9); the plugin SDK (10) with the histogram, cut
-  lines, FFT, tables, overscan, SpaceNavigator, CCD regions and Archon
+  lines, FFT, tables, plot, overscan, SpaceNavigator, CCD regions and Archon
   plugins.
 - **Mostly written:** milestone 5, the headless server. The resolution
   pyramid, remote tiles and geometry, analyses on the server, the
@@ -22,15 +22,16 @@ Status (2026-12-25), by milestone (§11):
 - **Under way:** milestone 6, instrument profiles (§3). The viewer picks
   a profile for a file, places the detectors of one or several files on
   the focal plane in mm, groups an exposure's files (File ▸ Open Whole
-  Exposure), gives CCD Regions each output's readout and saves the
-  current settings as a profile. The DEIMOS DTU science CCDs are the
-  first profile, tried on a real exposure. Left: the plugin parts, the
-  server and Python, and instrument plugins.
+  Exposure), corrects the values with the profile's expression, gives each
+  layer its readout and saves the current settings as a profile; files on
+  a server and Python's `profile=` get the same. The DEIMOS DTU science
+  CCDs are the first profile, tried on a real exposure. Left: the plugin
+  parts and instrument plugins.
 - **Under way:** milestone 7, large files. The file cache, loading in the
-  background, FITS mosaics that fill in as they are read, and partial
+  background, mosaics that fill in as they are read, and partial
   reads in the viewer are written; partial reads on the server are next.
-- **Not started:** the embedded Python console (8) and the processing
-  graph (11).
+- **Not started, planned for 2.0** ("Release plan" in §11): the embedded
+  Python console (8) and the processing graph (11).
 
 Written beside the milestones:
 - World coordinates (§3): header WCS through wcslib, or a map set by hand
@@ -50,7 +51,8 @@ Written beside the milestones:
 - The user guide, a Sphinx manual (`docs/index.md`) with Python and C++
   API references, built and published by CI.
 
-The Windows CI job (MSVC, Conan) passes (2026-12-25, `77fc8ed`). Large
+The Windows (MSVC, Conan) and macOS (Apple silicon, Conan) CI jobs pass
+(2026-12-27, `71e853e`). Large
 files in the GUI and the Python client have not been tried there by hand
 yet. Open items are listed at the end.
 
@@ -119,9 +121,9 @@ API server can run headless (tests, batch processing, `fvoyager-server`).
 
 ### Files
 - `io::ImageFile` is what the window opens: a path, a list of entries
-  (`FitsHduInfo`: FITS HDUs, or the arrays of other formats) and
+  (`ImageFileEntry`: FITS HDUs, or the arrays of other formats) and
   `readHeader` / `readImage` per entry. The HDU list, mosaics
-  (`mosaicHdus`, `loadFitsMosaic`) and the remote API's file requests
+  (`mosaicHdus`, `loadMosaic`) and the remote API's file requests
   (`list_hdus`, `read_header`, `open_file`) use only this interface.
 - `io::openImageFile` picks the reader from the file's magic bytes, not
   its extension: `NpyFile` for NumPy `.npy`, `Hdf5File` for the HDF5
@@ -149,13 +151,13 @@ API server can run headless (tests, batch processing, `fvoyager-server`).
 - `Hdf5File` (HDF5 C API) lists the root `/` (objectPath "."), every group
   and every dataset reachable by hard links as entries named by their
   paths, in tree order (sorted by path parts: a group before what it
-  holds, siblings by name) with `FitsHduInfo::parent` linking each to its
+  holds, siblings by name) with `ImageFileEntry::parent` linking each to its
   group (2026-12-24; before, only datasets were entries). Groups are
   `Other` entries of kind "group" ("struct" for MATLAB structs) whose
   header is their attributes; numeric datasets are images (any integer or
   float size, converted to native by HDF5, so float16 reads as float32),
   h5py/MATLAB complex compounds ({r, i} / {real, imag}) are complex and
-  h5py's bool enum is binary. Other datasets are `FitsHduKind::Other`
+  h5py's bool enum is binary. Other datasets are `EntryKind::Other`
   entries whose `kindName` says what they are. Orientation follows
   `.npy`: the last (fastest) dimension is x, row 0 at the bottom.
   `readHeader` gives type, shape, layout, chunks and filters, then the
@@ -324,7 +326,7 @@ instruments, so **nothing instrument-specific lives in fvcore/fvui**.
 (`{path, hdu}` for files; later `{channel}` for remote images or a graph
 node), never by an open file. A shared `io::FileCache` keeps a bounded
 number of files open (LRU). Pixels are read on worker threads, so a large
-FITS mosaic is placed first and fills in layer by layer (§11, Milestone 7).
+mosaic is placed first and fills in layer by layer (§11, Milestone 7).
 
 **Assembling a mosaic** is two generic steps, each behind an interface in
 fvcore with only instrument-neutral implementations there:
@@ -418,7 +420,7 @@ picked and Open Whole Exposure use the same loader (Instrument profiles,
 - No overscan/bias correction at display time: the Overscan plugin (§7)
   makes a corrected copy as a target; a processing-graph node later.
 
-### Instrument profiles (milestone 6; steps 1–3 and 5 written)
+### Instrument profiles (milestone 6; steps 1–3, 5 and 6 written)
 A profile is everything FVoyager needs to know about one instrument to
 open its files right the first time: where each detector sits, how its
 headers are written, which world coordinates to use, and the settings
@@ -554,7 +556,7 @@ profile with a shipped one's `id` replaces it. A profile that fails to
 read is skipped and listed with the reason (Image ▸ Profile ▸ *Profile
 Problems*). The
 library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
-`fvoyager-server` uses the profiles on its own host for its files.
+`fvoyager-server` can use profiles too (below, Files on a server).
 
 **Choosing one.**
 - On open, every profile is tried against the file; the most specific
@@ -591,14 +593,33 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
   split, the same as *Split again* (§7) but without a first split by
   hand.
 
-**Remote and Python** (planned: step 6).
-- The server matches its files against its own profiles; the viewer
-  shows which one in the Servers dock. Plugin parts (CCD Regions, Archon)
-  apply in the viewer; Archon's split stays viewer-side until its core
-  (plain C++ already) moves to fvcore.
-- `viewer.profiles()` lists them; `open(path, profile="deimos-dtu")`
-  and `show(..., profile=...)` pick one; `target.info().profile` says
-  which is in use.
+**Files on a server** (step 6; written: see "As written (step 6)").
+- The profile is applied **on the server**, as it is the one with the
+  pixels: its histograms, cut lines and tiles must be of the corrected
+  image, without what the profile excludes. The loading code is one for
+  both sides, `fv::loadFile` in fvcore (`fv/core/FileLoad.h`).
+- The **viewer's profiles** are used: it sends its library (small TOML
+  texts, with the shared detector types they use) with the request to
+  open a file, and the server picks the best match from the file's
+  headers. A profile edited on one's own machine then works everywhere,
+  with nothing to install where the server runs. A server can have a
+  profile folder of its own as well, for clients that send none (Python
+  connected to it directly).
+- The server says what it did: the profile's name, whether the
+  expression was applied or why not, and for each layer its scan order,
+  CCD sections, label and ignored header sections, and the focal-plane
+  coordinates. The status bar, CCD Regions, Overscan and Every layer then
+  work as on local files.
+- Image ▸ Profile on a server's file (another profile, None, Apply
+  Expression, Trim to Image Area) makes the server load it again. The
+  file is shared, so everyone viewing it there sees the change, as when
+  another HDU is picked. The choice lasts while the file is open there.
+- Python: `open_file` on a server applies the matching profile, as on a
+  viewer; `profile=` picks one, or none, on both.
+- Later: Open Whole Exposure on a server (it opens one file at a time),
+  and reading very large files there in parts (it loads them whole, so
+  correcting a 16-bit file to float32 doubles its memory). Archon's split
+  stays viewer-side until its core (plain C++ already) moves to fvcore.
 
 **Open questions.**
 - DEIMOS DTU: the focus CCDs (`FPTYPE = "FCS"`) are not described yet,
@@ -632,10 +653,40 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
 5. Several files: grouping from a profile, multi-selection in Open
    Mosaic…, *Add Files as Layers…* (above). (Written: see "As written
    (step 5)".)
-6. Server and Python: the server's own library, `profiles()`,
-   `profile=`. (Not started.)
+6. Files on a server, and Python's `profile=` (above): (a) the loading
+   code out of the window into fvcore (written: `fv::loadFile`, tested in
+   core.file_load); (b) the server, what it sends back, Image ▸ Profile
+   and Python. (Written: see "As written (step 6)".)
 7. Instrument plugins registering layout providers, section syntaxes,
    groupers and profiles. (Not started.)
+
+As written (step 6):
+- `OpenFileRequest` carries the viewer's library as TOML texts
+  (`ProfileLibrary::texts()`: each with its id and the shared detector
+  types it uses; `fromTexts` reads them) and, each optional, `profile`
+  ("*": the best match, "": none, else an id), `untrimmed` and
+  `values_as_stored`. What is left out stays as it is while the file is
+  open, so a script that opens it again changes nothing. The server keeps
+  the texts with the target (`Target::profiles`).
+- `TargetStore::loadFile` goes through `fv::loadFile`. Trims and turns set
+  by hand stay when the file is opened again by the same profile; another
+  profile, or a mosaic trimmed or not, starts afresh with its defaults.
+- `TargetInfo.profile` (`fv::ProfileUse`) says what was used and the
+  notes; `LayerGeometry` has each layer's scan order, CCD sections,
+  ignored header sections, values and whether it starts hidden;
+  `WorldSettings.profile` the focal-plane map. That one only goes from the
+  server to clients: a client that sends it is refused, and one that sets
+  world settings without it leaves it in place (on a viewer as well).
+- The viewer keeps the server's `ProfileUse` with the mirror. When the
+  profile changed, the mirror is entered afresh (view, hidden layers);
+  when only the values did, its levels are made anew. Settings that arrive
+  before the frame they are for are fetched again after it, so the old
+  frame's turns are never sent back over the new ones.
+- `fvoyager-server` has the key `profiles` (folders) for clients that send
+  none; by default the shipped folder beside it, if any, then the user's.
+  It still reads files whole (`ReadLimits::partsPercent` 0).
+- Tested in core.file_load ("on a server"), core.profile and
+  test_server_access.py.
 
 As written (step 1):
 - `fv/core/Profile.h`: `Profile::parse(text, source)` / `read(file)` read
@@ -678,7 +729,7 @@ As written (step 2):
 - Naming each source: `detector` and `output` are each a template of
   keywords (`"{DTU_POS}"`, looked up in the source's own header, then the
   file's primary header, now passed in `LayoutInput::primary` by
-  `loadFitsMosaic`); `{KEYWORD:GLOB}` takes what the glob's `*` matches
+  `loadMosaic`); `{KEYWORD:GLOB}` takes what the glob's `*` matches
   (`"{EXTNAME:AMP*}"`). `key` gives both from a template with two parts
   (`"{EXTNAME:CCD*_AMP*}"`). No regular expressions anywhere in a
   profile: globs and placeholders only (the earlier `pattern` and
@@ -708,7 +759,10 @@ As written (step 2):
 - The layout applies only if every source (not `exclude`d by EXTNAME) is
   named a known detector and output and holds the output's pixels;
   otherwise the next layout (DETSEC, then grid) is tried. Excluded
-  sources (DEIMOS's `ARCHON_RAW`) go to the right of the focal plane.
+  sources (DEIMOS's `ARCHON_RAW`) are left out of the mosaic whichever
+  layout places it: `loadMosaic` and `planMosaic` take a `LeaveOut`
+  predicate and never read them, unless nothing else would be left. They
+  can still be opened by themselves from the HDU list.
 - `profileWorld(profile)`: a `LinearWorld` in mm (or `unit = "um"`)
   with frame pixel centre k at (k + ½) × pitch, axis names from
   `world.names`, and `world.use_header`.
@@ -748,15 +802,20 @@ As written (step 3):
   The status bar says "placed by profile <name>", and adds a note on a
   tie or a profile that is gone.
 - Readout (ahead of step 4): `ProfileLayout` records each output's
-  readout on its `Placement` and `loadFitsMosaic` copies it to the layer
-  (`fv::Readout` in `Geometry.h`: the stored corner holding the first
-  pixel read, from the storage-direction flags, and the output's
-  prescans and image area). CCD Regions uses it for that layer in place
+  readout on its `Placement` and `loadMosaic` copies it to the layer, in
+  two parts (`Geometry.h`). `fv::ScanOrder` applies to any detector: the
+  stored corner holding the first pixel read, from the storage-direction
+  flags, and the fast axis (`fast_axis` in the profile, x by default).
+  `fv::CcdSections` is for CCDs only: the prescans and image area. A layer
+  can have the first without the second, as Archon's taps do. Both carry
+  over to Overscan's corrected image and, when the size is unchanged, to
+  Image Math's result; like `ignoredSections`, a server sends them with
+  each layer's geometry (step 6). CCD Regions uses them for that layer in place
   of its own corner and sizes, so DTU outputs stored in different
   directions get their regions right, and lists them whether or not CCD
   regions are enabled (that switch is for the panel's own settings); the corner box for those rows is
   disabled. An HDU shown alone gets the same readout
-  (`ProfileLayout::readout`, set by `MainWindow::entryFrame`), shown
+  (from `ProfileLayout::placement`, set by `MainWindow::entryFrame`), shown
   as stored. *Use the instrument profile's readout* (`use_profile`, on by
   default, saved with the other settings) turns this off to set them by
   hand. This is the geometry part of step 4 without
@@ -801,7 +860,7 @@ As written (step 5):
   `output` and `key` are templates (`{KEYWORD}`, `{KEYWORD:GLOB}`
   taking what `*` matches); `match.header` values are globs, numbers or
   booleans (`{ regex = … }` is gone).
-- `io::loadFitsMosaic(files, providers)` reads the image HDUs of several
+- `io::loadMosaic(files, providers)` reads the image HDUs of several
   files into one frame; each HDU's layout input carries its own file's
   primary header, so the profile places all eight DTU files by
   `DTU_POS` with no change. Layer names start with
@@ -832,6 +891,44 @@ As written (step 5):
   a layer shows that entry alone. The added files are not remembered
   between runs, and `open_file` (server and Python) takes one file at a
   time.
+
+As written (a profile's expression for the values, asked for 2026-12-26):
+the user wanted Archon's 32-bit HDR words in 16-bit units without the
+Archon plugin.
+- `[values] expression = "x / 65536"`, read by `ProfileValues::of`, which
+  compiles it, so a bad one is reported with where it is wrong.
+- `math::PixelExpression` (`ImageMath.h`): Image Math's parser and kernel
+  for one input, `x`, without reductions, header values, layer selectors
+  or other inputs, so any part of an image can be computed by itself. It
+  applies to an `ImageDocument` (through `evaluate`, on several threads)
+  or to a float buffer; compiled kernels are kept for reuse, one per
+  thread at a time.
+- The image is changed, not copied to a second target (decided with the
+  user: less memory, and everything downstream works unchanged), and the
+  stored values are not kept. The result is float32. There is no
+  condition on which images: a profile is for one kind of file, so files
+  that need none get another profile. The layout's `exclude`d HDUs are
+  left as stored: they are not images of the detector, so their values
+  mean something else (DTU's `ARCHON_RAW` holds samples from before CDS,
+  always 16-bit integers whatever the frame's pixel type). Archon's
+  plugin rescales only uint32 frames, so it does not divide a corrected
+  one again.
+- `MainWindow::applyProfileValues` runs in `loadTarget`, on the loading
+  thread: documents at once, an image read in parts through
+  `FilePixels::corrected` (every read goes through the expression, before
+  tiles are averaged), and a mosaic's pending layers in `readPending`.
+- `Layer::values` (`LayerValues`) says what was done: the expression, the
+  profile, and whether it was applied, switched off, or failed and why.
+  The status bar's text comes from it, and the header has a HISTORY card,
+  which clients see too.
+- *Apply Expression* is `FileState::valuesAsStored`, left out of
+  `FileMemory`, and set back when the file is loaded with no target
+  showing it.
+- `ViewRecord::values` is the expression the recorded levels went with;
+  they are dropped when it is not the one applied now, and Keep View does
+  not carry them across switching it on or off.
+- Files on a server are corrected there (step 6). Not done: header values
+  and other HDUs in the expression.
 
 As written (layer outlines and labels, asked for 2026-12-24): the user
 wanted to see which layer each part of a mosaic came from, without the
@@ -869,9 +966,9 @@ full (file-prefixed) layer names crowding the canvas.
   target shows them. The Overscan plugin's corrected copy keeps them.
   Python: `Layer.label`, `LayerGeometry.label`, and `show()`/`stream()`
   `labels={layer name: label}` (naming a layer not given is a
-  ValueError). Not yet: labels from a profile on `fvoyager-server`
-  (the server does not read profiles), and showing the outlines from
-  Python (the Layers row is the window's).
+  ValueError). A profile's labels are filled in on `fvoyager-server` too
+  (step 6). Not yet: showing the outlines from Python (the Layers row is
+  the window's).
 
 ## 4. Rendering
 
@@ -1020,7 +1117,10 @@ Modelled on `pg.ImageView` / `pg.show()`:
   panel. ROI styles live with the ROI in the store
   (`TargetStore::setRoiStyle` replaces one; `setRoi` — moves, Python —
   keeps the colour, line style, width and fill where it is given the
-  defaults). ROI panel ▸ Copy to All Images: `TargetStore::copyRoiToAll`
+  defaults; a new ROI without a colour gets the one of `roiColors()` the
+  others use least). An ROI's histogram has no colour of its own: the
+  Histogram panel reads the ROI's and changes it with
+  `PluginHost::setRoiColor`. ROI panel ▸ Copy to All Images: `TargetStore::copyRoiToAll`
   copies one ROI, unchanged in frame coordinates, to every other
   target, replacing ROIs of that name; a dry run first
   lists those that were elsewhere so the window can ask. On the wire: `Region.line_style`, `line_width`, `fill_rgba`.
@@ -1671,7 +1771,7 @@ As written (steps 1–2):
   (`rememberEntry`) and on quit (`rememberAll`).
 - A changed file: the status bar says its view and levels were not
   restored.
-- Settings ▸ Memory: *Remember how files were shown* (`files.remember_views`;
+- Settings ▸ Files ▸ Memory: *Remember how files were shown* (`files.remember_views`;
   off reads and writes nothing, and leaves the store as it is), the count
   of files remembered and *Forget All* (asks first; also drops this run's
   records of the open files). The store is pruned just after start-up.
@@ -1875,7 +1975,8 @@ to the image it was drawn on.
     loads its own settings unless Keep View carries them, same-sized
     entries keep zoom and pan, and Swap with Previous returns to the
     previous entry (`previousEntry_`).
-  - A file with no image (only tables) is a target with an empty frame;
+  - A file with no image (only tables), or an entry without one asked for
+    by itself (a table, an HDF5 group), is a target with an empty frame;
     `showFileWithoutImage` shows its HDU list, header and Table plugin
     (a server's: its HDU list and header, from the server).
     `TargetStore::entryToOpen` is the one rule for what a file opens as,
@@ -1926,13 +2027,23 @@ to the image it was drawn on.
   it shows the target; `TargetChanged.view` (field 3) names the current
   view on DISPLAYED (`RemoteController::setCurrentViewSource`), and
   Python's `Event.view` carries it.
-- **Plugin overlays on every view:** `CanvasTool::snapshot()` gives a
-  copy that only draws; `PluginHost::setImageView` leaves one on the
-  view it leaves (`CanvasView::addOverlay`, owned and drawn by the canvas,
-  no input) and clears the new view's. Views of the same target as the
-  current one get fresh snapshots whenever a tool redraws
-  (`CanvasTool::redrawn`, `Backend::viewsLikeCurrent`). The cut-line
-  plugin implements it; its lines are drawn without handles there.
+- **Plugin overlays on every view:** `CanvasTool::snapshot(target)` gives a
+  copy that only draws what belongs to that target
+  (`CanvasView::addOverlay`, owned and drawn by the canvas, no input).
+  Every view but the current one gets a fresh one when the current view
+  changes and whenever a tool redraws (`CanvasTool::redrawn`,
+  `Backend::otherViews`). The cut-line plugin implements it; its lines
+  are drawn without handles there.
+- **Plugins and targets that are not shown** *(2026-12-26)*:
+  `PluginHost::targets()`, `shownTarget()` and `target(name)` give any open
+  target as it would be shown (`TargetStore::frameAsShown`: trims and turns
+  applied) with its plane and ROIs. `targetStamp(name)` changes with the
+  content, so a plugin measures again only what changed on
+  `targetsChanged()`. Cut lines and histograms can be kept to chosen
+  targets this way (`fv::ui::TargetPicker`), at the same pixel coordinates
+  in each: no matching by detector pixel, decided for consistency. A closed
+  target keeps its last curve. Following the view is the default. Python
+  cannot choose the targets yet.
 - **Not yet:** restoring views between runs (which targets they showed
   would mean reopening files: a session, left for a decision), and
   `PluginHost::views()` for plugins that want every view.
@@ -2034,6 +2145,26 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   `fv::ui::kPluginApiVersion` (1), a missing or duplicate id. Failures are
   logged and listed in Help ▸ Plugins…; `fvoyager --list-plugins` prints
   them (exit 1 if any failed).
+- **Built for this viewer** (2026-12-27): plugins hold core structs such as
+  `Layer` by value, so one built against other headers may crash.
+  `fv_stamp_plugin()` (called by `fv_add_plugin()`) has moc put two values in
+  the Qt metadata (`-M`), beside the JSON file: `fvoyagerVersion` and
+  `fvoyagerInterface`. `PluginManager` refuses a plugin with another
+  interface, or without one, before any of its code runs, and names both
+  versions.
+  - *The interface* is a hash of every header in `src/core/include` and
+    `src/ui/include` and the DIPlib and Qwt versions, worked out when CMake
+    configures; an edited header configures again. It is stricter than needed
+    (a changed comment counts) but never misses a layout or virtual function
+    that changed in a header.
+  - *Not the version from git:* it changes with every commit, so building
+    only the viewer would refuse plugins that still fit, and it stays the same
+    while headers are edited, the case a developer meets most.
+  - *Stamping again:* AUTOMOC does not run moc when only its options change,
+    so a changed stamp also removes the target's AUTOMOC timestamp. Each new
+    version thus runs moc for, and links, every plugin again.
+  - *Not covered:* the compiler and its options. Qt itself refuses a plugin
+    built with a newer Qt, and on Windows debug against release.
 - **Search path:** `$FV_PLUGIN_PATH` (':'-separated; ';' on Windows), then
   relative to the executable: the build tree's `../lib/fvoyager/plugins`,
   then the install's `<LIBDIR>/fvoyager/plugins`, `plugins` on Windows.
@@ -2077,14 +2208,21 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   `ShowCommand::display = false` adds or updates a target without putting
   it on screen (the FFT plugin keeps `fft.*` current this way and only
   shows one when asked).
-- **Data series:** a plugin publishes 1-D data (`DataSeries`: title, axis
-  labels, equally spaced x, y) with `addSeries(id, title, fetch)` — fetched
+- **Data series:** a plugin publishes 1-D data (`fv::Series` in the core) with `addSeries(id, title, section, fetch)` — fetched
   lazily — and `notifySeriesChanged(id)`; others list them (`seriesList`,
   `seriesListChanged`), read them (`series(id)`) and follow them
   (`seriesChanged`). `requestSeries(id)` asks whichever plugin handles
   `seriesRequested` (the FFT plugin) to act on one, returning false if none
   does. The cut-line plugin publishes `cutline:<name>`, the histogram
-  plugin `histogram`.
+  plugin `histogram`, Overscan its profile, and the Table plugin a column.
+  A `Series` has a title, two quantities (name and unit), values, and
+  positions of one of three kinds: a start and a step, a list in any order,
+  or the edges of bins. It may have errors of both, points to leave out, and
+  details of each point (which exposures it came from). The numbers are
+  shared doubles that are not changed once made; `SeriesValues::image()`
+  gives the same memory as a `dip::Image`. What needs equal steps asks with
+  `equalStep()` or `equalSamples()`: the FFT panel refuses a series without
+  them.
 - **Canvas tools** (`fv::ui::CanvasTool`): mouse/key handlers and an overlay
   `draw` in frame coordinates. At most one tool is *active* (it gets
   presses on empty canvas; activating it ends the ROI tool and vice versa).
@@ -2095,13 +2233,22 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   `PluginReply {result_json, arrays}` (named arrays, as `get_data`);
   plugin `""` method `list` lists plugins and their methods. Without a
   handler (test server, headless) the request is `UNSUPPORTED`.
-- **Plot navigation:** `fv::ui::PlotNavigator` gives any QwtPlot the
+- **Plot navigation:** `fv::ui::PlotNavigator` gives a plot (every `SeriesPlot` has one) the
+  image's wheel zoom (Ctrl, Shift: one axis) and the
   levels histogram's mouse handling (right-drag zoom about the press point,
   per axis; left-drag scroll; right-click menu with Reset Zoom; double-click
   reset), working through the scale maps so log axes zoom evenly. A
   rubber-band mode (box zoom with a Zoom Back history, right-drag scroll)
   is chosen from the same menu; the mode is global and saved
   (`plots/navigation` in QSettings).
+- **The levels histogram's range** (2026-12-26): `fv::histogramRange(bulk,
+  levels)` gives what its value axis spans, from the 0.5–99.5 % range of the
+  pixels and the levels: both, unless the pixels would get less than a
+  quarter of the height (then the pixels alone) or the levels less than a
+  tenth (then five times their width). It is worked out anew with each
+  histogram, and with new levels only when they leave it or become a
+  sliver. Counts for the part shown are made as for a zoom by hand
+  (`viewRangeChanged`). A zoom by hand holds until another image is shown.
 - **Bundled plugins** (`plugins/`, `fv_add_plugin()` in
   `cmake/FVPlugins.cmake`, `FV_BUILD_PLUGINS`): *cutline*, *histogram*,
   *fft*, *table*, *overscan*, *spacenav*, *ccdregions* and *archon*,
@@ -2111,6 +2258,32 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   area of it onto the frame pixel grid, `fft2D`/`fft1D` wrap DIPlib's FFT
   with mean subtraction, windows and a centred zero frequency) so the
   remote API and later processors can share them.
+- **Power spectra and autocorrelation** (`frameSpectral` for frames,
+  `seriesSpectral` for series, both over one `estimate()` in
+  `Fourier.cpp`): the two-sided PSD, normalised to integrate to the
+  variance, or the autocovariance, from one periodogram or by
+  Welch's method (Bartlett's is that without window or overlap),
+  combining the segments by mean or median. The PSD
+  divides |FFT|² by the sum of the squared window over the pixels with
+  data, so gaps do not lower it. The autocovariance is the inverse
+  transform of the zero-padded PSD (1.5 segments, so lags to half a
+  segment do not wrap) divided by the same for the window and the mask of
+  pixels with data, which makes each value the mean over its pairs. The
+  median is taken of the segments' power and corrected for its bias as in
+  SciPy; the autocovariance with a median is the transform of that PSD.
+  `frameSpectral` reads one row of segments at a time through
+  `frameRaster`, so an average has no size limit. A server computes it
+  itself (`get_spectral`, `FrameServer::spectral`) and sends one segment's
+  size, which must be within the raster limit (8 M values). Segments run
+  on up to 8 threads and are added in order, so results do not depend on
+  the machine: about 4 to 8 s for 48 M pixels with half overlap. The
+  viewer waits 20 s for a server, so a larger mosaic there may need
+  no overlap or an ROI. Python:
+  `Viewer.psd()`/`autocorrelation()` through the panel,
+  `Target.psd()`/`autocorrelation()` without a window. DIPlib 3.6.1
+  swaps the highest positive and negative frequencies of a real image
+  along an odd-sized axis; `transform()` in `Fourier.cpp` gives it complex
+  input there.
 - **Table plugin** (`plugins/table`, T): picking a table in the HDU list
   shows it in the Table dock (raised automatically). A `QTableView` over
   `TableModel`, which reads 256-row blocks per column on demand and keeps
@@ -2126,6 +2299,59 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   start, stop, entry)`, `table_info`, `show_table`; numeric columns come as
   arrays (rows × cell), with `mask/<name>` arrays where there are nulls
   (numpy masked arrays), strings and variable-length cells as JSON.
+- **Plot plugin** (`plugins/plot`, P): curves of 1-D data (`fv::Series`)
+  over one another in a `fv::ui::SeriesPlot`, with a list to show, rename,
+  colour, style and remove them. `PluginHost::plotSeries(series)` adds one
+  (`plotRequested`; false without the plugin): the Table panel's *Plot…*
+  sends columns this way. The series the others offer (`seriesList`) are
+  listed as well, unticked, under the `section` each was added with, but
+  only those their own panel has made (`setSeriesMade`): Histogram and
+  Overscan compute when asked, which FFT and Python use, and ticking a curve
+  must not be what creates it. One ticked stays listed while it has no data. One is
+  read when it is ticked, and again on `seriesChanged` while the panel is
+  visible; *Keep Copy* makes a curve that does not follow. A plugin whose own
+  panel is hidden must still announce changes and compute when asked.
+- **One plot widget:** every plugin panel with a plot of 1-D data (Plot,
+  Cut Lines, Histogram and its Fit dialog, Overscan, FFT) draws it with
+  `fv::ui::SeriesPlot`, in `fvui`, and keeps to itself only what is its own:
+  its controls, markers, the fit range, the point marked on the image. The
+  widget has lines, steps, points, crosses and sticks with error bars, linear
+  or logarithmic axes, `PlotNavigator`'s navigation, a legend,
+  `pointHovered` with a ring drawn over the canvas (`setPointTracking`), and
+  `text()` and `saveCsv()` for copying and CSV. Lines are thinned to the first, lowest,
+  highest and last point per column of pixels, points to one per pixel.
+  What cannot be shown is said (`note()`). A curve marked `selected` is
+  thicker and on top while others are shown; *Grey Others*
+  (`greyOthersAction()`, one choice for every plot, saved as
+  `plots/greyOthers`) draws the rest in grey, except those marked `alone`,
+  such as a fit. While their dock can be seen (`visibilityChanged`: a
+  floating one can, one behind another tab cannot), Histogram and Cut Lines
+  grey the same ROIs and lines on the image
+  (`CanvasView::setGreyRois`, `Tool::setStandOut`); only the drawing
+  changes, not their colours.
+- **A cut line's direction:** profiles are sampled from the first end to the
+  second, and against distance the plot runs that way, so `Tool::draw` puts
+  an arrowhead at the second. Against the image axis (`Along::Image`, one choice
+  for the panel, saved as `cutLines/plotAgainstImageAxis`) `profileSeries`
+  takes the frame coordinate the line runs along most, in what that
+  target's canvas shows (`ImageAxes`: axis-aligned world coordinates unless
+  View ▸ Axes says pixels), and always ascends. One kind of
+  line, not separate segments and vectors: the direction matters to the plot
+  only. Published series stay against distance, so an FFT's frequencies are
+  per pixel along the line, also for a slanted one.
+- **One list of curves:** `fv::ui::CurveList` (swatches, colours, selecting
+  several, Delete) is the list in Plot, Cut Lines and Histogram; each fills
+  it with its own entries. Of several selected lines or histograms one is the
+  main one (`mainItem()`), for what only one can have: handles on the image,
+  the line below the plot, a fit.
+- **Several histograms:** the panel keeps a result for each source counted
+  (the image, the view, each ROI) and recomputes only those out of date
+  that are plotted or the main one, so panning does not count the whole image
+  again. Each made is offered as `histogram:<source>`; `histogram` is the
+  main one, for FFT and Python, never listed by Plot. Deleting one leaves its ROI
+  alone. *Density* divides by every pixel counted, those outside the range
+  included, and the bin width; it is only how counts are shown, so fits and
+  Python's `counts` stay counts.
 - **SpaceNavigator plugin** (`plugins/spacenav`): a `Source` (motion /
   button signals in spacenavd's axis convention) feeds the panel. Unix:
   `Connection` reads
@@ -2457,7 +2683,10 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     dimension stretches; planes of a cube are a third dimension. A shape
     that does not broadcast is an error naming both shapes.
   - **numpy-like surface.** The pre-pass rewrites what differs: `**` →
-    `^`, `&` `|` `~` → `and` `or` `not`, `where(c, a, b)` → `if(c, a,
+    `^`, `&` `|` `~` → `and` `or` `not`, `<<` `>>` → functions of the
+    kernel (2026-12-26, with `bitwise_and` and the like as functions, since
+    `&` is logical: on whole numbers held as doubles, NaN for others,
+    never rounded silently), `where(c, a, b)` → `if(c, a,
     b)`, `nan`/`inf` constants, and the named arguments of the
     reductions it handles itself. ExprTk's error positions map back to
     what the user typed.
@@ -2778,6 +3007,26 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
 - On Windows plugins must be built with the same compiler, Qt and DIPlib as
   the application. The SDK is not yet exported as a CMake package for
   out-of-tree plugins (see §12).
+- **Compatibility** (asked for 2026-12-26). From 1.0 on, the source of a
+  plugin written for one version compiles with every later one of the same
+  major version: the API grows, but nothing in it is removed or changed. This
+  stays a report until external plugins are known to exist. The surface is
+  `tools/plugin_surface.h`. CI has ABI Compliance Checker compare the built
+  libraries with those of `main` (`tools/plugin_api.py`; docs/BUILDING.md,
+  "API changes"), beside `buf` for the protocol and `griffe` for the Python
+  API.
+  - It reads the libraries through ABI Dumper, not the headers. From the
+    headers it needs no build, but with GCC 16 it took `vector<string>` for
+    `vector<Affine2D>` and reported changes that were not there.
+  - A stable ABI, so that built plugins keep working, is a lesser goal. The
+    same report lists what breaks it. Nearly every change to `Frame.h` does:
+    plugins hold `Layer`, `Series` and other structs by value, so any new
+    field changes a size they were compiled with.
+  - Until then the loader refuses a plugin built against another interface
+    ("Built for this viewer", above).
+  - *Open:* external plugins need the headers and a CMake package installed.
+    `CanvasView` and `ImageView`, which `PluginHost` hands out, are not in the
+    surface; decide that when the package is made.
 
 ## 8. Remote API
 
@@ -2903,7 +3152,7 @@ template in `[labels]`, e.g. `target = "{OBSTYPE}{SEQNUM}"`).
 **Opening without showing first** (*Open as Targets…*, Python) loads
 the file as `showMosaic` would, profile included: the loading part of
 `showMosaic` (profile choice, `ProfileLayout`, labels, `profileWorld`,
-`loadFitsMosaic`) moves into a function both use, returning the frame,
+`loadMosaic`) moves into a function both use, returning the frame,
 the profile world and notes. A profile's `[defaults]` (trims, turns,
 hidden layers) apply as for a file's first showing; the file's own
 memory, if it has any, is not read (a target starts afresh, like a
@@ -2917,7 +3166,7 @@ files), and remember a renamed target's name per file.
 answering `open_file` from its own disk, through the same loader, so
 `v.open_file("flat1.fits", name="flat1")` works on a viewer as it does
 on `fvoyager-server` (which keeps its `--root` folders and its plain
-loader, without profiles, until servers read profiles). A client of the
+loader, without profiles, until step 6 (b) of Instrument profiles). A client of the
 viewer already holds the connection key and runs as the user, so any
 path the user can read is allowed (`~` expanded, relative paths from the
 viewer's working folder). Renaming from Python (`Target.rename()`) would
@@ -3057,7 +3306,12 @@ before/after pair at the same zoom, levels and trims.
   map, trims, turns and world settings stay as the window has them (and
   are then written to the new record).
 - **Keep View on:** for each checked part the window's value carries over,
-  replacing that part of the new target's record. Unchecked parts load
+  laid over that part of the new target's record, which it does not
+  replace (since 2026-12-26; before, flipping with Keep View on lost each
+  target's own look): `CarriedView` keeps the record and what was shown,
+  and `ownRecord()` puts back, on leaving, every value nobody has changed
+  since. Turning Keep View off puts them back on screen at once. A target
+  without a value of its own takes the carried one. Unchecked parts load
   from the record as with Keep View off. Each part carries over only where
   it can apply:
   - *View*: only when the geometry matches; otherwise the view is fitted
@@ -3497,7 +3751,7 @@ package) has module-level functions over a **current viewer**:
   in the portable server. A wcslib DLL exports its functions but not,
   usably, its data (the headers have no `dllimport`), so fvcore uses no
   wcslib data such as `wcs_errmsg[]`. Built and tested on Linux, static
-  and shared; not yet built with MSVC or Apple Clang. Without wcslib
+  and shared, and with MSVC and Apple Clang in CI. Without wcslib
   `FV_HAVE_WCSLIB` is off and FITS headers give no world coordinates.
 
 ### Configuration
@@ -3531,7 +3785,9 @@ followed by the keys, their variables and the files searched. CLI11's
 own config-file support is not used: its precedence puts files above the
 environment.
 
-The viewer's keys are the preferences of File ▸ Settings
+The viewer's keys are the preferences of File ▸ Settings, in three tabs:
+*Display* (canvas, image pyramid), *Files* (files, memory) and *General*
+(remote API, crash reports)
 (`src/app/AppConfig.cpp`); state the program keeps for itself (window
 layout, last folder, locks, the open dialog's checkbox, per-file view
 memory) stays in QSettings. The dialog writes the user's file
@@ -3545,6 +3801,59 @@ QSettings into `fvoyager.toml` on the first start (only if the file does
 not exist yet), then removed from QSettings. Qt's own options
 (`-platform`, `-style`…) are taken out before CLI11 parses the rest and
 given to QApplication.
+
+### Crash reports
+As written (2026-12-26): crash and error reports to sentry.io from the
+viewer, `fvoyager-server` and the Python client, each to a Sentry project of its
+own. User's side in `docs/manual/crash-reports.md`, building in
+`docs/BUILDING.md`.
+
+- **Consent.** Nothing is collected or sent before the user agrees:
+  `fv::reporting::start()`, and with it `sentry_init`, is called only then. The
+  viewer asks once (`reports.send` = `ask`/`yes`/`no`). Nobody is there to be
+  asked at the server or in a script, so those are off unless turned on.
+- **Released packages only.** A build has the feature if it is given a DSN
+  (`FV_SENTRY_DSN_VIEWER`, `FV_SENTRY_DSN_SERVER`); others contain no Sentry code.
+- **What is caught.** Crashes, by sentry-native; and exceptions nobody foresaw
+  while answering a request (`Error::INTERNAL`), which the server survives. Those
+  also travel to the client (`Error.exception`, `Error.version`), so a viewer whose
+  user agreed reports the bugs of a server that itself sends nothing.
+- **Which exceptions are bugs** is said by their type (`fv/core/Error.h`):
+  `ErrorKind::reportable()` is false for `fv::Failure` (something outside the
+  program), `fv::InvalidInput` (what was asked cannot be done) and the types
+  derived from them (`FitsError`, `MathError`…), and true for `RemoteError` with
+  `Code::Internal`. Plain std exceptions and other libraries' do not say, and count
+  as bugs. Not reportable: the client gets `BAD_REQUEST`, not `INTERNAL`. In Python
+  it is a class attribute, `FVoyagerError.reportable`; Python's own classes cannot
+  carry it, so those count as bugs unless a `raise` in the package threw them.
+- **Backends.** `native` in the viewer's packages: a helper program
+  (`sentry-crash`, beside `fvoyager`) reads the crashed program and reports at
+  once, with every thread's functions. Tried in a Flatpak sandbox: reading another
+  process is blocked there, but the crashing thread's still arrive. `breakpad`
+  lost its reports there. The
+  portable server uses `inproc`, which needs no helper and sends at the next
+  start; it loads the host's libcurl at run time, so it stays one file with no TLS
+  library of its own to keep up to date.
+- **Privacy.** No memory is sent (`SENTRY_CRASH_REPORTING_MODE_NATIVE`): a minidump
+  helps debugging, but even one of the stacks only was found to hold the
+  environment, with any tokens in it, and the command line. No breadcrumbs (Qt's log names files), no session tracking, no computer name;
+  messages scrubbed of quoted text and file names (`fv::reporting::scrub`). At most
+  20 different errors per run.
+- **Python** uses a Sentry client of its own, never `sentry_sdk.init()`, which
+  would take over the user's program, and builds its events by hand: no variables,
+  no source, only this package's frames.
+- **To do first: the sentry.io side is not set up yet** (2026-12-26). Until it is,
+  every package is built without crash reports. Needed: an organisation (its data
+  region, US or EU, is chosen when it is made); three projects (`fvoyager-viewer`,
+  `fvoyager-server` and one for Python), set not to store IP addresses; and in the
+  GitHub repository the variables `SENTRY_DSN_VIEWER`, `SENTRY_DSN_SERVER` and
+  `SENTRY_ORG` and the secret `SENTRY_AUTH_TOKEN` (`docs/BUILDING.md`, "Crash
+  reports"). Then run the *Packages* workflow by hand, and crash a package with
+  `--crash-test` to see the first report arrive with its functions named.
+- **Open:** the Windows and macOS packages (their jobs need the DSNs,
+  `FV_DEBUG_SYMBOLS`, the helper installed and signed, and the symbol upload); the
+  Python package's DSN (`python/src/fvoyager/_dsn.py`), to be written when a
+  workflow publishes it; a first real report.
 
 ### Packaging
 Released as many ways as feasible, in this order of priority: Flatpak,
@@ -3646,7 +3955,7 @@ src/core/             fvcore: document, frame, pyramid, render, io, remote API
 src/ui/               fvui: canvas, histogram/LUT, gradient, plugin SDK
 src/app/              main window, server connections, application entry point
 src/server/           fvoyager-server (headless, fvcore only)
-plugins/              cutline, histogram, fft, table, overscan, spacenav, ccdregions, archon
+plugins/              cutline, histogram, fft, table, plot, overscan, spacenav, ccdregions, archon
 profiles/             shipped instrument profiles (TOML)
 python/src/fvoyager/  Python client package (tests, tools, examples beside it)
 tests/                ctest tests, fvoyager-test-server
@@ -3696,18 +4005,19 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    and BIASSEC are wrong and are being fixed upstream; the DEIMOS DTU
    profile places outputs from its detector types and does not use them,
    and the core parser lists them greyed out with the reason
-   (`io::unreadableHeaderSections`). *(Profiles steps 1–3 and 5 written:
-   the format, the library, placement and world coordinates, the window,
-   and several files at once. Left: the plugin parts, the server and
-   Python, instrument plugins (§3, steps 4, 6 and 7), and saving mosaic
-   definitions.)*
+   (`io::unreadableHeaderSections`). *(Profiles steps 1–3, 5 and 6
+   written: the format, the library, placement and world coordinates, the
+   window, several files at once, and files on a server with Python's
+   `profile=`. Left: the plugin parts, instrument plugins (§3, steps 4
+   and 7), and saving mosaic definitions.)*
 7. Tile pyramid for local files, a file cache, background loading and
    partial reads, so large mosaics (ZTF, DEIMOS at full resolution) stay
    interactive. *(Formerly "3c", then 6. The pyramid came with milestone
-   5. The file cache, loading off the GUI thread, FITS mosaics that fill
+   5. The file cache, loading off the GUI thread, mosaics that fill
    in and partial reads in the viewer are written; partial reads on the
    server are left. See "Milestone 7" below.)*
-8. Embedded Python console + PyDIP.
+8. Embedded Python console + PyDIP. *(The first big feature of 2.0, not in
+   1.0: see "Release plan" below.)*
 9. HDF5 loader and dataset browser. *(Mostly written: the loader, with
    MATLAB v7.3 MAT-files; the HDU list shows the file as a tree, groups
    with their attributes, and tables open in the Table plugin. Large
@@ -3717,7 +4027,60 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    FFT, Table, Overscan, SpaceNavigator, CCD Regions and Archon plugins; see §7. Instrument,
    layout and processor plugin kinds follow with milestones 6 and 11.)*
 11. Processing graph core + executor; node editor UI. Overscan
-   subtraction becomes a node here.
+   subtraction becomes a node here. *(Planned for 2.0: see
+   "Release plan" below.)*
+
+### Release plan
+
+Decided 2026-12-27. **1.0 has the major features listed for it below; the
+rest wait, so that it can come sooner. The embedded Python console is the
+first big feature of 2.0.**
+
+No major feature that is not listed for 1.0 is started before it is complete:
+a new wish is noted in §12 for later. Small changes to the interface, code
+clean-up, bug fixes and packaging do not count, and can be made at any time.
+
+For 1.0 (each is described in §12 unless another section is named):
+
+- *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*;
+  several named fits on one histogram; splitting an image into its
+  outputs; fits of y against x, and the gain and photon transfer plugin;
+  what is left of instrument profiles: the plugin parts and instrument
+  plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
+  mosaic definitions.
+- *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
+  and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
+  disk and over HTTP, and Tiled on top of it (below); SAMP.
+- *Viewer:* exporting data from every panel through one dialog; editing
+  keyboard shortcuts; the overview panel; image moments.
+- *For others to build on:* the plugin SDK as a CMake package; CURVE for
+  direct remote connections (§8); the compatibility checks within a major
+  version, which start with 1.0.
+
+After 1.0, in a 1.x release or 2.0 (not decided): radial cut lines;
+contours; compositing; the timeline (§5); the further overscan methods; and every remote
+source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
+and S3, xrootd and the Keck Observatory Archive.
+
+**Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
+Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
+or an address, should do for the pixels of both. Tiled then adds what Zarr
+does not have: browsing and searching its tree, its metadata, tables, and
+signing in. To try first: whether its Zarr endpoints are fast enough, take
+the same sign-in, and cover the arrays people have; if not, Tiled's own
+block reads go behind the same `RemotePixels`. A Zarr array has no overviews
+unless it is stored as a multiscale (OME-Zarr) one, so zoomed-out views of
+a large one need thought.
+
+For 2.0: first the console with PyDIP (milestone 8, §9), and plugins written
+in Python, which need it; then the processing graph and its node editor
+(milestone 11, §6), nodes written in Python, and overscan and Image Math as
+nodes. Also `fvoyager-server` offering its targets as Zarr (§12), which is
+separate from reading Zarr.
+
+Not planned: the services only suggested in §12 (EPICS
+areaDetector, ASCOM Alpaca, CARTA, a search panel for Virtual Observatory
+archives).
 
 ### Milestone 2 implementation notes
 - `fv::io::FitsFile` wraps CFITSIO directly (not CCfits) and reads pixels
@@ -3750,8 +4113,8 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
 ### Milestone 3 implementation notes
 - Core: `Affine2D`/`PixelRect`/`Bounds` (Geometry.h), `Frame`/`Layer`/
   `SourceRef` (Frame.h), `ILayoutProvider` with `DetsecLayout` and
-  `GridLayout` plus `autoLayout` (Layout.h), and `io::loadFitsMosaic` /
-  `io::frameSectionRegions` (FitsMosaic.h). Simple mode is
+  `GridLayout` plus `autoLayout` (Layout.h), and `io::loadMosaic` /
+  `io::frameSectionRegions` (Mosaic.h). Simple mode is
   `Frame::single(document)`: one code path for both modes.
 - DETSEC placement shows only DATASEC pixels (crop), so overscan/prescan
   never overlap neighbouring outputs. Binning (DETSEC longer than DATASEC)
@@ -3901,13 +4264,13 @@ Steps:
    2 s load, the slowest in 28 ms. Tested: `core.hdf5` "threads" (three
    threads reading two files 200 times each); the window's side by hand
    in a virtual display.
-3. **Mosaics that appear progressively** (written): a mosaic of FITS
-   files with 32 MB of stored pixels or more (from each HDU's axes and
-   BITPIX) is placed from its headers first, shown at once with its
+3. **Mosaics that appear progressively** (written): a mosaic of any
+   format with 32 MB of pixels or more (from each entry's axes and pixel
+   type) is placed from its headers first, shown at once with its
    outlines and header sections, and drawn layer by layer as the pixels
-   arrive. As written: `fv::io::planFitsMosaic` lays the layers out from
-   their headers (FITS only, as only their sizes are known without
-   reading) with placeholder `fv::PendingPixels` (a `RemotePixels` of the
+   arrive. As written: `fv::io::planMosaic` lays the layers out from
+   their headers and listed sizes (`ImageFileEntry::axes`, which must be
+   the size a read gives) with placeholder `fv::PendingPixels` (a `RemotePixels` of the
    planned size and header, whose tile source has no tiles; `Layer::pending()`),
    and `fv::io::readPlannedLayers` reads them, one thread per file (up to
    four), calling back per layer and stopping once cancelled.
@@ -3938,14 +4301,23 @@ Steps:
    each layer read once, cancelling); the window by hand in a virtual
    display (levels as layers arrive, quick switches back and forth,
    Python reading mid-load, quitting mid-load).
-   Wanted eventually, not a priority: HDF5 mosaics placed first the same
-   way. HDF5 gives each dataset's shape and type without reading it, so
-   nothing in the library stands in the way; it needs an HDF5
-   counterpart of `planFitsMosaic` (from the dataset listing and its
-   attributes, checking the listed shape is what a read returns), and
-   reads would take turns under the HDF5 lock unless a thread-safe HDF5
-   is used. HDF5 files mostly hold one large dataset, so step 4 matters
+   HDF5 files, MAT-files, `.npy` and Archon frames are placed first the
+   same way (since 2026-12-26; FITS only before). HDF5 reads take turns
+   under the HDF5 lock unless a thread-safe HDF5 is used. HDF5 files
+   mostly hold one large dataset, so step 4 matters
    more for them.
+   The load hands the window its files' entries with the frame
+   (`LoadedTarget::listings`): the reader holds each file until its last
+   layer is read, so a window that opened it again for its HDU list
+   would wait for all of them.
+   A ring (`fv::ui::LoadingRing`, a child widget of the canvas, so its
+   turning never redraws the image) shows that something is read.
+   `ImageView` counts its own frame's pending layers; the window only
+   tells each view whether anything is read and whether it is for that
+   view (`ImageView::setReading`), which also ends the ring when a read
+   fails part way and leaves layers pending. While layers are awaited the
+   sidebar histograms use 250,000 samples instead of 4 million, because
+   they are made again for every batch on the GUI thread.
 4. **Partial reads (viewer done; the server next).** Images too large
    to hold comfortably are read in parts from disk as they are looked
    at. Decided with the user: read in parts above 20 % of physical
@@ -3989,7 +4361,7 @@ Steps:
      `kExactLevels` downsampled from full resolution by the requested
      method over the layer's shown pixels, coarser ones strided samples.
    - A mosaic with layers read in parts is planned from the listing for
-     any format (`planFitsMosaic(..., anyFormat)`), so HDF5 mosaics keep
+     any format (`planMosaic`), so HDF5 mosaics keep
      to the limits too; `readPlannedLayers` refuses a layer whose read
      size differs from the listed one rather than misplace it.
    - Of `openFiles` calls running side by side (new targets, e.g.
@@ -4191,7 +4563,9 @@ Steps:
   picking an image entry, Next/Previous HDU, or Show All HDUs as Mosaic
   reopen the target on the server under the same name, and the update
   event brings the new geometry. A header-only entry shows its header
-  (`read_header`); a table's rows are not shown yet, only its header. Not
+  (`read_header`); a table's rows are not shown yet, only its header.
+  Double-clicking one in the Servers dock opens it, as any entry: the
+  target's frame is then empty and the canvas says so. Not
   yet tried in the GUI.
 - Python client: `Viewer.list_files`, `list_hdus` and `open_file`;
   `Target.geometry` (`LayerGeometry` with the pyramid's level sizes,
@@ -4231,6 +4605,17 @@ Steps:
 
 ## 12. Open items
 
+- **Compatibility within a major version** (asked for 2026-12-26; from 1.0
+  on, nothing is enforced before): a viewer, `fvoyager-server` and Python
+  client of the same major version must work with each other. Until 1.0 is
+  tagged the protocol and the APIs stay free to change. CI already reports
+  what each change breaks (docs/BUILDING.md, "API changes"). Then, in CI:
+  - *the schema:* `fvoyager.proto` against the first release of the same
+    major version (such as `buf breaking`), failing on fields removed,
+    renumbered or retyped;
+  - *behaviour:* the last releases' Python client and server against the
+    new build and the new ones against theirs, running the client tests of
+    the older side.
 - **Right-drag contrast/bias and window/level** (asked for 2026-12-24):
   designed (§5, "Right-drag contrast/bias and window/level"); steps 1
   (the core maths and rendering), 2 (the canvas modes) and 3 (saved per
@@ -4395,7 +4780,7 @@ Steps:
     Fedora) for FK4↔FK5, FK5↔ICRS, ICRS↔galactic and ecliptic, behind an
     `AUTO`/`SYSTEM`/`FETCH` switch like DIPlib's. Sky images are not the
     focus yet, so this waits. Celestial regions also need wcslib, which
-    the Windows and macOS (Conan) builds lack.
+    every build has (our own Conan recipe on Windows and macOS, §10).
 
     As written (2026-12-24): stage 1 (the shapes, drawn, through the API
     and Python) and stage 2 (the files) are in.
@@ -4439,8 +4824,7 @@ Steps:
       parities and its round trips) and `test_region_files`.
     - Not yet: drawing annotation shapes in the viewer (only ROIs are
       drawn: rectangles, circles and ellipses); CRTF and astropy-regions files; the shared data-export dialog.
-  - **Circular and elliptical ROIs (as written, 2026-12-24, not yet
-    built or tried in the app):** Region ▸ ROI Shape (also the arrow on the
+  - **Circular and elliptical ROIs (as written, 2026-12-24):** Region ▸ ROI Shape (also the arrow on the
     toolbar's Draw ROI button; remembered as `roi/shape`) picks rectangle,
     circle or ellipse for the ROI tool. A circle is dragged from its
     centre, an ellipse by its bounding box (angle 0); handles are a
@@ -4476,6 +4860,131 @@ Steps:
     across bins by area); and where the centre comes from (a click, a
     circle region, or a centroid near the click). The reply to Python
     would give radius, value and error (spread or counts per bin).
+  - **Editing keyboard shortcuts (asked for 2026-12-26):** a dialog that
+    lists every action, plugins' included, with its shortcut, to change,
+    clear or reset, and warns when two actions want the same keys. Today
+    each is set where its action is made, by `setShortcut`. Needs a list
+    of actions with stable names, which `PluginHost::addToolAction` would
+    take part in; only the changed ones are kept, in the config file. Keys
+    that canvas tools read themselves (Ctrl while drawing, Delete) are not
+    actions; whether they can be changed is to be decided.
+  - **1-D plots as objects of their own (asked for 2026-12-26; designed,
+    and mostly written).** Four wishes that belong together:
+    - *Several histograms in one panel (written, 2026-12-26):* the panel
+      lists the whole image, the visible area and every ROI, drawn over one
+      another, as counts or densities; each follows what is shown or stays
+      with chosen targets. The bins follow one rule but come from each one's
+      own pixels, so only densities compare directly. Still to do:
+      - ***Same Bins* (asked for 2026-12-27):** one set of edges for every
+        histogram plotted, for when counts are to be compared, subtracted
+        or divided bin by bin. Today only *Integer* bins line up by
+        themselves, or a manual range with a fixed number or width of bins.
+        - A tick box beside *Density*, off by default: alone, each is best
+          shown with bins that suit it. The rule and range boxes keep
+          their meaning, and the edges follow from all plotted together.
+        - *Range:* with *Data range*, from the lowest to the highest value
+          of any of them; display levels and manual ranges are common
+          already.
+        - *Width:* the rule is asked of each one over its own range, and the
+          narrowest width is used, so that none loses detail (the largest
+          sample usually gives it; small ROIs then look noisier, which the
+          manual should say). Not the rule applied to all pixels pooled:
+          two narrow peaks far apart would give one very wide bin width.
+          For values on a grid, such as integers, the width is a whole
+          number of steps and the edges fall between them, as now.
+        - Data on very different scales (a raw image and its corrected
+          copy) may need more than `kMaxHistogramBins`; bins are then
+          merged as now, and the line below the plot says so and suggests a
+          manual range.
+        - *Two passes:* find each one's range and width, then count all with
+          the edges. The second asks for a fixed width from a given low
+          end (`BinRule::Width`), which `HistogramSpec` and the server
+          can do already. Results keep their own range and width, so that
+          adding, removing or hiding one recounts the others only if the
+          edges change. While an ROI is dragged the edges stay as they
+          were, and are chosen anew when it is let go.
+        - Counts still depend on area: *Density* works with it as before. Fits
+          are to the bins shown, so ticking it runs them again.
+        - *Fit All* does not need it. Ticked, all are fitted with the same
+          bins.
+        - Python: `histogram(same_bins=True)`, saved with the panel's
+          settings. With it, what each plotted histogram offers to other
+          panels has the same edges, for ratios and differences there.
+      - ***Fit All:*** fits every listed histogram and gives a table with
+        one row for each: for bias frames, the read noise of every
+        amplifier at once. In ADU at first; electrons need a gain, from a
+        profile or typed in.
+      - *One per layer* as a source, so that every amplifier or detector of
+        a mosaic is listed in one step; small plots in a grid with linked
+        axes.
+    - *Drawing many cut lines at once:* *(one on every layer written,
+      2026-12-26.)* A line with `everyLayer` is one object: its copies are
+      placed anew from it whenever it or the frame changes
+      (`sameScanPlace`, `scanMap` in `Frame.h`), counted from the first
+      pixel read where the layer has a `ScanOrder`, else from its pixel
+      (0, 0). Each is sampled on its own layer alone, the others hidden, so
+      it cannot read a neighbour. The copies have the line's colour, or
+      one each with `layerColors`. A server sends its layers' scan order, so
+      the same holds there. Still to do: offsets between the curves, their
+      mean and spread; copies at a pitch on one image.
+    - *One type for 1-D data and one plot widget for it (written),* shared
+      by the histogram, cut-line, FFT, overscan and Plot panels
+      (`fv::ui::SeriesPlot`). **The Histogram and Cut Lines panels stay,
+      with all they do** (decided 2026-12-26): both are primary tools for
+      detector work. The Plot panel lists what the others offer and never
+      makes any of its own, table columns apart. The type
+      is `fv::Series` (§7): units, any x, errors, bins, points to leave
+      out. It is still to gain where it came from.
+      **Uneven x is part of the type from the start** (2026-12-26), as
+      photon transfer curves are to be kept and exchanged this way:
+      variance against mean signal, at whatever levels were taken, with
+      errors in both, in no particular order, with points to leave out
+      (saturated ones) and what each came from (which pair of exposures,
+      which amplifier). So x is either a start and a step or a list of values,
+      and says which. Whatever needs equal steps asks: the FFT panel
+      refuses these (resampling only if asked). The plot needs points
+      with error bars beside lines, and logarithmic axes both ways; fits
+      need a model of y against x with errors, not only of binned counts.
+      **It must keep what the panels do now:** the point on the image that
+      follows the cursor over a cut line's plot, live updates while a line
+      is dragged, histogram fits and their range, levels. So a series needs
+      a way back to its source: from x to a place on the image, asked of
+      whoever made it.
+    - *Plotting 1-D data from files:* table columns *(written: the Plot
+      plugin)*, 1-D FITS images and 1-D HDF5 datasets. A server's tables
+      are still to do, thinned there.
+
+    Python would get the same: showing arrays as plots, and reading back
+    what is plotted; also choosing the targets a cut line or histogram is
+    measured on. Suggested order of what is left: *Fit All*; fits of y
+    against x with errors in both; then the gain plugin (above), with one
+    photon transfer curve per amplifier.
+  - **Splitting an image into its outputs (asked for 2026-12-26; design
+    agreed, not started).** A layer is taken to be one output of the
+    detector. A file whose one image holds several (the amplifiers of a
+    CCD, or the channels of a CMOS or infrared detector such as an H2RG)
+    is to become a layer for each. Nothing about it is particular to an
+    instrument, a controller or CCDs.
+    - *In the core:* a split is a list of outputs, each with a name, its
+      scan order if known, and one or more pieces (rectangles of the image
+      and where they go). Several pieces are for files that keep all
+      prescans at one side and all overscans at the other; built when there
+      is such a file to test with. Layers keep the source's header less what
+      describes the whole image. Every HDU of a mosaic can be split at once.
+    - *What gives the outputs:* the instrument profile, which already
+      describes them and only lacks a way to say that one HDU holds
+      several; an Archon configuration (`.acf`); or an even grid, columns ×
+      rows, with every other output mirrored if asked.
+    - *A profile that can split an image does so when the file opens,* or
+      when the profile is chosen (decided). That is part of loading, so the
+      outputs are layers of the file's own target; *None* shows it unsplit.
+    - *The plugins:* a general image splitter (the grid, names, *Flip to
+      readout order*, *Split again*), and Archon on top of it, which keeps
+      its own panel for the `.acf` and the tap list (decided), with its
+      gains, offsets and HDR conversion.
+    - Before it: CCD Regions handing the corners set by hand to the layers,
+      as profiles do, so that cut lines follow them.
+    - Not at first: images on a server.
   - **Compositing several images (big, future):** layers from different
     files or targets drawn over one another, each with its own levels,
     colour map, opacity and blend mode (over, add, screen, multiply,
@@ -4493,7 +5002,7 @@ Steps:
   mix them with local ones; `math` requests off the host thread; the node
   for the processing graph.
 - Tables: sorting (needs a whole column and a row permutation), row
-  filters (expressions), column-vs-column plots, structured NumPy `.npy`
+  filters (expressions), structured NumPy `.npy`
   arrays and `.npz`, HDF5 column-per-dataset groups (Vaex, pandas
   `fixed`), units from astropy's HDF5 metadata; `show_table` from Python
   does not move the HDU list selection.
@@ -4502,21 +5011,15 @@ Steps:
 - Auto levels (§5): for a remote layer, an ROI or box uses its overview
   rather than the most detailed level already loaded.
 - Trimming: saving trimmed data.
-- Instrument profiles (§3; steps 1, 2, 3 and 5 written: the viewer
-  picks a profile, places detectors from one or several files, groups
-  an exposure's files, gives CCD Regions the readout, applies a
-  profile's defaults and saves the current settings as one; the plugin
-  parts, the server and Python are next), and their open questions: the
-  DEIMOS DTU focus CCDs, display defaults, an
-  editor, tilted detectors. The `[sections]` part of a profile is not read
-  by any code.
+- Instrument profiles (§3; steps 4 and 7 left: the plugin parts and
+  instrument plugins; *Open Whole Exposure* on a server), and their open
+  questions: the DEIMOS DTU focus CCDs, display defaults, an editor,
+  tilted detectors.
 - Several views in one window (§5, written): restoring the views between
   runs; `PluginHost::views()`.
-- Large files (§11, Milestone 7): partial reads on `fvoyager-server`;
-  HDF5 mosaics placed first, as FITS ones are.
+- Large files (§11, Milestone 7): partial reads on `fvoyager-server`.
 - Several files: remembering the files added as targets between runs;
-  renaming targets from Python; profiles on `fvoyager-server` for its
-  `open_file`.
+  renaming targets from Python.
 - Archon: the GUI's raw ADC captures (`*_raw.raw`, RAWSAMPLES × lines of 16-bit
   samples); camerad's [MODE_*]
   sections; files from the downstream DAQ (taps as separate HDUs, HDR
@@ -4525,18 +5028,6 @@ Steps:
   BIASSEC; parallel and serial overscan together (2-D bias); sigma
   clipping within each row; spline models; running off the GUI thread for
   large mosaics; overscan as a processing-graph node.
-- FFT (asked for 2026-12-25, not designed yet): show the power spectral
-  density (PSD) as well as the spectrum, in 1-D and 2-D, normalised so
-  that it integrates to the variance (units² per frequency unit); and the
-  autocorrelation in the same panel, as the inverse Fourier transform of
-  the PSD, against lag. To decide: zero-padding (without it the
-  autocorrelation is circular) and dividing by the value at lag 0. Python
-  gets both. Welch's method, next, is a lower-noise PSD.
-- FFT: Welch's method (averaged periodograms of overlapping, windowed
-  segments) for lower-noise power spectra. Computed on the server for a
-  remote target, it sends only the averaged spectrum (one segment's size)
-  instead of a raster of the whole area (`get_raster`, up to 64 MB), so it
-  also lifts the 8 M pixel limit on remote FFTs.
 - Headless server: compressing tiles in transit (lz4 or zstd, negotiated
   in Hello; until then `ssh -C`); a disk cache for pyramid levels; starting
   a server from the viewer when none is running; interactive SSH
@@ -4575,7 +5066,8 @@ Steps:
     believe, downloads the whole file). Costs: auth by tokens, Kerberos or
     X.509 rather than SSH keys; no Conan recipe known, so Linux and macOS
     first. Gain: data at HEP-style sites without running anything there.
-  - **Tiled** (Bluesky's HTTP data server): its tree of nodes maps to the
+  - **Tiled** (Bluesky's HTTP data server; **asked for 2026-12-26,** for
+    pixels and metadata): its tree of nodes maps to the
     HDU and dataset list (or the Servers dock's browser), array structure
     plus block reads to a `TiledPixels : RemotePixels` with its own
     `TileSource` beside `RemoteTileSource`, and tables, sent as Arrow, to
@@ -4590,9 +5082,126 @@ Steps:
     `viewer.show()` (worth a line in the Python guide). Gain: detector
     and beamline data already served by Tiled, over HTTPS through
     firewalls and facility logins.
-  - Order: Tiled first if there is data behind it to use (after checking
-    its Zarr endpoints); xrootd as a server-side reader, which wants
+    Checked 2026-12-26 (Tiled 0.2.25): `/api/v1/metadata`, `search`,
+    `array/block`, `array/full` with a slice, and `table/partition`; it
+    also serves arrays at `/zarr/v2` and `/zarr/v3`, and new data over a
+    WebSocket (`/api/v1/stream`), which could show frames as they are
+    taken. Metadata goes to the Header panel and to profile matching.
+  - **Similar services, suggested 2026-12-26** (none designed; most useful
+    here first):
+    - *SAMP,* the Virtual Observatory's messaging between desktop programs
+      (ds9, TOPCAT, Aladin, astropy): not a data server, but small and
+      expected of a ds9 successor. `image.load.fits` and
+      `table.load.votable` open what another program sends;
+      `coord.pointAt.sky` and `table.highlight.row` link a catalogue to the
+      image both ways. XML-RPC over HTTP through a hub on the same machine.
+    - *Plain HTTPS and S3 files,* read by byte range: public archives keep
+      FITS there (MAST has HST and JWST in the bucket `stpubdata`), and
+      astropy reads cut-outs from them this way. It is the byte-range layer
+      above, so it comes with reading files in parts, and it would serve
+      many archives with no code of their own.
+    - *Virtual Observatory archives:* TAP to search, SIA2 and DataLink to
+      find images, SODA to have the archive cut out the part wanted. The
+      Keck Observatory Archive has TAP (`koa.ipac.caltech.edu/TAP`, public
+      data only that way). Perhaps better from Python with PyVO or PyKOA
+      and `viewer.show()` first, before a search panel here.
+    - *EPICS areaDetector,* live detector images: NTNDArray over pvAccess,
+      through the PVXS library (its licence to be checked). A live source
+      rather than an archive: frames replace one another in a target.
+    - *ASCOM Alpaca,* cameras over HTTP with a binary image format
+      (ImageBytes): simple, but only for observatories that use it. INDI
+      is its counterpart on Linux; not looked into.
+    - *CARTA,* the radio-astronomy cube viewer's server: Protobuf over a
+      WebSocket, tiles of 256 pixels, a published interface. Close to what
+      `fvoyager-server` does, so little is gained unless a site already
+      runs one. Its backend is GPL; only the protocol could be used.
+    - *ParaView's `pvserver`: not suggested.* It sends rendered pictures or
+      geometry, not pixel values, and its client must be ParaView's own
+      code of a matching version.
+
+    All but SAMP want the same thing underneath: a `RemotePixels` source
+    that reads blocks and an HTTP client with credentials. Tiled would be
+    the first user of both.
+  - Order: Tiled first (try its Zarr endpoints against its own API); SAMP
+    at any time, as it needs none of this; HTTPS and S3 with partial
+    reads; xrootd as a server-side reader, which wants
     partial reads on the server; a direct viewer client later.
+- **Data sources as plugins (asked for 2026-12-26, not designed yet):** each
+  service above, and perhaps file formats, as a plugin that is built and
+  installed only where it is wanted, so that its libraries burden nobody
+  else. What is there: every format is already read through one interface
+  (`io::ImageFile`), blocks from elsewhere through another
+  (`RemotePixels`), and one function (`openImageFile`) picks the reader. A
+  registry in its place is the small part. To settle:
+  - *Sources go in the core, not the window.* Plugins today are Qt Widgets
+    code in `fvui`, but `fvoyager-server` needs the same formats and has no
+    GUI. So a source plugin would link `fvcore` only, and anything with a
+    panel (a service's browser, an archive's search form) would be a
+    second, ordinary plugin on top of it.
+  - *The portable server has the local file formats, all of them, and
+    nothing else* (decided 2026-12-26). It is for old cluster-like hosts
+    where a full build cannot be deployed, to get pixels from files stored
+    there to a viewer elsewhere. So FITS, HDF5 (with MAT-files), NumPy and
+    Archon are compiled in, as now, and any later reader of local files
+    must build statically too; services and other network sources (Tiled,
+    archives, S3, `root://`) are left out. It is static (`FV_CORE_STATIC`)
+    and loads no plugins. A `fvoyager-server` from a full build could load
+    source plugins as the viewer does.
+  - *What a source says about itself:* the files or addresses it takes
+    (magic bytes or a check, extensions, `tiled://…`), and the order when
+    two could; whether it reads in parts; whether it has metadata,
+    tables, a tree to browse, new data as it comes; how it signs in.
+    Credentials are the application's job, once, not each plugin's.
+  - *A shared HTTP layer in the core* (byte ranges, sign-in, a cache), so
+    that Tiled, HTTPS/S3 and archives do not each bring their own.
+  - *No format is special.* Mosaics and headers do not depend on FITS:
+    `loadMosaic` takes any `ImageFile`, and headers are `Metadata` for
+    every format. DETSEC, BIASSEC and the WCS keywords are conventions
+    read from `Metadata`, so an HDF5 file with those attributes gets them
+    too. What is left of FITS outside its reader: CFITSIO's version and
+    check in `BuildInfo.cpp`.
+  - *The local formats ship by default,* in every package, FITS and HDF5
+    included; a build may leave HDF5 out.
+  - *Missing plugins* must say so: opening a file or address that a known
+    plugin would read names it.
+  - *Building:* a CMake option for each source, off unless its library is
+    found or asked for; in the Conan recipes, optional too. Packages could
+    ship them separately. Plugins built elsewhere need the SDK package
+    (*Plugins* above) and a stable interface, so not before a release.
+  - *Python as well:* where a service has a good Python client (PyKOA,
+    PyVO, `tiled.client`), a plugin written in Python would need no C++
+    library at all. That waits for the embedded interpreter (§9); until
+    then a script with `viewer.show()` does it.
+
+  - *Writing (to be left possible, 2026-12-26; not wanted yet):* a format
+    may also write, so that histograms, cut lines, tables, spectra and
+    images made here (Image Math, overscan, trimming, processors) can be
+    saved as FITS or HDF5. Data can only be saved as CSV now, by the
+    histogram, its fits and the Table plugin, each with code of its own.
+    What that asks of the interface now:
+    - A writer beside the reader (`ImageFile` stays read-only), which a
+      format registers if it has one, saying what it can hold: images of
+      which pixel types, tables, several entries, metadata. Export dialogs
+      list what the installed formats offer for the data at hand. CSV
+      becomes one of them, for tables.
+    - One neutral thing to write: entries, each an image or a table (the
+      1-D plot type above is a table with units), with `Metadata`. The
+      format maps it: a histogram is a FITS binary table or an HDF5
+      dataset per column.
+    - Metadata that is still true: a processed image keeps the source's
+      header less what no longer holds (BSCALE, sections and WCS after a
+      trim or turn), plus HISTORY of what was done.
+    - New files only, at first: written beside the target name and renamed
+      when complete, never into a file that is open or was the source.
+      Adding to a file or changing one is a separate question.
+    - The viewer writes on its own machine. The servers stay read-only,
+      the portable one too, whatever its formats could do; data that is on
+      a server is fetched to be saved, with its size shown first.
+
+  Suggested order: the FITS names and the one FITS test out of the shared
+  code (done, 2026-12-26); the registry, with today's formats behind it; the HTTP layer;
+  Tiled as the first source plugin, which tests the interface with
+  something that is not a file.
 - Remote API: CURVE encryption + `authorized_keys` for direct remote
   connections; polygon ROIs; ship the Python client on PyPI.
   The SSH tunnel to a real host is in use (first tried 2026-12-17; in
@@ -4619,6 +5228,3 @@ Steps:
   removed with the unused Python link, 2026-12-24).
   Resolve by using DIPlib's copy, or by patching/pre-defining the targets,
   before work on milestone 8 starts.
-- wcslib on Windows and macOS: FVoyager's own Conan recipe
-  (`conan_dep_recipes/wcslib/`, §10) has been built only on Linux so far;
-  the first MSVC and Apple Clang builds are still to come.

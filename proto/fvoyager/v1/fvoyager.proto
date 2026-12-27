@@ -300,6 +300,9 @@ message WorldSettings {
   LinearWorld manual = 1;       // set by hand: wins over everything; unset = none
   bool ignore_header = 2;       // do not use the headers' WCS
   string header_alt = 3;        // which header description: "" (primary) or "A".."Z"
+  // From the target's instrument profile. In replies only: a request with it
+  // is refused, and one without it leaves the profile's in place.
+  LinearWorld profile = 4;
 }
 
 // Unset parts were never set: a viewer keeps its own when it shows the target.
@@ -361,6 +364,34 @@ message LayerGeometry {
   ArrayHeader header = 1;
   PixelRect shown = 2;          // pixels drawn (crop clipped to the image); tiles cover this
   optional double blank = 3;    // value meaning no data in level-0 tiles, if any
+  // What the file's instrument profile says of it, if one was used:
+  ScanOrder scan = 4;           // the order its pixels were read in; unset: not known
+  CcdSections ccd = 5;          // its prescans and image area; unset: not known
+  repeated string ignored_sections = 6;   // header section keywords known to be wrong here
+  LayerValues values = 7;       // the expression for its values; unset: none
+  bool hidden = 8;              // not shown at first
+}
+
+// The first pixel read is in the first column of the bottom row, unless said.
+message ScanOrder {
+  bool from_right = 1;
+  bool from_top = 2;
+  bool fast_along_y = 3;        // the fast axis is y, not x
+}
+
+// Counted from the first pixel read; what is left is overscan.
+message CcdSections {
+  int64 serial_prescan = 1;     // pixels before the image, along the fast axis
+  int64 parallel_prescan = 2;   // lines before the image, along the slow axis
+  int64 columns = 3;            // image pixels along the fast axis
+  int64 rows = 4;               // image pixels along the slow axis
+}
+
+message LayerValues {
+  string expression = 1;        // "x / 65536"
+  string profile = 2;           // the profile's name
+  bool applied = 3;             // false: the values are as stored in the file
+  string problem = 4;           // why it could not be; empty if it was switched off
 }
 
 message GeometryReply {
@@ -473,6 +504,33 @@ message RasterReply {
   ArrayHeader array = 4;        // "<f8", (rows, columns), origin lower; absent if empty
 }
 
+// Reply: spectral. The power spectral density or autocovariance of the raster
+// get_raster would send, computed where the pixels are: only the result (one
+// segment's size when averaging) is sent.
+message GetSpectralRequest {
+  FrameQuery query = 1;
+  string quantity = 2;          // "psd" (default) or "autocovariance"
+  string window = 3;            // "none" (default), "hann", "hamming"
+  bool keep_mean = 4;           // default: each segment's mean is removed
+  string method = 5;            // "periodogram" (default: one, of everything) or "welch" (overlapping segments)
+  uint32 segment = 6;           // pixels along each axis (at most the area's); 0 = 256
+  optional double overlap = 7;  // of neighbouring segments, for "welch": 0 to 0.95; unset = 0.5
+  string average = 8;           // of the segments: "mean" (default) or "median" (less moved by bright outliers)
+}
+
+message SpectralReply {
+  int64 x0 = 1;                 // frame coordinates of the first pixel used
+  int64 y0 = 2;
+  uint64 width = 3;             // of the area the segments cover
+  uint64 height = 4;
+  uint64 valid = 5;             // pixels with data in it
+  uint64 segments = 6;          // averaged
+  // "<f8", (rows, columns), origin lower; zero frequency or lag at n / 2 of
+  // each axis. PSD: data units² per (cycle/pixel)², two-sided. Autocovariance:
+  // data units², the variance at lag 0; NaN where no pair of pixels has data.
+  ArrayHeader array = 7;
+}
+
 // Reply: roi_stats. Like GetRoiStatsRequest for an ROI shape not stored on
 // the server.
 message GetAreaStatsRequest {
@@ -513,6 +571,20 @@ message OpenFileRequest {
   optional int32 hdu = 3;       // that entry (0-based); unset: all image HDUs placed as one
                                 // frame if there are several (DETSEC, else a grid), else the default image
   string hdu_name = 4;          // or that entry by name: EXTNAME, an HDF5 path ("/exposure/ccd5")
+  // Instrument profiles to choose from. Unset: those the target was opened
+  // with, else the server's own. A viewer has its own and ignores these.
+  ProfileTexts profiles = 5;
+  // The rest is kept while the file is open; unset: as it is now, else the default.
+  optional string profile = 6;  // "*": the best match (default); "": none; else a profile's id
+  optional bool untrimmed = 7;  // outputs whole and spread apart, not their image areas in place
+  // Leave out the profile's expression for the values. A viewer takes it
+  // only for a file it has open.
+  optional bool values_as_stored = 8;
+}
+
+// Profiles as TOML, each with its id and the detector types it uses.
+message ProfileTexts {
+  repeated string texts = 1;
 }
 
 // Opens files in the viewer's window, as naming them on its command line does
@@ -690,6 +762,7 @@ message Request {
     ReadHeaderRequest read_header = 38;                 // reply: header
     ViewsRequest views = 39;                            // reply: views
     OpenInWindowRequest open_in_window = 40;            // reply: ack (before the files are loaded)
+    GetSpectralRequest get_spectral = 41;               // reply: spectral
   }
 }
 
@@ -705,6 +778,10 @@ message Error {
   }
   Code code = 1;
   string message = 2;
+  // INTERNAL only, for crash reports: the exception's class and the version
+  // of the program it was thrown in.
+  string exception = 3;
+  string version = 4;
 }
 
 message HelloReply {
@@ -726,6 +803,17 @@ message TargetInfo {
   // within the server's lifetime; 0 if not known (a viewer's file). A viewer
   // that missed events (a dropped tunnel) compares it to see what changed.
   uint64 revision = 8;
+  ProfileUse profile = 9;       // "file:<path>": how instrument profiles were used
+}
+
+// How a file was opened, as to instrument profiles.
+message ProfileUse {
+  string id = 1;                // the profile used; empty: none
+  string name = 2;
+  bool by_hand = 3;             // chosen (also none), not the best match
+  bool untrimmed = 4;           // OpenFileRequest
+  bool values_as_stored = 5;
+  repeated string notes = 6;    // what went differently than the profile says, and why
 }
 
 message TargetList {
@@ -786,6 +874,7 @@ message Reply {
     MathReply math = 28;
     HeaderReply header = 29;
     ViewsReply views = 30;
+    SpectralReply spectral = 31;
   }
 }
 

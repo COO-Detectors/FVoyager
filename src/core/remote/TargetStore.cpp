@@ -1,25 +1,31 @@
 #include "fv/core/remote/TargetStore.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/ColorMap.h"
 #include "fv/core/ColorMapLibrary.h"
+#include "fv/core/FileLoad.h"
 #include "fv/core/ImageMath.h"
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Layout.h"
+#include "fv/core/Profile.h"
 #include "fv/core/Pyramid.h"
 #include "fv/core/Trim.h"
 #include "fv/core/World.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
-#include "fv/core/io/FitsMosaic.h"
 #include "fv/core/io/ImageFile.h"
+#include "fv/core/io/Mosaic.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <memory>
+#include <set>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace fv::remote {
@@ -148,6 +154,8 @@ Frame TargetStore::buildFrame(const ShowCommand& command) {
         layer.crop = in.crop;
         layer.label = in.label;
         layer.ignoredSections = in.ignoredSections;
+        layer.scan = in.scan;
+        layer.ccd = in.ccd;
         frame.layers().push_back(std::move(layer));
     }
 
@@ -239,17 +247,38 @@ std::string TargetStore::freeName(const std::string& base, const std::string& fi
     return name;
 }
 
+namespace {
+/// Whether a target made from `from` shows the file(s) `t` does, whichever
+/// entry each shows.
+bool sameFiles(const Target& t, const FileTarget& from) {
+    const auto files = [](const std::string& file, const std::vector<std::string>& mosaic) {
+        return mosaic.empty() ? std::vector<std::string>{file} : mosaic;
+    };
+    if (t.file.empty() || from.file.empty() || !t.expression.empty()) return false;
+    const auto a = files(t.file, t.mosaicFiles), b = files(from.file, from.mosaicFiles);
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const std::string& x, const std::string& y) {
+        std::error_code e;
+        return x == y || std::filesystem::equivalent(x, y, e);
+    });
+}
+} // namespace
+
 void TargetStore::addFileFrame(const std::string& name, Frame frame, FileTarget from, bool display) {
     if (name.empty()) throw badRequest("a target needs a name");
+    const Target* before = find(name);
+    const bool again = before && sameFiles(*before, from);   // showFrame changes the target
     showFrame(name, std::move(frame), /*display=*/false, /*resetView=*/true, /*resetLevels=*/true);
     Target& t = *find(name);
     t.file = std::move(from.file);
     t.fileHdu = from.hdu;
     t.mosaicFiles = std::move(from.mosaicFiles);
+    t.profile = std::move(from.profile);
     t.settings = std::move(from.settings);
-    for (Region& r : from.rois) r.source = kRoiSource;
-    t.rois = std::move(from.rois);
-    t.remoteRegions = std::move(from.regions);
+    if (!again) {   // the same file, opened anew: what was drawn on it stays
+        for (Region& r : from.rois) r.source = kRoiSource;
+        t.rois = std::move(from.rois);
+        t.remoteRegions = std::move(from.regions);
+    }
     notifyEvent(name, TargetEvent::Settings);
     emitRegions(name);
     if (display) setDisplayed(name);
@@ -296,6 +325,7 @@ std::vector<TargetSummary> TargetStore::targets() {
         s.source = !t.expression.empty() ? "math:" + t.expression : t.file.empty() ? "remote" : "file:" + t.file;
         s.hdu = t.fileHdu;
         s.revision = t.revision;
+        if (!t.file.empty() && t.expression.empty()) s.profile = t.profile;
         s.worldSource =
             describeSettings(t.frame, t.settings, [&t](const Frame& turned) { return targetRegions(t, turned); })
                 .worldSource;
@@ -338,8 +368,8 @@ Region TargetStore::setRoi(const std::string& target, Region roi) {
     roi = snappedToPixels(std::move(roi));
     roi.source = kRoiSource;
     const auto it = std::find_if(list.begin(), list.end(), [&](const Region& r) { return r.name == roi.name; });
-    // The default region colour means "not chosen": keep the ROI's, or use the ROI default.
-    if (roi.style.color == RegionStyle{}.color) roi.style.color = it != list.end() ? it->style.color : roiStyle().color;
+    // The default region colour means "not chosen": keep the ROI's, or give a new one its own.
+    if (roi.style.color == RegionStyle{}.color) roi.style.color = it != list.end() ? it->style.color : roiStyle(list).color;
     // Likewise the default line style and width and no fill (a move, or a
     // client that does not set them), unless setRoiStyle replaces the style.
     if (it != list.end() && !replaceStyle_) {
@@ -428,7 +458,7 @@ std::vector<LayerData> TargetStore::roiData(const std::string& target, const std
                     const auto w = static_cast<dip::uint>(p.width()), h = static_cast<dip::uint>(p.height());
                     const std::size_t bytes = w * h * pixels->planeCount() * sizeof(float);
                     if (bytes > io::ReadLimits::current().wholeLimit())
-                        throw std::runtime_error(io::tooLargeMessage("The ROI's pixels in every plane", bytes));
+                        throw Failure(io::tooLargeMessage("The ROI's pixels in every plane", bytes));
                     dip::Image cube({w, h, static_cast<dip::uint>(pixels->planeCount())}, 1, dip::DT_SFLOAT);
                     for (std::size_t k = 0; k < pixels->planeCount(); ++k) {
                         dip::RangeArray at(3);
@@ -567,6 +597,19 @@ FrameSettingsState TargetStore::describeSettings(const Frame& frame, const Frame
                                                  const std::function<std::vector<Region>(const Frame&)>& regions) {
     FrameSettingsState out;
     out.settings = settings;
+    const Frame shown = frameWithSettings(frame, settings, regions, &out.trimNotes);
+    const std::vector<WorldLayer> layers = worldLayers(shown);
+    const FrameWorld world = resolveWorld(layers, settings.world.value_or(WorldSettings{}));
+    out.worldSource = world.source();
+    out.worldDescription = world.description();
+    out.worldNotes = world.notes();
+    out.worldAxes = world.axes();
+    return out;
+}
+
+Frame TargetStore::frameWithSettings(const Frame& frame, const FrameSettings& settings,
+                                     const std::function<std::vector<Region>(const Frame&)>& regions,
+                                     std::vector<std::string>* trimNotes) {
     Frame shown = frame;
     if (settings.turns)
         for (std::size_t i = 0; i < shown.layers().size(); ++i) {
@@ -580,15 +623,14 @@ FrameSettingsState TargetStore::describeSettings(const Frame& frame, const Frame
         TrimResult trimmed = applyTrims(shown, base, regions ? regions(shown) : std::vector<Region>{}, *settings.trims);
         for (std::size_t i = 0; i < shown.layers().size() && i < trimmed.crops.size(); ++i)
             shown.layers()[i].crop = trimmed.crops[i];
-        out.trimNotes = std::move(trimmed.notes);
+        if (trimNotes) *trimNotes = std::move(trimmed.notes);
     }
-    const std::vector<WorldLayer> layers = worldLayers(shown);
-    const FrameWorld world = resolveWorld(layers, settings.world.value_or(WorldSettings{}));
-    out.worldSource = world.source();
-    out.worldDescription = world.description();
-    out.worldNotes = world.notes();
-    out.worldAxes = world.axes();
-    return out;
+    return shown;
+}
+
+Frame TargetStore::frameAsShown(const Target& target) {
+    return frameWithSettings(target.frame, target.settings,
+                             [&target](const Frame& turned) { return targetRegions(target, turned); });
 }
 
 std::vector<Region> TargetStore::targetRegions(const Target& target, const Frame& turned) {
@@ -617,7 +659,10 @@ void TargetStore::setFrameSettings(const FrameSettingsCommand& command) {
     Target& t = resolve(command.target);
     if (given.trims) t.settings.trims = given.trims;
     if (given.turns) t.settings.turns = given.turns;
-    if (given.world) t.settings.world = given.world;
+    if (given.world) {   // the profile's map stays: a client never sends one
+        given.world->profile = t.settings.world ? t.settings.world->profile : std::nullopt;
+        t.settings.world = given.world;
+    }
     if (t.name == displayed_ && windowSettings_.set) windowSettings_.set(t.name, given);
     notifyEvent(t.name, TargetEvent::Settings);
 }
@@ -760,6 +805,19 @@ const Frame& TargetStore::pullFrame(const std::string& target) {
     return resolvePixels(target).frame;
 }
 
+namespace {
+
+/// What the file's profile says of a layer, for LayerInfo.
+void fromProfile(const Layer& layer, LayerInfo& info) {
+    info.scan = layer.scan;
+    info.ccd = layer.ccd;
+    info.ignoredSections = layer.ignoredSections;
+    info.values = layer.values;
+    info.hidden = !layer.visible;
+}
+
+} // namespace
+
 std::vector<LayerInfo> TargetStore::geometry(const std::string& target) {
     std::vector<LayerInfo> out;
     for (const Layer& l : pullFrame(target).layers()) {
@@ -775,6 +833,7 @@ std::vector<LayerInfo> TargetStore::geometry(const std::string& target) {
             info.toFrame = l.toFrame;
             info.crop = l.crop;
             info.shown = l.shownPixels();
+            fromProfile(l, info);
             out.push_back(std::move(info));
             continue;
         }
@@ -792,6 +851,7 @@ std::vector<LayerInfo> TargetStore::geometry(const std::string& target) {
         info.crop = l.crop;
         info.shown = l.shownPixels();
         info.blank = doc.blankValue();
+        fromProfile(l, info);
         out.push_back(std::move(info));
     }
     return out;
@@ -804,7 +864,7 @@ void TargetStore::setFileRoots(const std::vector<std::filesystem::path>& roots) 
     for (const std::filesystem::path& r : roots) {
         std::error_code ec;
         const std::filesystem::path c = std::filesystem::canonical(r, ec);
-        if (ec || !std::filesystem::is_directory(c)) throw std::runtime_error("not a directory: " + r.string());
+        if (ec || !std::filesystem::is_directory(c)) throw Failure("not a directory: " + r.string());
         if (std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
     }
     roots_ = std::move(out);
@@ -864,7 +924,7 @@ FileListing TargetStore::listFiles(const std::string& path) {
         }
         out.entries.push_back(std::move(f));
     }
-    if (ec) throw RemoteError(RemoteError::Code::Internal, "cannot read " + path + ": " + ec.message());
+    if (ec) throw badRequest("cannot read " + path + ": " + ec.message());
     std::sort(out.entries.begin(), out.entries.end(), [](const FileEntry& a, const FileEntry& b) {
         if (a.directory != b.directory) return a.directory;
         return a.name < b.name;
@@ -911,17 +971,36 @@ TargetSummary TargetStore::openFile(const OpenFileCommand& given) {
     throw RemoteError(RemoteError::Code::Internal, "the opened target vanished");
 }
 
-std::string TargetStore::loadFile(const OpenFileCommand& command) {
-    Frame frame;
-    std::optional<int> shown;   // the entry shown; unset for several as one frame
-    {
-        io::FileCache::Lease f = io::FileCache::shared().open(command.path);
-        shown = entryToOpen(*f, command.hdu, command.hduName, /*together=*/true);
-        if (!shown)
-            frame = io::loadFitsMosaic(*f);   // its header sections come with regions()
-        else if (f->hdus()[static_cast<std::size_t>(*shown)].hasImageData())
-            frame = Frame::single(f->readImage(*shown));
+namespace {
+
+/// The settings of a target whose file was opened again (or for the first
+/// time: `before` is all unset): what was set by hand stays, unless the file
+/// is now shown by another profile (`anew`), and `start` is what the profile
+/// says. `had`: the layers it had, by turnKey.
+FrameSettings settingsOnOpening(const FrameSettings& before, FrameSettings start, bool anew,
+                                const std::set<std::string>& had) {
+    FrameSettings out = before;
+    if (anew || !out.trims) out.trims = std::move(start.trims);
+    if (anew) out.turns.reset();
+    if (start.turns)
+        for (const auto& [layer, turn] : *start.turns)
+            if (anew || !had.contains(layer)) {   // else as it was left
+                if (!out.turns) out.turns.emplace();
+                out.turns->emplace(layer, turn);
+            }
+    const bool hadMap = before.world && before.world->profile;
+    const bool hasMap = start.world && start.world->profile;
+    if (hadMap || hasMap) {
+        if (!out.world) out.world.emplace();
+        out.world->profile = hasMap ? start.world->profile : std::nullopt;
+        if (anew || hadMap != hasMap) out.world->useHeader = hasMap ? start.world->useHeader : true;
     }
+    return out;
+}
+
+} // namespace
+
+std::string TargetStore::loadFile(const OpenFileCommand& command) {
     // The file's name, unless another file (or a script's data) has it.
     std::string name = command.target;
     if (name.empty()) {
@@ -932,11 +1011,72 @@ std::string TargetStore::loadFile(const OpenFileCommand& command) {
             name = base + " (" + std::to_string(k) + ")";
         }
     }
-    showFrame(name, std::move(frame), true, true, true);
+    const Target* open = find(name);
+    if (open && open->file != command.path) open = nullptr;
+
+    LoadContext context;
+    std::shared_ptr<const ProfileLibrary> sent;   // by a client: kept with the target
+    if (command.profiles) sent = std::make_shared<const ProfileLibrary>(ProfileLibrary::fromTexts(*command.profiles));
+    else if (open) sent = open->profiles;
+    context.profiles = sent ? sent : profiles_;
+    FileChoices choices;
+    if (open) {
+        if (open->profile.byHand) choices.profile = open->profile.id;
+        choices.untrimmed = open->profile.untrimmed;
+        choices.valuesAsStored = open->profile.valuesAsStored;
+    }
+    if (command.profile) {
+        choices.profile = command.profile;
+        if (*command.profile == OpenFileCommand::kBestProfile) choices.profile.reset();
+        else if (!command.profile->empty() && !(context.profiles && context.profiles->find(*command.profile)))
+            throw badRequest("no instrument profile has the id '" + *command.profile + "'");
+    }
+    if (command.untrimmed) choices.untrimmed = *command.untrimmed;
+    if (command.valuesAsStored) choices.valuesAsStored = *command.valuesAsStored;
+
+    LoadedFile loaded;
+    {
+        io::FileCache::Lease f = io::FileCache::shared().open(command.path);
+        context.choices[f->path()] = choices;
+        LoadRequest request;
+        request.files = {f.get()};
+        request.hdu = entryToOpen(*f, command.hdu, command.hduName, /*together=*/true);
+        std::vector<std::string> notes;
+        loaded = fv::loadFile(context, request, notes);
+    }
+    if (const auto& problems = context.profiles ? context.profiles->problems() : std::vector<ProfileLibrary::Problem>{};
+        command.profiles && !problems.empty())
+        loaded.profile.notes.push_back("a profile sent was not taken in: " + problems.front().message);
+
+    FrameSettings before;
+    ProfileUse usedBefore;
+    std::set<std::string> had;
+    if (const Target* t = find(name)) {
+        before = t->settings;
+        usedBefore = t->profile;
+        for (std::size_t i = 0; i < t->frame.layers().size(); ++i) had.insert(turnKey(t->frame.layers()[i], i));
+    }
+    // Placed anew: by another profile, or a mosaic trimmed or not.
+    const bool anew = usedBefore.id != loaded.profile.id ||
+                      (!loaded.hdu && usedBefore.untrimmed != loaded.profile.untrimmed);
+    showFrame(name, std::move(loaded.frame), true, true, true);
     Target& t = *find(name);
     t.file = command.path;
-    t.fileHdu = shown;
+    t.fileHdu = loaded.hdu;
     t.mosaicFiles.clear();
+    t.profile = std::move(loaded.profile);
+    t.profiles = std::move(sent);
+    for (std::size_t i = 0; i < t.frame.layers().size(); ++i) {   // the profile's hidden layers
+        Layer& layer = t.frame.layers()[i];
+        const std::string key = turnKey(layer, i);
+        if (!anew && had.contains(key)) continue;   // as it was left
+        layer.visible = true;
+        if (loaded.start.visible)
+            if (const auto v = loaded.start.visible->find(key); v != loaded.start.visible->end())
+                layer.visible = v->second;
+    }
+    t.settings = settingsOnOpening(before, std::move(loaded.start.settings), anew, had);
+    if (t.settings != before) notifyEvent(name, TargetEvent::Settings);
     emitRegions(name);
     return name;
 }
@@ -1200,16 +1340,9 @@ std::optional<int> TargetStore::entryOf(const io::ImageFile& file, const std::op
 
 std::optional<int> TargetStore::entryToOpen(const io::ImageFile& file, const std::optional<int>& hdu,
                                             const std::string& name, bool together) {
-    const int image = file.defaultImageHdu();
-    if (const std::optional<int> entry = entryOf(file, hdu, name)) {
-        const io::ImageFileEntry& e = file.hdus()[static_cast<std::size_t>(*entry)];
-        if (!e.hasImageData() && image >= 0)
-            throw badRequest("entry " + std::to_string(*entry) + (e.extName.empty() ? "" : " (" + e.extName + ")") +
-                             " holds no image");
-        return entry;
-    }
+    if (const std::optional<int> entry = entryOf(file, hdu, name)) return entry;
     if (together && io::mosaicHdus(file).size() > 1) return std::nullopt;
-    if (image >= 0) return image;
+    if (const int image = file.defaultImageHdu(); image >= 0) return image;
     if (const int table = file.firstTableHdu(); table >= 0) return table;
     throw badRequest(file.path() + " contains no image or table data");
 }
@@ -1284,24 +1417,30 @@ LineProfile TargetStore::profile(const FrameQuery& query, double x0, double y0, 
 FrameRaster TargetStore::raster(const FrameQuery& query, std::size_t maxPixels) {
     const Frame frame = queryFrame(query);
     const std::size_t limit = maxPixels == 0 ? kMaxRasterPixels : std::min(maxPixels, kMaxRasterPixels);
-    // The raster's size, as frameRaster works it out, before making it.
-    const Bounds b = frame.bounds();
-    if (b.valid) {
-        double xMin = b.xMin, xMax = b.xMax, yMin = b.yMin, yMax = b.yMax;
-        if (query.area) {
-            xMin = std::max(xMin, query.area->xMin);
-            xMax = std::min(xMax, query.area->xMax);
-            yMin = std::max(yMin, query.area->yMin);
-            yMax = std::min(yMax, query.area->yMax);
-        }
-        const double w = std::floor(xMax + 1e-9) - std::ceil(xMin - 1e-9) + 1.0;
-        const double h = std::floor(yMax + 1e-9) - std::ceil(yMin - 1e-9) + 1.0;
-        if (w > 0.0 && h > 0.0 && w * h > static_cast<double>(limit))
-            throw badRequest("the area holds " + std::to_string(static_cast<long long>(w)) + " x " +
-                             std::to_string(static_cast<long long>(h)) + " pixels; at most " + std::to_string(limit) +
-                             " are sent");
-    }
+    const PixelRect box = rasterPixels(frame, query.area);
+    if (static_cast<double>(box.width()) * static_cast<double>(box.height()) > static_cast<double>(limit))
+        throw badRequest("the area holds " + std::to_string(box.width()) + " x " + std::to_string(box.height()) +
+                         " pixels; at most " + std::to_string(limit) + " are sent");
     return fv::frameRaster(frame, query.plane, query.area);
+}
+
+SpectralEstimate TargetStore::spectral(const FrameQuery& query, const SpectralSpec& spec) {
+    const Frame frame = queryFrame(query);
+    const PixelRect box = rasterPixels(frame, query.area);
+    double w = static_cast<double>(box.width()), h = static_cast<double>(box.height());
+    if (spec.method != SpectralMethod::Periodogram) {
+        w = std::min(w, static_cast<double>(spec.segment));
+        h = std::min(h, static_cast<double>(spec.segment));
+    }
+    if (w * h > static_cast<double>(kMaxRasterPixels))
+        throw badRequest("the result would hold " + std::to_string(static_cast<long long>(w)) + " x " +
+                         std::to_string(static_cast<long long>(h)) + " values; at most " +
+                         std::to_string(kMaxRasterPixels) + " are sent: average over segments or choose a smaller area");
+    try {
+        return fv::frameSpectral(frame, query.plane, query.area, spec);
+    } catch (const std::invalid_argument& e) {
+        throw badRequest(e.what());
+    }
 }
 
 RoiStats TargetStore::areaStats(const FrameQuery& query, const Region& roi) {

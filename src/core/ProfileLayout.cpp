@@ -1,5 +1,7 @@
 #include "fv/core/ProfileLayout.h"
 
+#include "fv/core/Error.h"
+#include "fv/core/ImageMath.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/Profile.h"
 
@@ -21,7 +23,7 @@ namespace fv {
 namespace {
 
 [[noreturn]] void fail(const std::string& where, const std::string& what) {
-    throw std::runtime_error(where + ": " + what);
+    throw Failure(where + ": " + what);
 }
 
 QString qs(const char* s) { return QString::fromLatin1(s); }
@@ -77,7 +79,7 @@ std::optional<long long> asInteger(const QString& s) {
 } // namespace
 
 HeaderTemplate::HeaderTemplate(const QString& text) {
-    auto bad = [](const char* what) { throw std::invalid_argument(what); };
+    auto bad = [](const char* what) { throw InvalidInput(what); };
     if (text.trimmed().isEmpty()) bad("is empty");
     qsizetype i = 0;
     while (i < text.size()) {
@@ -234,6 +236,15 @@ ProfileLayout::ProfileLayout(const Profile& profile) : name_(profile.name().empt
         t.height = size[1];
         t.pitchUm = number(o, "pitch_um", 0.0, at);
         if (t.pitchUm <= 0.0) fail(at, "needs pitch_um > 0");
+        // The fast axis: the type's, unless an output gives its own.
+        auto fastAxis = [](const QJsonObject& from, bool otherwise, const std::string& place) {
+            const QJsonValue given = from.value(qs("fast_axis"));
+            if (given.isUndefined()) return otherwise;
+            const QString axis = given.toString().trimmed().toLower();
+            if (axis != QLatin1String("x") && axis != QLatin1String("y")) fail(place, "fast_axis must be \"x\" or \"y\"");
+            return axis == QLatin1String("y");
+        };
+        const bool fastAlongY = fastAxis(o, false, at);
         const QJsonValue outs = o.value(qs("outputs"));
         if (!outs.isUndefined() && !outs.isObject()) fail(at, "outputs must be a table keyed by output name");
         const QJsonObject outputs = outs.toObject();
@@ -266,6 +277,7 @@ ProfileLayout::ProfileLayout(const Profile& profile) : name_(profile.name().empt
                     fail(ow, "corner must be bottom-left, bottom-right, top-left or top-right");
                 }
             }
+            out.fastAlongY = fastAxis(oo, fastAlongY, ow);
             out.serialPrescan = integer(oo, "serial_prescan", 0, ow);
             out.parallelPrescan = integer(oo, "parallel_prescan", 0, ow);
             if (out.serialPrescan < 0 || out.parallelPrescan < 0) fail(ow, "prescans cannot be negative");
@@ -355,12 +367,11 @@ std::optional<ProfileLayout::Slot> ProfileLayout::slot(const LayoutInput& input)
     return result;
 }
 
-std::optional<Readout> ProfileLayout::readout(const LayoutInput& input) const {
+std::optional<Placement> ProfileLayout::placement(const LayoutInput& input) const {
     if (excluded(input)) return std::nullopt;
     const auto at = slot(input);
     if (!at) return std::nullopt;
-    const auto placed = placeOne(input, *at, nullptr);
-    return placed ? placed->readout : std::nullopt;
+    return placeOne(input, *at, nullptr);
 }
 
 ProfileLayout::Output ProfileLayout::outputFor(const Slot& at) const {
@@ -401,11 +412,11 @@ std::vector<ProfileLayout::Spread> ProfileLayout::spreads(const std::vector<Layo
         const Output o = outputFor(*where[i]);
         const long long w = static_cast<long long>(inputs[i].width);
         const long long h = static_cast<long long>(inputs[i].height);
-        const long long farX = std::max(0LL, w - o.serialPrescan - (o.c1 - o.c0 + 1));
-        const long long farY = std::max(0LL, h - o.parallelPrescan - (o.r1 - o.r0 + 1));
+        const long long farX = std::max(0LL, w - o.prescanX() - (o.c1 - o.c0 + 1));
+        const long long farY = std::max(0LL, h - o.prescanY() - (o.r1 - o.r0 + 1));
         Growth& g = growth[where[i]->detector];
-        widen(g.x[{o.c0, o.c1}], o.right ? farX : o.serialPrescan, o.right ? o.serialPrescan : farX);
-        widen(g.y[{o.r0, o.r1}], o.top ? farY : o.parallelPrescan, o.top ? o.parallelPrescan : farY);
+        widen(g.x[{o.c0, o.c1}], o.right ? farX : o.prescanX(), o.right ? o.prescanX() : farX);
+        widen(g.y[{o.r0, o.r1}], o.top ? farY : o.prescanY(), o.top ? o.prescanY() : farY);
     }
     struct Moved {
         std::map<Range, long long> x, y;
@@ -483,8 +494,8 @@ std::optional<Placement> ProfileLayout::placeOne(const LayoutInput& input, const
     // source, which may store an axis the other way round.
     const long long width = static_cast<long long>(input.width);
     const long long height = static_cast<long long>(input.height);
-    PixelRect crop{o.serialPrescan, o.serialPrescan + (o.c1 - o.c0), o.parallelPrescan,
-                   o.parallelPrescan + (o.r1 - o.r0)};
+    PixelRect crop{o.prescanX(), o.prescanX() + (o.c1 - o.c0), o.prescanY(),
+                   o.prescanY() + (o.r1 - o.r0)};
     if (crop.x1 >= width || crop.y1 >= height) return std::nullopt;
     if (*reverseX) crop = {width - 1 - crop.x1, width - 1 - crop.x0, crop.y0, crop.y1};
     if (*reverseY) crop = {crop.x0, crop.x1, height - 1 - crop.y1, height - 1 - crop.y0};
@@ -500,9 +511,9 @@ std::optional<Placement> ProfileLayout::placeOne(const LayoutInput& input, const
                               0.0,
                               0.0,
                               sy,
-                              static_cast<double>(o.right ? o.c1 : o.c0) - sx * static_cast<double>(o.serialPrescan) +
+                              static_cast<double>(o.right ? o.c1 : o.c0) - sx * static_cast<double>(o.prescanX()) +
                                   (spread ? spread->dx : 0.0),
-                              static_cast<double>(o.top ? o.r1 : o.r0) - sy * static_cast<double>(o.parallelPrescan) +
+                              static_cast<double>(o.top ? o.r1 : o.r0) - sy * static_cast<double>(o.prescanY()) +
                                   (spread ? spread->dy : 0.0)};
 
     // Quarter turns anticlockwise, keeping the footprint's lower left at 0.
@@ -530,54 +541,31 @@ std::optional<Placement> ProfileLayout::placeOne(const LayoutInput& input, const
     Placement p;
     p.toFrame = toPlane * turn * toDetector * toReadout;
     if (!spread) p.crop = crop;
-    if (!t.outputs.empty())
-        p.readout = Readout{*reverseX, *reverseY, o.serialPrescan, o.parallelPrescan, o.c1 - o.c0 + 1, o.r1 - o.r0 + 1};
+    if (!t.outputs.empty()) {
+        const long long nx = o.c1 - o.c0 + 1, ny = o.r1 - o.r0 + 1;
+        p.scan = ScanOrder{*reverseX, *reverseY, o.fastAlongY};
+        p.ccd = CcdSections{o.serialPrescan, o.parallelPrescan, o.fastAlongY ? ny : nx, o.fastAlongY ? nx : ny};
+    }
     return p;
 }
 
 std::optional<std::vector<Placement>> ProfileLayout::place(const std::vector<LayoutInput>& inputs) const {
     if (inputs.empty() || detectors_.empty()) return std::nullopt;
     std::vector<Placement> placements(inputs.size());
-    std::vector<bool> aside(inputs.size(), false);
     std::vector<std::optional<Slot>> where(inputs.size());
-    bool any = false;
     for (std::size_t i = 0; i < inputs.size(); ++i) {
-        if (excluded(inputs[i])) {
-            aside[i] = true;
-            continue;
-        }
+        if (excluded(inputs[i])) return std::nullopt;   // no part of the focal plane
         where[i] = slot(inputs[i]);
         if (!where[i]) return std::nullopt;
-        any = true;
     }
-    if (!any) return std::nullopt;
     const std::vector<Spread> spread = trimmed_ ? std::vector<Spread>() : spreads(inputs, where);
 
-    double maxX = -std::numeric_limits<double>::infinity();
-    double minY = std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i < inputs.size(); ++i) {
-        if (aside[i]) continue;
         auto p = placeOne(inputs[i], *where[i], trimmed_ ? nullptr : &spread[i]);
         if (!p) return std::nullopt;
-        const PixelRect c = p->crop.value_or(PixelRect{0, static_cast<long long>(inputs[i].width) - 1, 0,
-                                                       static_cast<long long>(inputs[i].height) - 1});
-        for (const auto& [x, y] : {std::pair{c.x0 - 0.5, c.y0 - 0.5}, std::pair{c.x1 + 0.5, c.y0 - 0.5},
-                                   std::pair{c.x0 - 0.5, c.y1 + 0.5}, std::pair{c.x1 + 0.5, c.y1 + 0.5}}) {
-            const auto [fx, fy] = p->toFrame.apply(x, y);
-            maxX = std::max(maxX, fx);
-            minY = std::min(minY, fy);
-        }
         placements[i] = *p;
     }
 
-    // Sources that are no part of the focal plane go to its right, bottom up.
-    constexpr double kGap = 64.0;
-    double y = minY + 0.5;
-    for (std::size_t i = 0; i < inputs.size(); ++i) {
-        if (!aside[i]) continue;
-        placements[i].toFrame = Affine2D::translation(std::round(maxX + kGap + 0.5), std::round(y));
-        y += static_cast<double>(inputs[i].height) + kGap;
-    }
     return placements;
 }
 
@@ -693,6 +681,24 @@ std::optional<ProfileSections> ProfileSections::of(const Profile& profile) {
         out.ignore.push_back(keyword.toStdString());
     }
     return out;
+}
+
+std::optional<ProfileValues> ProfileValues::of(const Profile& profile) {
+    const QJsonValue v = profile.data().value(qs("values"));
+    if (v.isUndefined()) return std::nullopt;
+    const std::string where = profile.id() + ": values";
+    if (!v.isObject()) fail(where, "must be a table");
+    const QJsonObject values = v.toObject();
+    for (auto it = values.begin(); it != values.end(); ++it)
+        if (it.key() != qs("expression"))
+            fail(where, "unknown setting \"" + it.key().toStdString() + "\" (expression)");
+    const QString expression = values.value(qs("expression")).toString().trimmed();
+    if (expression.isEmpty()) fail(where + ".expression", "must be an expression such as \"x / 65536\"");
+    try {
+        return ProfileValues{math::PixelExpression(expression.toStdString()).text()};
+    } catch (const math::MathError& e) {
+        fail(where + ".expression", e.what());
+    }
 }
 
 std::optional<ProfileLabels> ProfileLabels::of(const Profile& profile) {

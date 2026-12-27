@@ -29,6 +29,7 @@ namespace fv::ui {
 
 class CanvasView;
 class HistogramLUTWidget;
+class LoadingRing;
 
 /// What the canvas shows where there is no image (around it, and through
 /// NaN / blank pixels, which are drawn transparent).
@@ -83,6 +84,21 @@ public:
     /// Shows a frame (mosaic mode): first plane, auto levels over all layers.
     void setFrame(fv::Frame frame, bool resetView = true);
     const fv::Frame& frame() const { return frame_; }
+
+    /// What is being read, for the ring over the canvas (LoadingRing).
+    enum class Reading {
+        Nothing,
+        /// Something: a ring only if this frame has layers still waiting for
+        /// their pixels (Layer::pending()), filling as they arrive.
+        Something,
+        /// An image for this view: a ring whatever it shows now, in a
+        /// corner if that is a whole image.
+        ForThisView,
+    };
+    void setReading(Reading reading);
+    /// What the canvas says while there is no image and none is being read;
+    /// empty: the default, how to open a file.
+    void setEmptyText(const QString& text);
 
     /// Replaces the frame's data (e.g. a new remote frame) keeping the view,
     /// the plane if it still exists, and the levels unless resetLevels.
@@ -184,6 +200,8 @@ signals:
     void displayChanged();
     /// world() changed: another source, map or description.
     void worldChanged();
+    /// What the canvas axes show changed: world(), or setWorldAxes().
+    void axesChanged();
     /// Levels were set from a box dragged with the box levels tool; false if
     /// it covered no valid pixels. `coarse`: from a remote overview.
     void boxLevelsApplied(bool applied, bool coarse);
@@ -192,6 +210,8 @@ signals:
     void colorDragInfo(const QString& text);
 
 private:
+    /// Counts the awaited layers and brings the ring up to date.
+    void updateLoadingRing();
     void applyBackground();
     // A right-drag in a colour mode (CanvasView's colorDrag* signals):
     // window/level or contrast/bias from the values at the press.
@@ -231,6 +251,10 @@ private:
     void applyWorldAxes();
 
     CanvasView* canvas_ = nullptr;
+    LoadingRing* loadingRing_ = nullptr;
+    Reading reading_ = Reading::Nothing;
+    QString emptyText_;   ///< what the canvas says with no image; empty: the default
+    int awaited_ = 0;   // layers whose pixels are being read
     QPointer<HistogramLUTWidget> lut_;   // may live elsewhere (takeLevelsPanel)
     bool lutTaken_ = false;
     QWidget* planeBar_ = nullptr;
@@ -298,6 +322,7 @@ private:
     bool stretchedDirty_ = true;   // data, visibility or per-layer levels changed
     fv::Levels stretchedLevels_;
     fv::Stretch stretchedStretch_ = fv::Stretch::Linear;
+    bool histogramSampled_ = false;   // the shown histogram was made while layers were awaited
     bool stretchedSampled_ = false;   // the shown stretched histogram was sampled
 };
 

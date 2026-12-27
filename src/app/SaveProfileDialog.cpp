@@ -23,7 +23,7 @@ namespace fv::app {
 
 namespace {
 
-/// "DEIMOS DTU (mine)" -> "deimos-dtu-mine": what profile ids may hold.
+/// "My Camera (red)" -> "my-camera-red": what profile ids may hold.
 QString slug(const QString& name) {
     QString out;
     for (const QChar c : name.toLower()) {
@@ -188,6 +188,7 @@ void SaveProfileDialog::accept() {
         // Read back what will be written, as the profile library will.
         const fv::Profile profile = fv::Profile::parse(content.toStdString(), id.toStdString());
         (void)fv::ProfileSections::of(profile);
+        (void)fv::ProfileValues::of(profile);
         (void)fv::ProfileDefaults::of(profile);
         (void)fv::profileWorld(profile);
     } catch (const std::exception& e) {

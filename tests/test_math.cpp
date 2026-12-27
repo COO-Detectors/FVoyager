@@ -7,9 +7,13 @@
 #include "fv/core/ImageMath.h"
 #include "fv/core/ImagePlane.h"
 
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <memory>
+#include <string>
+#include <thread>
+#include <vector>
 
 using namespace fv;
 using namespace fv::math;
@@ -121,6 +125,44 @@ void testInputs() {
     FV_CHECK_THROWS(inputs(""), MathError);
 }
 
+void testBitwise() {
+    Images im;
+    // 0, 1, 2, … 11, and the same less 6.5: not whole.
+    im.frames["n"] = Frame::single(image(4, 3, [](double x, double y) { return 4 * y + x; }));
+    im.frames["half"] = Frame::single(image(4, 3, [](double x, double y) { return 4 * y + x - 6.5; }));
+    const auto value = [&](const std::string& e, std::size_t x = 3, std::size_t y = 2) {   // n is 11 there
+        return at(evaluate({e, {}, ResultType::Float64}, im.resolver()).frame, 0, x, y);
+    };
+    FV_CHECK(value("n << 4") == 176.0 && value("n >> 1") == 5.0 && value("n >> 4") == 0.0);
+    FV_CHECK(value("left_shift(n, 4)") == 176.0 && value("right_shift(n, 1)") == 5.0);
+    FV_CHECK(value("2 << n", 2, 0) == 8.0);   // by an image
+    // Python's precedence: + first, comparisons last; from the left.
+    FV_CHECK(value("0*n + 1 << 2 + 1") == 8.0 && value("n >> 1 == 5") == 1.0 && value("n << 3 >> 1") == 44.0);
+    FV_CHECK(value("n>>1>4") == 1.0 && value("n<<1<=22") == 1.0);
+    // Negative numbers round down, as in numpy.
+    FV_CHECK(value("-n >> 1") == -6.0 && value("-n << 1") == -22.0 && value("0*n - 1 >> 5000") == -1.0);
+    // Past 32 bits.
+    FV_CHECK(value("n << 40") == 11.0 * 1099511627776.0 && value("(n << 40) >> 40") == 11.0);
+
+    FV_CHECK(value("bitwise_and(n, 6)") == 2.0 && value("bitwise_or(n, 4)") == 15.0 && value("bitwise_xor(n, 3)") == 8.0);
+    FV_CHECK(value("bitwise_not(n)") == -12.0 && value("bitwise_and(n, bitwise_not(1))") == 10.0);
+    FV_CHECK(value("bitwise_or(n << 8, n)") == 2827.0);
+    FV_CHECK(value("n & 4") == 1.0 && value("~n") == 0.0);   // & | ~ stay logical
+
+    // No result where a value has no bits, or the shift is negative.
+    for (const char* e : {"half << 1", "half >> 1", "bitwise_and(half, 1)", "bitwise_not(half)", "n << -1", "n >> 0.5",
+                          "n*nan >> 1", "bitwise_or(n, inf)", "bitwise_and(0*n + 2**60, 1)"})
+        FV_CHECK(std::isnan(value(e)));
+    FV_CHECK(value("trunc(half) << 1") == 8.0);
+    // Where, for the editor to mark.
+    try {
+        inputs("n << * 2");
+        FV_CHECK(false);
+    } catch (const MathError& e) {
+        FV_CHECK(e.begin() == 5 && e.end() == 6);
+    }
+}
+
 void testArithmetic() {
     Images im;
     im.frames["flat1"] = Frame::single(image(4, 3, [](double x, double y) { return 10 * y + x; }));
@@ -226,6 +268,8 @@ void testMosaics() {
     Layer e = layer("AMPE", image(3, 2, value(10)), "5E");
     e.toFrame = Affine2D::translation(0, 0);
     e.crop = PixelRect{1, 2, 0, 1};
+    e.scan = ScanOrder{true, false, true};
+    e.ccd = CcdSections{1, 0, 2, 2};
     Layer f = layer("AMPF", image(3, 2, value(20)), "5F");
     f.toFrame = Affine2D::translation(3, 0);
     im.frames["exp1"] = frameOf({e, f});
@@ -238,6 +282,8 @@ void testMosaics() {
     // Placement, crop and label carry over from the reference.
     FV_CHECK(r.frame.layers()[1].toFrame.tx == 3.0 && r.frame.layers()[0].crop == e.crop);
     FV_CHECK(r.frame.layers()[0].label == "5E");
+    FV_CHECK(r.frame.layers()[0].scan == e.scan && r.frame.layers()[0].ccd == e.ccd);
+    FV_CHECK(!r.frame.layers()[1].scan && !r.frame.layers()[1].ccd);
     FV_CHECK(r.plan.reference == "exp1" && r.plan.summary() == "2 layers, 3 × 2, float32");
     // A single-layer first input: the result follows the first with several.
     r = evaluate({"bias + exp1", {}, ResultType::Float32}, im.resolver());
@@ -311,16 +357,70 @@ void testThreads() {
     FV_CHECK(worst < 1e-9);
 }
 
+void testPixelExpression() {
+    const PixelExpression divide("x / 65536");
+    float v[3] = {65536.0f, 98304.0f, std::nanf("")};
+    divide.apply(v, 3);
+    FV_CHECK(v[0] == 1.0f && v[1] == 1.5f && std::isnan(v[2]));
+
+    // An unsigned 32-bit image, its blank value and header.
+    Metadata md;
+    md.append({"BZERO", "2147483648", ""});
+    md.append({"GAIN", "2", ""});
+    const auto doc = image(300, 200, [](double x, double y) { return (x + 300 * y) * 65536 + 32768; }, md, dip::DT_UINT32);
+    doc->setBlankValue(65536.0 + 32768);
+    const auto out = divide.apply(*doc);
+    FV_CHECK(out->image().DataType() == dip::DT_SFLOAT && !out->blankValue());
+    const PlaneView view = planeView(*out);
+    FV_CHECK(sampleAt(view, 0, 0) == 0.5 && !sampleAt(view, 1, 0) && sampleAt(view, 299, 199) == 59999.5);
+    FV_CHECK(doc->image().DataType() == dip::DT_UINT32);   // not changed itself
+    FV_CHECK(!out->metadata().value("BZERO") && out->metadata().number("GAIN") == 2.0);
+    FV_CHECK(out->metadata().value("HISTORY").value_or("").find("x / 65536") != std::string::npos ||
+             out->metadata().records().back().comment.find("x / 65536") != std::string::npos);
+
+    // From several threads at once.
+    std::vector<std::thread> pool;
+    std::atomic<int> wrong{0};
+    for (int t = 0; t < 4; ++t)
+        pool.emplace_back([&, t] {
+            for (int k = 0; k < 200; ++k) {
+                float one = static_cast<float>(65536 * (t + k));
+                divide.apply(&one, 1);
+                if (one != static_cast<float>(t + k)) ++wrong;
+            }
+        });
+    for (std::thread& t : pool) t.join();
+    FV_CHECK(wrong == 0);
+
+    // Only x, pixel by pixel.
+    const auto refused = [](const char* text, const std::string& why) {
+        try {
+            const PixelExpression e(text);
+        } catch (const MathError& e) {
+            return std::string(e.what()).find(why) != std::string::npos;
+        }
+        return false;
+    };
+    FV_CHECK(refused("x - mean(x)", "pixel by pixel"));
+    FV_CHECK(refused("x - dark", "not dark"));
+    FV_CHECK(refused("x * x.GAIN", "header"));
+    FV_CHECK(refused("x['AMPE']", "layers"));
+    FV_CHECK(refused("3 + 4", "must use x"));
+    FV_CHECK_THROWS(PixelExpression("x /"), MathError);
+}
+
 } // namespace
 
 int main() {
     fv::test::run("tokens", testTokens);
     fv::test::run("inputs", testInputs);
     fv::test::run("arithmetic", testArithmetic);
+    fv::test::run("bitwise operations", testBitwise);
     fv::test::run("broadcasting and reductions", testBroadcastingAndReductions);
     fv::test::run("headers and bindings", testHeadersAndBindings);
     fv::test::run("mosaics", testMosaics);
     fv::test::run("layer selector", testLayerSelector);
     fv::test::run("threads", testThreads);
+    fv::test::run("an image's own values", testPixelExpression);
     return fv::test::report();
 }

@@ -21,6 +21,11 @@ instrument profiles. It needs only Qt Core.
 ```{doxygenfile} Metadata.h
 ```
 
+## Errors
+
+```{doxygenfile} Error.h
+```
+
 ## Regions, ROIs and trims
 
 ```{doxygenfile} Region.h
@@ -65,6 +70,9 @@ instrument profiles. It needs only Qt Core.
 ```{doxygenfile} Overscan.h
 ```
 
+```{doxygenfile} Series.h
+```
+
 ```{doxygenfile} Table.h
 ```
 
@@ -73,7 +81,7 @@ instrument profiles. It needs only Qt Core.
 ```{doxygenfile} ImageFile.h
 ```
 
-```{doxygenfile} FitsMosaic.h
+```{doxygenfile} Mosaic.h
 ```
 
 ```{doxygenfile} Layout.h

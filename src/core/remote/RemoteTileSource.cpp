@@ -271,7 +271,7 @@ auto RemoteQueries::call(Fn fn) {
     const std::lock_guard<std::mutex> lock(mutex_);
     const auto start = std::chrono::steady_clock::now();
     if (!failure_.empty() && start - failedAt_ < kFailFast)
-        throw RemoteError(RemoteError::Code::Internal, failure_);
+        throw ReplyError(RemoteError::Code::Internal, failure_);
     failure_.clear();
     // DEALER sockets skip late replies, so one client survives timeouts.
     if (!client_) client_ = std::make_unique<RemoteClient>(info_, timeout_);
@@ -299,6 +299,10 @@ FrameRaster RemoteQueries::raster(const FrameQuery& query, std::size_t maxPixels
     return call([&](RemoteClient& c) { return c.raster(query, maxPixels); });
 }
 
+SpectralEstimate RemoteQueries::spectral(const FrameQuery& query, const SpectralSpec& spec) {
+    return call([&](RemoteClient& c) { return c.spectral(query, spec); });
+}
+
 RoiStats RemoteQueries::areaStats(const FrameQuery& query, const Region& roi) {
     return call([&](RemoteClient& c) { return c.areaStats(query, roi); });
 }
@@ -318,6 +322,12 @@ LineProfile RemoteFrameServer::profile(const Frame& frame, std::size_t plane, do
 
 FrameRaster RemoteFrameServer::raster(const Frame& frame, std::size_t plane, const std::optional<Region>& area) {
     return queries_->raster(frameQuery(target_, frame, plane, area));
+}
+
+std::optional<SpectralEstimate> RemoteFrameServer::spectral(const Frame& frame, std::size_t plane,
+                                                            const std::optional<Region>& area,
+                                                            const SpectralSpec& spec) {
+    return queries_->spectral(frameQuery(target_, frame, plane, area), spec);
 }
 
 RoiStats RemoteFrameServer::stats(const Frame& frame, const Region& roi, std::size_t plane) {
@@ -347,6 +357,11 @@ Layer RemoteLayerPixels::makeLayer(std::shared_ptr<TileFetcher> fetcher, const s
     out.label = layer.label;
     out.toFrame = layer.toFrame;
     out.crop = layer.crop;
+    out.scan = layer.scan;
+    out.ccd = layer.ccd;
+    out.ignoredSections = layer.ignoredSections;
+    out.values = layer.values;
+    out.visible = !layer.hidden;
     out.remote = std::make_shared<const RemoteLayerPixels>(std::move(fetcher), server, target, layer,
                                                            std::move(frameServer));
     return out;

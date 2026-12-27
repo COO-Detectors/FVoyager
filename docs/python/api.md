@@ -70,6 +70,8 @@ fit together.
 .. autoclass:: fvoyager.FitModel
 .. autoclass:: fvoyager.FitParameter
 .. autoclass:: fvoyager.Spectrum
+.. autoclass:: fvoyager.PowerSpectrum
+.. autoclass:: fvoyager.Autocorrelation
 .. autoclass:: fvoyager.Overscan
 .. autoclass:: fvoyager.OverscanLayer
 .. autoclass:: fvoyager.Profile
@@ -97,6 +99,7 @@ fit together.
 .. autoclass:: fvoyager.Event
 .. autoclass:: fvoyager.PluginInfo
 .. autoexception:: fvoyager.FVoyagerError
+   :members: reportable
 .. autoexception:: fvoyager.RegionFileWarning
 .. autoexception:: fvoyager.MathWarning
 ```

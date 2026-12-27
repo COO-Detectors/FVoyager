@@ -150,6 +150,11 @@ std::shared_ptr<const TileSource> PendingPixels::tiles(std::size_t, const std::s
 
 FrameServer::~FrameServer() = default;
 
+std::optional<SpectralEstimate> FrameServer::spectral(const Frame&, std::size_t, const std::optional<Region>&,
+                                                      const SpectralSpec&) {
+    return std::nullopt;
+}
+
 std::shared_ptr<FrameServer> frameServer(const Frame& frame) {
     for (const Layer& layer : frame.layers())
         if (layer.remote)
@@ -203,6 +208,24 @@ bool isOrientation(const Affine2D& m) {
     const auto unit = [](double v) { return v == -1.0 || v == 0.0 || v == 1.0; };
     return unit(m.a) && unit(m.b) && unit(m.c) && unit(m.d) && m.axisAligned() && std::abs(m.determinant()) == 1.0 &&
            m.tx == 0.0 && m.ty == 0.0;
+}
+
+Affine2D scanMap(const Layer& layer) {
+    const ScanOrder scan = layer.scan.value_or(ScanOrder{});
+    Affine2D m;   // corner first, then the axes
+    if (scan.fromRight) {
+        m.a = -1.0;
+        m.tx = static_cast<double>(layer.width()) - 1.0;
+    }
+    if (scan.fromTop) {
+        m.d = -1.0;
+        m.ty = static_cast<double>(layer.height()) - 1.0;
+    }
+    return scan.fastAlongY ? Affine2D{0.0, 1.0, 1.0, 0.0, 0.0, 0.0} * m : m;
+}
+
+Affine2D sameScanPlace(const Layer& from, const Layer& to) {
+    return to.toFrame * scanMap(to).inverse() * scanMap(from) * from.toFrame.inverse();
 }
 
 std::string turnKey(const Layer& layer, std::size_t index) {

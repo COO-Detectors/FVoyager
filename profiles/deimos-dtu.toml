@@ -13,6 +13,9 @@ FPTYPE = "SCI"          # the focus CCDs (FCS) are not described yet
 [sections]
 ignore = ["DETSEC", "BIASSEC"]   # wrong in these files for now; to be fixed upstream
 
+[values]
+expression = "x / 65536"   # Archon HDR words (32 bits) to 16-bit units, with their fraction
+
 # CCD261-84 science CCD: 2048 x 4104 imaging pixels of 15 µm, read through
 # two outputs at its bottom corners (in its own frame), 1024 columns each,
 # with 50 serial prescan columns first (1094 x 4124 pixels per HDU with the
@@ -29,7 +32,7 @@ E = { corner = "bottom-right", columns = [1024, 2047], serial_prescan = 50 }
 [layout]
 detector = "{DTU_POS}"                                  # primary header: 1..8
 output = "{EXTNAME:AMP*}"                               # AMPE, AMPF: E and F
-exclude = ["ARCHON_RAW"]                                # the raw readout, if saved
+exclude = ["ARCHON_RAW"]                                # pre-CDS samples of a region, if saved: 16-bit, not an image
 columns_reversed = "TAPLR"                              # T: prescan last
 rows_reversed = { keyword = "TOP_UP", is = false }      # F: last row read first
 pitch_um = 15

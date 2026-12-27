@@ -2,8 +2,10 @@
 
 #include "../TileCache.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/Analysis.h"
 #include "fv/core/Fourier.h"
+#include "fv/core/ImageMath.h"
 #include "fv/core/Roi.h"
 #include "fv/core/io/FileCache.h"
 
@@ -185,6 +187,7 @@ struct FilePixels::Plane {
     std::string path;
     int hdu = -1;
     std::size_t plane = 0;
+    std::shared_ptr<const math::PixelExpression> values;   // unset: as stored
     std::vector<std::pair<std::size_t, std::size_t>> sizes;
     std::uint64_t fullId = detail::nextTileSourceId();
     std::uint64_t sampleId = detail::nextTileSourceId();
@@ -237,6 +240,7 @@ struct FilePixels::Plane {
         const std::size_t h = std::min(tile->height * step, height(0) - y0);
         const FileCache::Lease file = FileCache::shared().open(path);
         file->readRegion(hdu, plane, x0, y0, w, h, step, tile->data.data());
+        if (values) values->apply(tile->data.data(), tile->data.size());
         return detail::TileCache::instance().insert({sampleId, t.level, t.tx, t.ty}, std::move(tile));
     }
 
@@ -249,6 +253,7 @@ struct FilePixels::Plane {
         if (t.level == 0) {
             const FileCache::Lease file = FileCache::shared().open(path);
             file->readRegion(hdu, plane, x0, y0, tile->width, tile->height, 1, tile->data.data());
+            if (values) values->apply(tile->data.data(), tile->data.size());
         } else {
             const std::size_t inW = 2 * tile->width, inH = 2 * tile->height;
             std::vector<float> in(inW * inH, kNaN);
@@ -391,8 +396,8 @@ private:
                 for (long long y = r.y0; y <= r.y1; y += static_cast<long long>(rows)) {
                     const std::size_t h = std::min<std::size_t>(rows, static_cast<std::size_t>(r.y1 - y + 1));
                     buffer.resize(w * h);
-                    file->readRegion(pixels->hdu(), plane, static_cast<std::size_t>(r.x0), static_cast<std::size_t>(y),
-                                     w, h, 1, buffer.data());
+                    pixels->read(*file, plane, static_cast<std::size_t>(r.x0), static_cast<std::size_t>(y), w, h, 1,
+                                 buffer.data());
                     fn(buffer.data(), buffer.size());
                 }
             } else if (layer.document) {
@@ -516,6 +521,28 @@ std::shared_ptr<FilePixels> FilePixels::open(ImageFile& file, int hdu) {
     return p;
 }
 
+std::shared_ptr<FilePixels> FilePixels::corrected(std::shared_ptr<const math::PixelExpression> values) const {
+    if (values_) throw std::logic_error("the values of " + displayName() + " are corrected already");
+    std::shared_ptr<FilePixels> p(new FilePixels);
+    p->path_ = path_;
+    p->hdu_ = hdu_;
+    p->width_ = width_;
+    p->height_ = height_;
+    p->planes_ = planes_;
+    p->bytes_ = width_ * height_ * planes_ * sizeof(float);
+    p->type_ = dip::DT_SFLOAT;
+    p->extName_ = extName_;
+    p->metadata_ = values->header(metadata_);
+    p->values_ = std::move(values);
+    return p;
+}
+
+void FilePixels::read(ImageFile& file, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w,
+                      std::size_t h, std::size_t step, float* out) const {
+    file.readRegion(hdu_, plane, x0, y0, w, h, step, out);
+    if (values_) values_->apply(out, ((w + step - 1) / step) * ((h + step - 1) / step));
+}
+
 std::string FilePixels::displayName() const {
     return SourceRef{path_, hdu_}.displayName() + " (read in parts)";
 }
@@ -537,6 +564,7 @@ std::shared_ptr<const TileSource> FilePixels::tiles(std::size_t plane, const std
             shared->path = path_;
             shared->hdu = hdu_;
             shared->plane = plane;
+            shared->values = values_;
             shared->sizes = TileSource::levelSizes(width_, height_);
             slot = shared;
         }
@@ -551,16 +579,16 @@ std::shared_ptr<FrameServer> FilePixels::server() const {
 
 std::shared_ptr<ImageDocument> FilePixels::readCutout(const PixelRect& wanted, std::size_t plane) const {
     const PixelRect r = wanted.intersected(tiledPixels());
-    if (r.empty()) throw std::runtime_error("no pixels of " + displayName() + " there");
+    if (r.empty()) throw Failure("no pixels of " + displayName() + " there");
     const auto w = static_cast<std::size_t>(r.width()), h = static_cast<std::size_t>(r.height());
     const std::size_t bytes = w * h * sizeof(float);
     if (bytes > ReadLimits::current().wholeLimit())
-        throw std::runtime_error(tooLargeMessage("The part of " + displayName() + " needed", bytes));
+        throw Failure(tooLargeMessage("The part of " + displayName() + " needed", bytes));
     dip::Image image({w, h}, 1, dip::DT_SFLOAT);
     {
         const FileCache::Lease file = FileCache::shared().open(path_);
-        file->readRegion(hdu_, plane, static_cast<std::size_t>(r.x0), static_cast<std::size_t>(r.y0), w, h, 1,
-                         static_cast<float*>(image.Origin()));
+        read(*file, plane, static_cast<std::size_t>(r.x0), static_cast<std::size_t>(r.y0), w, h, 1,
+             static_cast<float*>(image.Origin()));
     }
     return std::make_shared<ImageDocument>(std::move(image), metadata_, Provenance{path_, hdu_, extName_});
 }
@@ -584,7 +612,7 @@ dip::Image FilePixels::tile(std::size_t plane, const PixelRect& shown, std::size
     auto* result = static_cast<float*>(out.Origin());
     if (level == 0 || level > kExactLevels || method.strided()) {   // as it is, or every s-th pixel
         const FileCache::Lease file = FileCache::shared().open(path_);
-        file->readRegion(hdu_, plane, x0, y0, w0, h0, s, result);
+        read(*file, plane, x0, y0, w0, h0, s, result);
         if (level == 0 && type_ != dip::DT_SFLOAT) out.Convert(type_);
         return out;
     }
@@ -592,10 +620,10 @@ dip::Image FilePixels::tile(std::size_t plane, const PixelRect& shown, std::size
     std::size_t cw = w * s, ch = h * s;
     std::vector<float> cur(cw * ch, kNaN);
     {
-        std::vector<float> read(w0 * h0);
+        std::vector<float> pixels(w0 * h0);
         const FileCache::Lease file = FileCache::shared().open(path_);
-        file->readRegion(hdu_, plane, x0, y0, w0, h0, 1, read.data());
-        for (std::size_t y = 0; y < h0; ++y) std::copy_n(read.data() + y * w0, w0, cur.data() + y * cw);
+        read(*file, plane, x0, y0, w0, h0, 1, pixels.data());
+        for (std::size_t y = 0; y < h0; ++y) std::copy_n(pixels.data() + y * w0, w0, cur.data() + y * cw);
     }
     for (std::size_t l = 1; l <= level; ++l) {
         const std::size_t ow = cw / 2, oh = ch / 2;
@@ -610,9 +638,10 @@ dip::Image FilePixels::tile(std::size_t plane, const PixelRect& shown, std::size
 }
 
 std::shared_ptr<ImageDocument> FilePixels::readWhole() const {
-    if (bytes_ > ReadLimits::current().wholeLimit()) throw std::runtime_error(tooLargeMessage(displayName(), bytes_));
+    if (bytes_ > ReadLimits::current().wholeLimit()) throw Failure(tooLargeMessage(displayName(), bytes_));
     const FileCache::Lease file = FileCache::shared().open(path_);
-    return file->readImage(hdu_);
+    const std::shared_ptr<ImageDocument> image = file->readImage(hdu_);
+    return values_ ? values_->apply(*image) : image;
 }
 
 std::shared_ptr<const FilePixels> filePixels(const Layer& layer) {

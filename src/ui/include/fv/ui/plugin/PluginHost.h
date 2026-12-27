@@ -5,10 +5,14 @@
 
 #include "fv/core/Frame.h"
 #include "fv/core/Region.h"
+#include "fv/core/World.h"
+#include "fv/core/Series.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/export.h"
 #include "fv/ui/plugin/PluginSettings.h"
 
+#include <QByteArray>
+#include <QColor>
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QObject>
@@ -17,12 +21,13 @@
 #include <QRectF>
 #include <QString>
 
+#include <cstdint>
 #include <functional>
 #include <map>
-#include <string>
-#include <vector>
-
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 class QAction;
 class QDockWidget;
@@ -39,16 +44,6 @@ class CanvasView;
 class ImageView;
 class Plugin;
 
-/// A 1-D data series a plugin offers to others (a line profile, histogram
-/// counts), e.g. for the FFT plugin. Samples are equally spaced in x.
-struct DataSeries {
-    QString title;        ///< e.g. "Cut line cut1"
-    QString xLabel;       ///< e.g. "distance along line [px]"
-    QString yLabel;       ///< e.g. "value"
-    std::vector<double> x;
-    std::vector<double> y;
-};
-
 /// Where a plugin's panel is listed in View ▸ Panels.
 enum class PanelGroup {
     Image,      ///< about the image shown: HDU list, layers, header
@@ -62,6 +57,14 @@ class FV_UI_EXPORT PluginHost : public QObject {
     Q_OBJECT
 
 public:
+    /// A target as its view shows it, or as one would.
+    struct TargetView {
+        fv::Frame frame;                ///< turned and trimmed, hidden layers hidden
+        std::size_t plane = 0;
+        std::vector<fv::Region> rois;   ///< the target's own
+        std::uint64_t revision = 0;     ///< of its pixels
+        fv::WorldSettings world;        ///< for fv::resolveWorld on `frame`
+    };
     /// A remote method: JSON parameters in, PluginResult out. Throw
     /// remote::RemoteError for bad parameters.
     using RemoteMethod = std::function<remote::PluginResult(const QJsonObject& params)>;
@@ -72,9 +75,13 @@ public:
         std::function<void(QDockWidget*, Qt::DockWidgetArea, PanelGroup)> addDock;
         std::function<void(QAction*)> addToolAction;                      ///< Tools menu + toolbar
         std::function<std::vector<fv::Region>()> rois;                    ///< ROIs of what is shown
-        /// The other views showing the same target as the current one: they
-        /// draw the plugin tools' overlays as they change.
-        std::function<std::vector<ImageView*>()> viewsLikeCurrent;
+        std::function<void(const QString& name, const QColor& color)> setRoiColor;
+        /// The views other than the current one, and the targets they show:
+        /// they draw the plugin tools' overlays as they change.
+        std::function<std::vector<std::pair<ImageView*, QString>>()> otherViews;
+        std::function<QString()> shownTarget;             ///< the target shown; empty: none
+        std::function<std::vector<QString>()> targets;    ///< those with an image
+        std::function<std::optional<TargetView>(const QString& name)> target;
         /// Regions plugins add to what is shown (listed with the header's).
         std::function<void(const QString& owner, std::vector<fv::Region>)> setPluginRegions;
         std::function<std::vector<fv::Region>()> pluginRegions;
@@ -110,8 +117,8 @@ public:
     /// roisChanged() follow.
     void setImageView(ImageView* view);
     /// Puts snapshots of the plugin tools' overlays on `view`'s canvas
-    /// (replacing earlier ones), as left when a view stops being current.
-    void snapshotTools(ImageView* view);
+    /// (replacing earlier ones), for the target it shows.
+    void snapshotTools(ImageView* view, const QString& target);
     /// Takes them off again, e.g. when the view shows something else.
     void clearSnapshots(ImageView* view);
 
@@ -123,6 +130,9 @@ public:
     /// The visible area of the canvas in frame coordinates.
     QRectF viewRect() const;
     std::vector<fv::Region> rois() const;
+    /// Recolours an ROI of what is shown, as the ROIs panel does;
+    /// roisChanged() follows.
+    void setRoiColor(const QString& name, const QColor& color);
     /// Regions plugins added (setPluginRegions), all owners.
     std::vector<fv::Region> pluginRegions() const;
     QString displayName() const;
@@ -182,21 +192,49 @@ public:
     void displayTarget(const QString& name);
     void closeTarget(const QString& name);
     bool hasTarget(const QString& name) const;
+    /// The name of the target shown in the current view; empty: none.
+    QString shownTarget() const;
+    /// Every target with an image, in the Targets panel's order.
+    std::vector<QString> targets() const;
+    /// A target's image and ROIs, in the pixel coordinates it is shown in,
+    /// whether a view shows it or not; nullopt if it is not open.
+    std::optional<TargetView> target(const QString& name) const;
+    /// Changes with what target() gives, but for its ROIs; empty: not open.
+    QByteArray targetStamp(const QString& name) const;
 
     // --- data series shared between plugins ---------------------------------
-    using SeriesSource = std::function<DataSeries()>;
+    using SeriesSource = std::function<fv::Series()>;
+    /// A series offered, without its data.
+    struct SeriesInfo {
+        QString id;
+        QString title;
+        QString section;
+        bool made = true;   ///< see setSeriesMade()
+    };
     /// Offers a series under `id` (e.g. "cutline:cut1"); `fetch` returns it
-    /// up to date when asked. Re-adding an id replaces it.
-    void addSeries(const QString& id, const QString& title, SeriesSource fetch);
+    /// up to date when asked. Lists group series by `section`, a heading for
+    /// the user ("Cut lines"). Re-adding an id replaces it.
+    /// `made`: see setSeriesMade().
+    void addSeries(const QString& id, const QString& title, const QString& section, SeriesSource fetch, bool made = true);
+    /// Whether `id` exists already, or `fetch` would have to make it first
+    /// (a histogram nobody has asked for yet). The Plot panel lists only
+    /// those made; FFT offers all.
+    void setSeriesMade(const QString& id, bool made);
     void removeSeries(const QString& id);
     /// The data of `id` changed (consumers fetch it again).
     void notifySeriesChanged(const QString& id) { emit seriesChanged(id); }
-    /// (id, title) of the series offered, in the order added.
-    std::vector<std::pair<QString, QString>> seriesList() const;
-    std::optional<DataSeries> series(const QString& id) const;
+    /// The series offered, in the order added.
+    std::vector<SeriesInfo> seriesList() const;
+    /// The series `id`, up to date; nullopt if there is none. Throws
+    /// std::invalid_argument if its parts do not fit together (Series::check).
+    std::optional<fv::Series> series(const QString& id) const;
     /// Asks a plugin that shows series (e.g. FFT) to show `id`; false if
     /// none is loaded.
     bool requestSeries(const QString& id);
+    /// Adds a curve to the Plot panel, under the heading `section`; it is
+    /// kept as it is now. False if the Plot plugin is not loaded. Throws
+    /// std::invalid_argument if the series' parts do not fit together.
+    bool plotSeries(const fv::Series& series, const QString& section);
 
     // --- for the application ---------------------------------------------
     /// Runs a remote method; plugin "" + "list" lists them. Throws
@@ -205,6 +243,10 @@ public:
                                     const std::string& paramsJson);
     /// Called by the application when the ROIs of what is shown changed.
     void notifyRoisChanged() { emit roisChanged(); }
+    /// Called by the application when targets were opened, closed, or changed
+    /// (their pixels, turns, trims or ROIs).
+    void notifyTargetsChanged() { emit targetsChanged(); }
+    void notifyTargetRenamed(const QString& from, const QString& to) { emit targetRenamed(from, to); }
     /// Called by the application when a file was opened or closed.
     void notifyFileChanged() { emit fileChanged(); }
     /// Called by the application when the user picked an entry of the file.
@@ -228,8 +270,15 @@ signals:
     /// Levels, stretch or colour map may have changed (the image was redrawn).
     void displayChanged();
     void viewChanged();
+    /// The current view's axes show other coordinates (ImageView::world(),
+    /// worldAxes()).
+    void axesChanged();
     /// ROIs or other regions (header sections, plugin regions) changed.
     void roisChanged();
+    /// Targets were opened, closed or changed, also ones not on screen:
+    /// targetStamp() tells which.
+    void targetsChanged();
+    void targetRenamed(const QString& from, const QString& to);
     void cursorMoved(QPointF frame);
     void cursorLeft();
     /// Another file was opened, or the file was closed (file() may be null).
@@ -241,6 +290,8 @@ signals:
     void seriesChanged(const QString& id);
     /// requestSeries(): connected to by plugins that show series.
     void seriesRequested(const QString& id);
+    /// plotSeries(): connected to by the Plot plugin.
+    void plotRequested(const fv::Series& series, const QString& section);
     /// What PluginMemory's Entry scope refers to changed, or whether memory
     /// is available: plugins with per-file memory read it again.
     void shownEntryChanged();
@@ -250,14 +301,14 @@ private:
     std::map<const Plugin*, QString> ids_;
     ImageView* view_;
     void connectView();
+    void snapshotOthers();   ///< on every view but the current one
     std::vector<QMetaObject::Connection> viewConnections_;
     std::vector<QPointer<CanvasTool>> tools_;   // added by plugins; on the current canvas
     Backend backend_;
     std::map<std::pair<std::string, std::string>, RemoteMethod> methods_;
     std::vector<std::pair<QString, QString>> pluginList_;
     struct SeriesEntry {
-        QString id;
-        QString title;
+        SeriesInfo info;
         SeriesSource fetch;
     };
     std::vector<SeriesEntry> series_;

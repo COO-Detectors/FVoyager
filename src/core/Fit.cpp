@@ -1,5 +1,7 @@
 #include "fv/core/Fit.h"
 
+#include "fv/core/Error.h"
+
 #include <ceres/ceres.h>
 
 #include <algorithm>
@@ -264,7 +266,7 @@ Moments moments(const Bins& b, double background) {
 
 std::vector<double> guess(int model, const Bins& b) {
     const Moments m = moments(b, 0.0);
-    if (!(m.total > 0.0)) throw std::invalid_argument("fit: no counts in the fit range");
+    if (!(m.total > 0.0)) throw InvalidInput("fit: no counts in the fit range");
     switch (model) {
     case Gauss:
         return {m.total, m.mean, m.sd};
@@ -300,7 +302,7 @@ std::vector<double> guess(int model, const Bins& b) {
             sum += b.n[i];
             sumL += b.n[i] * std::log(c);
         }
-        if (!(sum > 0.0)) throw std::invalid_argument("fit: a log-normal needs counts above 0");
+        if (!(sum > 0.0)) throw InvalidInput("fit: a log-normal needs counts above 0");
         const double meanL = sumL / sum;
         for (std::size_t i = 0; i < b.n.size(); ++i) {
             const double c = 0.5 * (b.lo[i] + b.hi[i]);
@@ -351,7 +353,7 @@ std::vector<std::pair<std::string, double>> derived(int model, const std::vector
 
 int checkedModel(const std::string& id) {
     const int model = modelIndex(id);
-    if (model < 0) throw std::invalid_argument("fit: no model named \"" + id + "\"");
+    if (model < 0) throw InvalidInput("fit: no model named \"" + id + "\"");
     return model;
 }
 
@@ -393,7 +395,7 @@ std::vector<double> guessFit(const std::string& model, const std::vector<double>
                              const std::vector<double>& counts, double low, double high) {
     const int m = checkedModel(model);
     const Bins b = binsInRange(edges, counts, low, high);
-    if (b.n.empty()) throw std::invalid_argument("fit: no bins in the fit range");
+    if (b.n.empty()) throw InvalidInput("fit: no bins in the fit range");
     return guess(m, b);
 }
 
@@ -411,13 +413,13 @@ FitResult fitHistogram(const std::vector<double>& edges, const std::vector<doubl
         const auto it = std::find_if(info.parameters.begin(), info.parameters.end(),
                                      [&](const FitParameterInfo& p) { return p.name == name; });
         if (it == info.parameters.end())
-            throw std::invalid_argument("fit: " + info.name + " has no parameter \"" + name + "\"");
+            throw InvalidInput("fit: " + info.name + " has no parameter \"" + name + "\"");
         if (spec.lower && spec.upper && !(*spec.lower < *spec.upper))
-            throw std::invalid_argument("fit: the bounds of \"" + name + "\" are empty");
-        if (spec.fixed && !spec.value) throw std::invalid_argument("fit: fixed \"" + name + "\" needs a value");
+            throw InvalidInput("fit: the bounds of \"" + name + "\" are empty");
+        if (spec.fixed && !spec.value) throw InvalidInput("fit: fixed \"" + name + "\" needs a value");
     }
     const Bins bins = binsInRange(edges, counts, options.low, options.high);
-    if (bins.n.empty()) throw std::invalid_argument("fit: no bins in the fit range");
+    if (bins.n.empty()) throw InvalidInput("fit: no bins in the fit range");
 
     const std::size_t np = info.parameters.size();
     FitResult result;
@@ -445,7 +447,7 @@ FitResult fitHistogram(const std::vector<double>& edges, const std::vector<doubl
         lower[i] = spec.lower ? spec.lower : p.lower;
         upper[i] = spec.upper ? spec.upper : p.upper;
         if (lower[i] && upper[i] && !(*lower[i] < *upper[i]))
-            throw std::invalid_argument("fit: the bounds of \"" + p.name + "\" are empty");
+            throw InvalidInput("fit: the bounds of \"" + p.name + "\" are empty");
     }
     if (needGuess) {
         const std::vector<double> g = guess(model, bins);
@@ -462,7 +464,7 @@ FitResult fitHistogram(const std::vector<double>& edges, const std::vector<doubl
 
     const int freeCount = static_cast<int>(np) - static_cast<int>(fixedIndices.size());
     if (static_cast<int>(bins.n.size()) < freeCount)
-        throw std::invalid_argument("fit: " + info.name + " needs at least " + std::to_string(freeCount) +
+        throw InvalidInput("fit: " + info.name + " needs at least " + std::to_string(freeCount) +
                                     " bins in the fit range");
     result.ndf = static_cast<int>(bins.n.size()) - freeCount;
 

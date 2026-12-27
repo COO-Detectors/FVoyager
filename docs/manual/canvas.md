@@ -4,34 +4,36 @@ Panning and zooming the image, the dock panels around it, cubes and the header.
 
 ## Canvas
 
-Left-drag pans, the wheel zooms about the cursor, double-click
-(or Ctrl+0) fits the image. The status bar shows the pixel under the cursor
-as 0-based indices and 1-based FITS coordinates. The **Right drag**
-choice in the status bar sets what dragging with the right mouse button
-does (it's kept between runs):
+| To | Do this |
+|---|---|
+| Pan | Left-drag |
+| Zoom about the cursor | Turn the wheel |
+| Fit the image to the window | Double-click, or Ctrl+0 |
+| Zoom to a box | **Z** (or the *Box zoom* button in the status bar), then drag a box; a click zooms in 2× |
 
-- *Nothing* (the default).
-- *Zoom*: drag right/up to zoom in or left/down to zoom out about the
+Box zoom turns itself off once used, so dragging pans again; Esc cancels it.
+
+**The status bar** shows the pixel under the cursor, as 0-based indices and as
+1-based FITS coordinates, with its value. Over an image from a
+[server](opening-data.md#servers), the value may at first be the mean of a block of
+pixels, shown as `≈1234.5 (mean of 4×4 pixels; zoom in for the pixel's own)`,
+or what another [downsampling](#downsampling) method makes of the block.
+
+**The right mouse button** does what *Right drag* in the status bar says. The choice
+is kept between runs:
+
+- *Nothing* (at first).
+- *Zoom*: drag right or up to zoom in, left or down to zoom out, about the
   point where you pressed.
-- *Contrast/bias*: ds9's contrast and bias, for those used to it. Drag
-  left/right to move the colours along the values (bias) and up/down to
-  squeeze or widen them (contrast); the levels stay where they are. See
+- *Contrast/bias*: ds9's contrast and bias. Drag left or right to move the colours
+  along the values, up or down to squeeze or widen them; the levels stay. See
   [Contrast and bias](levels.md#contrast-and-bias).
 - *Window/level*: the same gesture changes the levels instead. See
   [Window/level drag](levels.md#windowlevel-drag).
 
-In both colour modes Shift makes the drag finer, Esc puts the colours
-back as they were before the drag, the status bar shows the values while
-you drag, and a right double-click resets (contrast 1 and bias 0.5, or
-auto levels). **Box zoom** (the *Box zoom* button beside the Right drag
-choice, Tools ▸ Box Zoom, or Z) works in every mode: drag a
-box on the image to zoom so it fills the canvas (pixels stay square, so
-the tighter side fits), or click to zoom in 2×; it then turns itself off,
-so dragging pans again. Esc cancels it. Over an image from a [server](opening-data.md#servers), a value
-the full-resolution pixels have not arrived for yet is shown as the
-mean of the block it lies in, e.g. `≈1234.5 (mean of 4×4 pixels; zoom
-in for the pixel's own)`; zoomed in, it is the pixel's own. (With another
-[downsampling](#downsampling) method, it is what that makes of the block.)
+In the last two, the status bar shows the values while you drag, Shift makes the
+drag finer, Esc puts the colours back, and a right double-click resets them
+(contrast 1 and bias 0.5, or auto levels).
 
 ## Downsampling
 
@@ -65,7 +67,8 @@ it, with its levels, colour map and orientation:
   layer).
 - **Zoom** sets the size in file pixels per image pixel; *Size* shows the
   result and can be typed instead. The visible area starts at its screen
-  size, the whole image at 1:1. At most 16,384 pixels per side.
+  size, the whole image at 1:1. At most 16,384 pixels per side
+  and 200 megapixels in all.
 - The image is drawn again at that size, from the pyramid level that suits
   it, rather than copied from the screen, so a large or zoomed-out export
   is as sharp as the data allow. Tiles not yet ready are waited for, with a
@@ -114,35 +117,41 @@ guide).
   tools.
 - **Window:** [several views](views.md): New View, Close View, Next and
   Previous View, Detach View, *Arrange*, *Blink*, *Lock*.
+- **Help:** *Plugins…* (those loaded, and why one was not) and *About*.
 
 ## Panels
 
-Docks on the left are tabbed along the edge, and those at
-the bottom (header, ROIs and plugin panels) below the image. Click the
-current tab of a dock area to fold the whole area down to its tabs and
-give the image the room; click any of its tabs (or open one of its
-panels from View ▸ Panels) to bring it back. View ▸ Panels also folds the
-left, bottom or right area, or *Collapse All Panels* (Ctrl+Shift+F) all
-of them at once; a panel on its own folds to its title bar, which
-unfolds it when clicked. *Reset Panel Layout* puts every panel back in
-its starting place — docked, undone from floating or dragging — and
-keeps the open ones open. The window's size and place and which panels
-are open, and where, are kept between runs. By default the viewer
-starts with every dock area folded, so even a small screen shows the
-image: panels that open when a file does (HDUs, Layers, Header…) appear
-as tabs, and a click on one unfolds its area; a panel opened from the
-View ▸ Panels opens unfolded. A panel's entry there or its shortcut (Ctrl+E,
-Ctrl+R, Ctrl+T…) closes it only when it is in front: one open behind
-another panel's tab, or in a folded area, is brought to the front
-instead, so the shortcut always shows it first. Untick File ▸ Settings ▸ *Start with the
-panels folded* to have them open as they were left. *Reset Panel
-Layout* folds them again too.
+Panels are docked around the image: some at the left, tabbed along the edge, and
+others below it (Header, ROIs, Image Math and most plugins). Open one from
+View ▸ Panels or with its shortcut. The window's size and which panels are open, and
+where, are kept between runs.
+
+**Folding.** At first the panels start folded to their tabs, so that even a small
+screen shows the image. Panels that open with a file (HDUs, Layers, Regions,
+Targets) appear as tabs.
+
+- Click a tab to unfold its area. Click the current tab to fold it again.
+- View ▸ Panels folds the left, bottom or right area, or all of them: *Collapse All
+  Panels* (Ctrl+Shift+F), which also unfolds them again.
+- A panel without tabs folds to its title bar; click that to unfold it.
+- To have the panels open as you left them, untick File ▸ Settings ▸ Display ▸
+  *Start with the panels folded*.
+
+**Shortcuts** (Ctrl+E, Ctrl+R, Ctrl+T…) and the entries of View ▸ Panels bring a panel
+to the front if it is behind another tab or folded, and close it if it is already in
+front.
+
+**Moving.** Drag a panel by its title bar to another side, or out into a window of its
+own. *Reset Panel Layout* puts every panel back in its starting place, folded if they
+start so, and keeps the open ones open.
 
 ## Cubes
 
-A plane slider appears under the canvas; levels are kept when
-changing plane.
+For an image with several planes, a slider appears under the canvas. The levels stay
+when you change plane.
 
 ## Header
 
-View ▸ Panels ▸ Header (Ctrl+H).
+View ▸ Panels ▸ Header (Ctrl+H) shows the header of the HDU or layer shown: FITS
+cards, or the attributes of an HDF5 dataset. It opens by itself for an entry that has
+no image.

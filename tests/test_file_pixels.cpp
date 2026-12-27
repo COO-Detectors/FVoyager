@@ -4,15 +4,17 @@
 
 #include "testing.h"
 
+#include "fv/core/Fourier.h"
 #include "fv/core/Analysis.h"
+#include "fv/core/ImageMath.h"
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Roi.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
 #include "fv/core/Pyramid.h"
 #include "fv/core/io/FitsFile.h"
-#include "fv/core/io/FitsMosaic.h"
 #include "fv/core/io/Hdf5File.h"
+#include "fv/core/io/Mosaic.h"
 
 #include <fitsio.h>
 #include <hdf5.h>
@@ -46,8 +48,8 @@ fs::path tempDir() {
 float value(long x, long y, long p) { return static_cast<float>(x + 1000 * y + 1000000 * p); }
 
 /// An int32 cube kW × kH × kPlanes with BLANK at (5, 7) of plane 0.
-std::string writeFits() {
-    const std::string path = (tempDir() / "cube.fits").string();
+std::string writeFits(const char* name = "cube.fits") {
+    const std::string path = (tempDir() / name).string();
     fitsfile* f = nullptr;
     int status = 0;
     fits_create_file(&f, ("!" + path).c_str(), &status);
@@ -196,6 +198,24 @@ void testFilePixels() {
     const FrameHistogram h = frameHistogram(frame, 0, std::nullopt, spec);
     FV_CHECK(h.histogram.total == static_cast<std::uint64_t>(kW * kH - 1));   // all but the blank
 
+    // An averaged spectrum reads strips of the file; in memory it is the same.
+    SpectralSpec welch;
+    welch.method = SpectralMethod::Welch;
+    welch.segment = 64;
+    dip::Image held({static_cast<dip::uint>(kW), static_cast<dip::uint>(kH)}, 1, dip::DT_DFLOAT);
+    for (long y = 0; y < kH; ++y)
+        for (long x = 0; x < kW; ++x) held.At(dip::uint(x), dip::uint(y)) = double(value(x, y, 1));
+    const SpectralEstimate a = frameSpectral(frame, 1, std::nullopt, welch);
+    const SpectralEstimate b = frameSpectral(Frame::single(std::make_shared<ImageDocument>(held)), 0, std::nullopt, welch);
+    FV_CHECK(a.segments == b.segments && a.segments > 100 && a.valid == b.valid && a.values.Sizes() == b.values.Sizes());
+    double difference = 0, power = 0;
+    for (dip::uint y = 0; y < 64; ++y)
+        for (dip::uint x = 0; x < 64; ++x) {
+            power += b.values.At(x, y).As<double>();
+            difference += std::abs(a.values.At(x, y).As<double>() - b.values.At(x, y).As<double>());
+        }
+    FV_CHECK(power > 0 && difference < 1e-6 * power);
+
     // Tiles for the remote API, read now: level 0 in the file's type, a
     // coarser one the mean of its block, over the part shown (a crop).
     const auto method = meanDownsampler();
@@ -220,6 +240,34 @@ void testFilePixels() {
     }
     FV_CHECK(outside);
 
+    // Corrected values, wherever they are read: tiles sampled and exact,
+    // cut-outs, histograms, whole.
+    const auto half = std::make_shared<const math::PixelExpression>("x / 2 + 1");
+    const auto corrected = pixels->corrected(half);
+    const auto fixed = [](long x, long y, long p) { return value(x, y, p) / 2 + 1; };
+    FV_CHECK(corrected->dataType() == dip::DT_SFLOAT && !corrected->metadata().value("BLANK"));
+    FV_CHECK(corrected->width() == kW && corrected->height() == kH && corrected->planeCount() == kPlanes);
+    const auto fixedTiles = corrected->tiles(1);
+    v = await(*fixedTiles, {0, 1, 0}, keep);
+    FV_CHECK(v.valid() && sampleAt(v, 3, 2) == fixed(259, 2, 1));
+    v = await(*fixedTiles, {2, 0, 0}, keep);   // sampled first, then the mean: both corrected
+    FV_CHECK(v.valid() && sampleAt(v, 10, 10) && std::abs(*sampleAt(v, 10, 10) - fixed(40, 40, 1)) < 2000);
+    const auto fixedCut = corrected->readCutout({4, 9, 6, 8}, 0);
+    FV_CHECK(sampleAt(planeView(*fixedCut), 0, 0) == fixed(4, 6, 0) && !sampleAt(planeView(*fixedCut), 1, 1));
+    const auto fixedWhole = corrected->readWhole();
+    FV_CHECK(fixedWhole->image().DataType() == dip::DT_SFLOAT && fixedWhole->planeCount() == kPlanes);
+    FV_CHECK(sampleAt(planeView(*fixedWhole, 1), 259, 2) == fixed(259, 2, 1) && !sampleAt(planeView(*fixedWhole), 5, 7));
+    const dip::Image fixedTile = corrected->tile(1, all, 0, 1, 0, *method);
+    FV_CHECK(fixedTile.DataType() == dip::DT_SFLOAT &&
+             static_cast<const float*>(fixedTile.Origin())[2 * fixedTile.Stride(1) + 3] == fixed(259, 2, 1));
+    const dip::Image fixedCoarse = corrected->tile(1, shown, 1, 1, 0, *method);
+    FV_CHECK(std::abs(static_cast<const float*>(fixedCoarse.Origin())[4 * fixedCoarse.Stride(1) + 3] - (block / 2 + 1)) <
+             1e-5 * block);
+    Frame fixedFrame = frame;
+    fixedFrame.layers()[0].remote = corrected;
+    const RoiStats fixedStats = roiStats(fixedFrame, box, 1);
+    FV_CHECK(fixedStats.count == 100 && std::abs(fixedStats.mean - (expected / 2 + 1)) < 1e-6 * expected);
+
     // Whole reads within the limit, refused above it.
     FV_CHECK(pixels->readWhole()->width() == static_cast<std::size_t>(kW));
     io::ReadLimits::set({1e-9, 1e-9});
@@ -237,7 +285,9 @@ void testFilePixels() {
 /// Sources of one plane with different downsampling methods, at the same
 /// time: each gets its own coarser levels.
 void testDownsamplingMethods() {
-    const std::string path = writeFits();
+    // Its own file: the cache may still hold the other test's open, and
+    // Windows does not let an open file be replaced.
+    const std::string path = writeFits("methods.fits");
     io::ReadLimits::set({1e-9, 50.0});
     std::shared_ptr<io::FilePixels> pixels;
     {
@@ -276,8 +326,7 @@ void testDownsamplingMethods() {
     io::ReadLimits::set({});
 }
 
-/// An HDF5 file of two image datasets, both read in parts, plans as a
-/// mosaic like FITS (it did not: the layers were read whole).
+/// An HDF5 file of two image datasets plans as a mosaic, like FITS.
 void testHdf5Mosaic() {
     const std::string path = (tempDir() / "two.h5").string();
     {
@@ -295,8 +344,7 @@ void testHdf5Mosaic() {
     }
     io::Hdf5File h5 = io::Hdf5File::open(path);
     std::vector<io::ImageFile*> files{&h5};
-    FV_CHECK(!io::planFitsMosaic(files));   // progressive plans stay FITS only
-    const auto planned = io::planFitsMosaic(files, {}, /*anyFormat=*/true);
+    const auto planned = io::planMosaic(files);
     FV_CHECK(planned && planned->layers().size() == 2);
     if (planned && planned->layers().size() == 2) {
         FV_CHECK(planned->layers()[0].width() == 50 && planned->layers()[0].height() == 40);

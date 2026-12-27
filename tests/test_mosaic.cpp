@@ -8,7 +8,7 @@
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Layout.h"
 #include "fv/core/io/FitsFile.h"
-#include "fv/core/io/FitsMosaic.h"
+#include "fv/core/io/Mosaic.h"
 
 #include <fitsio.h>
 
@@ -253,7 +253,7 @@ fs::path writeMosaicFile(bool withDetsec) {
 void testFitsMosaic() {
     io::FitsFile file = io::FitsFile::open(writeMosaicFile(true).string());
     FV_CHECK((io::mosaicHdus(file) == std::vector<int>{1, 2, 3, 4}));
-    const Frame frame = io::loadFitsMosaic(file);
+    const Frame frame = io::loadMosaic(file);
     FV_CHECK(frame.layoutName() == "DETSEC");
     FV_CHECK(frame.layers().size() == 4);
     FV_CHECK(frame.layers()[2].name == "Amp2" && frame.layers()[2].source.hdu == 3);
@@ -318,9 +318,26 @@ void testFitsMosaic() {
     single.layers().push_back(frame.layers()[0]);
     FV_CHECK(io::layerOutlineRegions(single).empty());
 
+    // HDUs left out (as a profile's `exclude` says) are not read or placed,
+    // however the mosaic is loaded; if that is all of them, they stay.
+    const io::LeaveOut noAmp1 = [](const LayoutInput& in) {
+        FV_CHECK(in.width == 20 && in.height == 10 && in.primary);
+        return in.header->value("EXTNAME") == "Amp1";
+    };
+    const std::vector<io::ImageFile*> files{&file};
+    const std::optional<Frame> plannedFewer = io::planMosaic(files, {}, noAmp1);
+    FV_CHECK(plannedFewer.has_value());
+    for (const Frame& fewer : {io::loadMosaic(file, {}, noAmp1), plannedFewer.value_or(Frame())}) {
+        FV_CHECK(fewer.layoutName() == "DETSEC" && fewer.layers().size() == 3);
+        if (fewer.layers().size() != 3) continue;
+        FV_CHECK(fewer.layers()[1].name == "Amp2" && fewer.layers()[1].source.hdu == 3);
+        FV_CHECK(fewer.layers()[1].toFrame == frame.layers()[2].toFrame);
+    }
+    FV_CHECK(io::loadMosaic(file, {}, [](const LayoutInput&) { return true; }).layers().size() == 4);
+
     // Without DETSEC the same file falls back to a grid of whole images.
     io::FitsFile plain = io::FitsFile::open(writeMosaicFile(false).string());
-    const Frame grid = io::loadFitsMosaic(plain);
+    const Frame grid = io::loadMosaic(plain);
     FV_CHECK(grid.layoutName() == "grid");
     FV_CHECK(!grid.layers()[0].crop);
 }
@@ -329,9 +346,9 @@ void testFitsMosaic() {
 // the window shows a large one while it loads).
 void testPlannedMosaic() {
     io::FitsFile file = io::FitsFile::open(writeMosaicFile(true).string());
-    const Frame whole = io::loadFitsMosaic(file);
+    const Frame whole = io::loadMosaic(file);
     std::vector<io::ImageFile*> files{&file};
-    const std::optional<Frame> planned = io::planFitsMosaic(files);
+    const std::optional<Frame> planned = io::planMosaic(files);
     FV_CHECK(planned.has_value());
     if (!planned) return;
     FV_CHECK(planned->layoutName() == whole.layoutName());

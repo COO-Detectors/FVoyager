@@ -1,11 +1,13 @@
 #include "fv/ui/plugin/PluginManager.h"
 
+#include "fv/core/BuildInfo.h"
 #include "fv/ui/plugin/Plugin.h"
 #include "fv/ui/plugin/PluginHost.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QLibrary>
 #include <QPluginLoader>
@@ -18,6 +20,33 @@
 #endif
 
 namespace fv::ui {
+
+namespace {
+
+/// A value fv_stamp_plugin() (cmake/FVPlugins.cmake) had moc put in the
+/// metadata; moc makes an array of it. Empty if there is none.
+QString stamp(const QJsonObject& metaData, const char* key) {
+    return metaData.value(QLatin1String(key)).toArray().at(0).toString();
+}
+
+/// Why a plugin was not built against this FVoyager; empty if it was.
+QString buildMismatch(const QJsonObject& metaData) {
+    const QString version = QString::fromStdString(fv::version());
+    const QString expected = QStringLiteral(FV_PLUGIN_INTERFACE);
+    const QString built = stamp(metaData, "fvoyagerInterface");
+    if (built == expected) return {};
+    if (built.isEmpty())
+        return QStringLiteral("does not say which FVoyager it was built for, this is %1 (interface %2); "
+                              "rebuild it with fv_add_plugin() or fv_stamp_plugin()")
+            .arg(version, expected);
+    // The versions alone can be equal, when headers were edited in between.
+    return QStringLiteral("built for FVoyager %1 (interface %2), this is %3 (interface %4); rebuild the plugin")
+        .arg(stamp(metaData, "fvoyagerVersion"), built, version, expected);
+}
+
+} // namespace
+
+Plugin::~Plugin() = default;
 
 PluginManager::PluginManager(PluginHost& host) : host_(host) {}
 
@@ -81,6 +110,8 @@ void PluginManager::load(const QString& path) {
         info.error = QStringLiteral("built for plugin API %1, this FVoyager has %2")
                          .arg(data.value("apiVersion").toInt(-1))
                          .arg(kPluginApiVersion);
+    } else if (const QString mismatch = buildMismatch(meta); !mismatch.isEmpty()) {
+        info.error = mismatch;
     } else if (info.id.isEmpty()) {
         info.error = QStringLiteral("no \"id\" in its metadata");
     } else if (std::any_of(infos_.begin(), infos_.end(),

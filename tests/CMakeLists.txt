@@ -22,6 +22,10 @@ add_executable(test_fourier test_fourier.cpp testing.h)
 target_link_libraries(test_fourier PRIVATE fv::core fv::warnings)
 add_test(NAME core.fourier COMMAND test_fourier)
 
+add_executable(test_series test_series.cpp testing.h)
+target_link_libraries(test_series PRIVATE fv::core fv::warnings)
+add_test(NAME core.series COMMAND test_series)
+
 # Overscan (bias) models and subtraction.
 add_executable(test_overscan test_overscan.cpp testing.h)
 target_link_libraries(test_overscan PRIVATE fv::core fv::warnings)
@@ -70,7 +74,7 @@ if(FV_BUILD_VIEWER)
   # Archon plugin: .acf parsing, tap lines, the frame layout and tap extraction.
   add_executable(test_archon test_archon.cpp testing.h ${PROJECT_SOURCE_DIR}/plugins/archon/ArchonConfig.cpp)
   target_include_directories(test_archon PRIVATE ${PROJECT_SOURCE_DIR}/plugins/archon)
-  target_link_libraries(test_archon PRIVATE fv::warnings)
+  target_link_libraries(test_archon PRIVATE fv::core fv::warnings)
   add_test(NAME plugins.archon COMMAND test_archon)
 endif()
 
@@ -146,6 +150,12 @@ if(FV_BUILD_VIEWER)
   add_test(NAME ui.expression_edit COMMAND test_expression_edit)
   set_tests_properties(ui.expression_edit PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+  # fv::ui::LoadingRing and when an ImageView shows it, offscreen.
+  add_executable(test_loading_ring test_loading_ring.cpp testing.h)
+  target_link_libraries(test_loading_ring PRIVATE fv::ui fv::core fv::warnings)
+  add_test(NAME ui.loading_ring COMMAND test_loading_ring)
+  set_tests_properties(ui.loading_ring PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   # fv::ui::HduList: the HDU panel's tree, offscreen.
   add_executable(test_hdu_list test_hdu_list.cpp testing.h)
   target_link_libraries(test_hdu_list PRIVATE fv::ui fv::warnings)
@@ -161,6 +171,75 @@ if(FV_BUILD_VIEWER)
   add_test(NAME ui.image_math_panel COMMAND test_image_math_panel)
   set_tests_properties(ui.image_math_panel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+  # The plot of 1-D data, and the panels that use it, built from the plugins' sources; offscreen.
+  add_executable(test_series_plot test_series_plot.cpp testing.h)
+  target_link_libraries(test_series_plot PRIVATE fv::ui fv::core fv::warnings)
+  add_executable(test_plot_panel test_plot_panel.cpp testing.h
+                 ${PROJECT_SOURCE_DIR}/plugins/plot/Plot.h ${PROJECT_SOURCE_DIR}/plugins/plot/Plot.cpp)
+  target_include_directories(test_plot_panel PRIVATE ${PROJECT_SOURCE_DIR}/plugins/plot)
+  set(table_dir ${PROJECT_SOURCE_DIR}/plugins/table)
+  add_executable(test_table_plot test_table_plot.cpp testing.h ${table_dir}/Table.h ${table_dir}/Table.cpp
+                 ${table_dir}/TableModel.h ${table_dir}/TableModel.cpp ${table_dir}/PlotDialog.h ${table_dir}/PlotDialog.cpp)
+  target_include_directories(test_table_plot PRIVATE ${table_dir})
+  target_link_libraries(test_table_plot PRIVATE fv::cfitsio)
+  foreach(name plot_panel table_plot)
+    set_target_properties(test_${name} PROPERTIES AUTOMOC ON)
+    target_link_libraries(test_${name} PRIVATE fv::ui fv::core fv::warnings)
+  endforeach()
+  add_test(NAME ui.series_plot COMMAND test_series_plot)
+  add_test(NAME plugins.plot_panel COMMAND test_plot_panel)
+  add_test(NAME plugins.table_plot COMMAND test_table_plot)
+  # Plot beside the plugins it follows, as built.
+  add_executable(test_plot_sources test_plot_sources.cpp testing.h)
+  target_link_libraries(test_plot_sources PRIVATE fv::ui fv::core fv::warnings)
+  add_test(NAME plugins.plot_sources
+           COMMAND test_plot_sources $<TARGET_FILE:fvplugin_plot> $<TARGET_FILE:fvplugin_histogram>
+                   $<TARGET_FILE:fvplugin_cutline> $<TARGET_FILE:fvplugin_overscan>)
+  set_tests_properties(ui.series_plot plugins.plot_panel plugins.table_plot plugins.plot_sources
+                       PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # Plugins stamped for this build, for another one, and not at all: only the
+  # first is loaded, and no code of the others runs. Not in the plugins' folder.
+  foreach(stamp this other none)
+    set(target test_stamp_${stamp})
+    add_library(${target} MODULE stamp_plugin.h stamp_plugin.cpp stamp_plugin.json)
+    set_target_properties(${target} PROPERTIES AUTOMOC ON PREFIX ""
+      LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/stamp_plugins"
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/stamp_plugins")
+    target_link_libraries(${target} PRIVATE fv::ui fv::warnings)
+  endforeach()
+  fv_stamp_plugin(test_stamp_this)
+  fv_stamp_plugin(test_stamp_other VERSION 9.8.7 INTERFACE 0123456789ab)
+  add_executable(test_plugin_stamp test_plugin_stamp.cpp testing.h)
+  target_link_libraries(test_plugin_stamp PRIVATE fv::ui fv::core fv::warnings)
+  target_compile_definitions(test_plugin_stamp PRIVATE FV_PLUGIN_INTERFACE="${FV_PLUGIN_INTERFACE}")
+  add_dependencies(test_plugin_stamp test_stamp_this test_stamp_other test_stamp_none)
+  add_test(NAME ui.plugin_stamp COMMAND test_plugin_stamp $<TARGET_FILE_DIR:test_stamp_this>)
+  set_tests_properties(ui.plugin_stamp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # The plugins' panels with plots, built from the plugins'
+  # sources, in a small window with a PluginHost (panel_fixture.h), offscreen.
+  function(fv_panel_test name plugin)
+    set(dir "${PROJECT_SOURCE_DIR}/plugins/${plugin}")
+    list(TRANSFORM ARGN PREPEND "${dir}/")
+    add_executable(test_${name} test_${name}.cpp testing.h panel_fixture.h ${ARGN})
+    set_target_properties(test_${name} PROPERTIES AUTOMOC ON CXX_VISIBILITY_PRESET hidden)   # as the plugins
+    target_include_directories(test_${name} PRIVATE "${dir}")
+    target_link_libraries(test_${name} PRIVATE fv::ui fv::core fv::warnings)
+    add_test(NAME plugins.${name} COMMAND test_${name})
+    set_tests_properties(plugins.${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endfunction()
+  fv_panel_test(cutline_panel cutline CutLine.h CutLine.cpp)
+  fv_panel_test(histogram_panel histogram Histogram.h Histogram.cpp FitDialog.h FitDialog.cpp FitRange.h FitRange.cpp)
+  fv_panel_test(overscan_panel overscan OverscanPlugin.h OverscanPlugin.cpp)
+  fv_panel_test(fft_panel fft Fft.h Fft.cpp)
+
+  # The histogram beside the colour bar: what its value axis spans, offscreen.
+  add_executable(test_levels_histogram test_levels_histogram.cpp testing.h)
+  target_link_libraries(test_levels_histogram PRIVATE fv::ui fv::core fv::warnings)
+  add_test(NAME ui.levels_histogram COMMAND test_levels_histogram)
+  set_tests_properties(ui.levels_histogram PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   # The view area (several views in one window), built from the app's source, offscreen.
   add_executable(test_view_area test_view_area.cpp testing.h
                  ${PROJECT_SOURCE_DIR}/src/app/ViewArea.h ${PROJECT_SOURCE_DIR}/src/app/ViewArea.cpp)
@@ -169,6 +248,18 @@ if(FV_BUILD_VIEWER)
   target_link_libraries(test_view_area PRIVATE fv::ui fv::core fv::warnings)
   add_test(NAME ui.view_area COMMAND test_view_area)
   set_tests_properties(ui.view_area PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# Crash reports: messages scrubbed, and nothing done unless started.
+add_executable(test_reporting test_reporting.cpp testing.h)
+target_link_libraries(test_reporting PRIVATE fv::reporting fv::core fv::warnings)
+add_test(NAME reporting.unit COMMAND test_reporting)
+# Real crashes, in builds whose reports go to this computer (see the script).
+if("${FV_SENTRY_DSN_VIEWER} ${FV_SENTRY_DSN_SERVER}" MATCHES "@127\\.0\\.0\\.1:8797/1 .*@127\\.0\\.0\\.1:8797/2")
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME reporting.crashes
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/check_crash_reports.py" "$<TARGET_FILE_DIR:fvoyager-server>")
+  set_tests_properties(reporting.crashes PROPERTIES RUN_SERIAL ON TIMEOUT 240)
 endif()
 
 # Headless server the Python client tests run against.
@@ -207,6 +298,11 @@ add_executable(test_profile test_profile.cpp testing.h)
 target_link_libraries(test_profile PRIVATE fv::core fv::warnings)
 target_compile_definitions(test_profile PRIVATE FV_PROFILES_DIR="${PROJECT_SOURCE_DIR}/profiles")
 add_test(NAME core.profile COMMAND test_profile)
+
+# Files as they are shown: placed, labelled and corrected by their profile.
+add_executable(test_file_load test_file_load.cpp testing.h)
+target_link_libraries(test_file_load PRIVATE fv::core fv::cfitsio fv::warnings)
+add_test(NAME core.file_load COMMAND test_file_load)
 
 # Locale-independent number parsing, with the strtod_l fallback that Apple's
 # libc++ needs forced on (src/core/ParseNumber.h is internal to fvcore).

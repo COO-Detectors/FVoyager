@@ -20,6 +20,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/Profile.h
   include/fv/core/ProfileLayout.h
   include/fv/core/Display.h
+  include/fv/core/FileLoad.h
   include/fv/core/Frame.h
   include/fv/core/Geometry.h
   include/fv/core/ImageDocument.h
@@ -31,6 +32,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/Region.h
   include/fv/core/Render.h
   include/fv/core/Roi.h
+  include/fv/core/Series.h
   include/fv/core/Table.h
   include/fv/core/Trim.h
   include/fv/core/Wcs.h
@@ -48,13 +50,14 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/io/FileCache.h
   include/fv/core/io/FilePixels.h
   include/fv/core/io/FitsFile.h
-  include/fv/core/io/FitsMosaic.h
-  include/fv/core/io/FitsSections.h
   include/fv/core/io/Hdf5File.h
+  include/fv/core/io/HeaderSections.h
   include/fv/core/io/ImageFile.h
+  include/fv/core/io/Mosaic.h
   include/fv/core/io/NpyFile.h
   include/fv/core/remote/ArrayCodec.h
   include/fv/core/remote/ConnectionFile.h
+  include/fv/core/remote/InternalError.h
   include/fv/core/remote/RemoteApi.h
   include/fv/core/remote/RemoteClient.h
   include/fv/core/remote/RemoteServer.h
@@ -69,6 +72,7 @@ add_library(fvcore ${_fv_core_type}
   Profile.cpp
   ProfileLayout.cpp
   Display.cpp
+  FileLoad.cpp
   Frame.cpp
   ImageDocument.cpp
   ImageMath.cpp
@@ -90,6 +94,7 @@ add_library(fvcore ${_fv_core_type}
   Analysis.cpp
   Fit.cpp
   Fourier.cpp
+  Series.cpp
   Overscan.cpp
   Pyramid.cpp
   io/ArchonRawFile.cpp
@@ -98,13 +103,15 @@ add_library(fvcore ${_fv_core_type}
   io/FilePixels.cpp
   io/FitsFile.cpp
   io/FitsTable.cpp
-  io/FitsMosaic.cpp
-  io/FitsSections.cpp
   io/Hdf5File.cpp
+  io/HeaderSections.cpp
   io/ImageFile.cpp
+  io/Mosaic.cpp
   io/NpyFile.cpp
   remote/ArrayCodec.cpp
   remote/ConnectionFile.cpp
+  remote/InternalError.cpp
+  Error.cpp
   remote/ProtoConvert.cpp
   remote/ProtoConvert.h
   remote/RemoteClient.cpp

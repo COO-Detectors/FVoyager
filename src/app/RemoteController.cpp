@@ -1,9 +1,11 @@
 #include "RemoteController.h"
 
+#include "fv/core/FileLoad.h"
+
 #include "fv/core/BuildInfo.h"
 #include "fv/core/io/FileCache.h"
-#include "fv/core/io/FitsMosaic.h"
 #include "fv/core/io/ImageFile.h"
+#include "fv/core/io/Mosaic.h"
 #include "fv/ui/plugin/LatestTask.h"
 
 #include <QDir>
@@ -40,6 +42,8 @@ public:
         std::optional<Frame> before;
         if (const remote::Target* t = find(name)) before = t->frame;
         else pending.listChanged = true;
+        // Values corrected otherwise by a profile: levels for the old ones do not fit.
+        resetLevels = resetLevels || (before && fv::appliedValues(*before) != fv::appliedValues(frame));
 
         TargetStore::showFrame(name, std::move(frame), display, resetView, resetLevels);
 

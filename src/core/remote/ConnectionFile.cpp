@@ -1,5 +1,7 @@
 #include "fv/core/remote/ConnectionFile.h"
 
+#include "fv/core/Error.h"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -202,7 +204,7 @@ bool isConnectionFileName(const fs::path& p) {
 void ensurePrivateDirectory(const fs::path& dir) {
     std::error_code ec;
     fs::create_directories(dir, ec);
-    if (ec) throw std::runtime_error("cannot create runtime directory " + dir.string() + ": " + ec.message());
+    if (ec) throw Failure("cannot create runtime directory " + dir.string() + ": " + ec.message());
 #ifndef _WIN32
     fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace, ec);
 #endif
@@ -214,17 +216,17 @@ void writePrivateFile(const fs::path& path, const std::string& text) {
     // %LOCALAPPDATA% is already private to the user.
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out << text;
-    if (!out) throw std::runtime_error("cannot write " + path.string());
+    if (!out) throw Failure("cannot write " + path.string());
 #else
     const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (fd < 0) throw std::runtime_error("cannot write " + path.string() + ": " + std::strerror(errno));
+    if (fd < 0) throw Failure("cannot write " + path.string() + ": " + std::strerror(errno));
     std::size_t done = 0;
     while (done < text.size()) {
         const ssize_t n = ::write(fd, text.data() + done, text.size() - done);
         if (n < 0) {
             if (errno == EINTR) continue;
             ::close(fd);
-            throw std::runtime_error("cannot write " + path.string() + ": " + std::strerror(errno));
+            throw Failure("cannot write " + path.string() + ": " + std::strerror(errno));
         }
         done += static_cast<std::size_t>(n);
     }
@@ -239,7 +241,7 @@ bool linkNew(const fs::path& from, const fs::path& to) {
 #else
     if (::link(from.c_str(), to.c_str()) == 0) return true;
     if (errno == EEXIST) return false;
-    throw std::runtime_error("cannot create " + to.string() + ": " + std::strerror(errno));
+    throw Failure("cannot create " + to.string() + ": " + std::strerror(errno));
 #endif
 }
 
@@ -414,7 +416,7 @@ std::vector<ConnectionInfo> listViewers(const fs::path& dir, bool removeStale) {
 
 ConnectionFile ConnectionFile::publish(const fs::path& dir, ConnectionInfo info) {
     if (!info.name.empty() && !validViewerName(info.name))
-        throw std::runtime_error("invalid viewer name '" + info.name + "'");
+        throw Failure("invalid viewer name '" + info.name + "'");
     ensurePrivateDirectory(dir);
     info.pid = currentProcessId();
     info.started = secondsSinceEpoch();
@@ -445,9 +447,9 @@ ConnectionFile ConnectionFile::publish(const fs::path& dir, ConnectionInfo info)
             }
             if (claimedByLiveViewer(target)) break;
         }
-        if (fixedName) throw std::runtime_error("a viewer named '" + info.name + "' is already running");
+        if (fixedName) throw Failure("a viewer named '" + info.name + "' is already running");
     }
-    throw std::runtime_error("no free viewer name in " + dir.string());
+    throw Failure("no free viewer name in " + dir.string());
 }
 
 ConnectionFile::ConnectionFile(ConnectionFile&& other) noexcept

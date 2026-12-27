@@ -178,7 +178,7 @@ into the Conan cache first (`deps.py export` exports each of our recipes,
 at the version its `conandata.yml` lists). The profile pins the compiler (Visual Studio 2022 17.14), C++20
 and Release, and the lockfile every dependency's version; with a different
 Visual Studio, add e.g. `-s:a compiler.version=193`. See
-[packaging/conan/README.md](../packaging/conan/README.md) for both, for
+[packaging/conan/README.md](https://github.com/weatherhead99/FVoyager/blob/main/packaging/conan/README.md) for both, for
 how to update a lockfile, and for the prebuilt dependencies CI uses, which
 you can fetch instead of building them (`packaging/conan/deps.py fetch`).
 
@@ -251,8 +251,8 @@ and point `FVOYAGER_TEST_SERVER` at `build/Release/bin/fvoyager-test-server`.
 
 ## Checks
 
-Beside the tests, CI's *Checks* job looks for mistakes in four ways. Each
-can be run here too.
+Beside the tests, CI's *Checks* job looks for mistakes in four ways, and
+reports API changes. Each can be run here too.
 
 **Sanitizers and coverage.** The `linux-checks` preset builds FVoyager's own
 code with AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++'s
@@ -282,6 +282,11 @@ mkdir -p coverage && gcovr -f src/ -f plugins/ --html-details coverage/index.htm
 CI shows the totals in the run's summary and keeps the report as the
 *coverage* artifact. No minimum is asked for.
 
+After each successful *Checks* job on `main`, `tools/badges.py` turns the
+coverage and the [API report](#api-changes) into the README's badges. CI
+commits them to the branch `badges`, where shields.io reads them. The API
+badge is about the latest change to `main` only.
+
 **clang-tidy** reads the C++ code for likely bugs, with the checks chosen in
 `.clang-tidy`. It needs the `linux-checks` build, for the compiler flags and
 the generated files. In a pull request CI checks only the sources it changes:
@@ -299,6 +304,58 @@ run-clang-tidy -quiet -p build/linux-checks 'src/core/Trim[.]cpp$'
 
 ```bash
 .venv/bin/ruff check python
+```
+
+### API changes
+
+From version 1.0 on, everything of one major version is meant to work
+together. Until then the interfaces may change freely, so this check only
+reports. In the *Checks* job, `tools/api_report.sh` compares a pull request
+with the branch it goes to (and each commit on `main` with the one before) and
+lists the changes in the run's summary, with a warning for each interface that
+changed incompatibly:
+
+- **The protocol** between viewer, server and Python client:
+  [buf](https://buf.build/docs/breaking/) looks for messages and fields of
+  `fvoyager.proto` that were removed, renumbered or retyped (`buf.yaml`).
+- **The Python API:** [griffe](https://mkdocstrings.github.io/griffe/) looks
+  for public names and parameters of the `fvoyager` package that were removed
+  or changed.
+- **The plugin API:** `tools/plugin_api.py` has
+  [ABI Compliance Checker](https://lvc.github.io/abi-compliance-checker/)
+  compare the built libraries, for the headers named in
+  `tools/plugin_surface.h`. *Breaking* changes are those a plugin's source may
+  have to follow. *Binary only* changes leave the source as it is, but a plugin
+  has to be rebuilt. The job on `main` keeps the data of its build in CI's
+  cache, and pull requests are compared with that. If a pull request's own base
+  is not there yet, the latest one is used, and the summary says so.
+
+They compare declarations, not behaviour: a function that now does something
+else under the same name is not found. For plugins, neither are a default
+argument that was removed, a field put before others in a struct that is filled
+as `Name{a, b}`, or changes to macros, templates and functions that are only
+in a header. A class of virtual functions is only seen if the library defines
+one of them, which is why `Plugin`'s destructor is in `PluginManager.cpp`: do
+the same for new interfaces. A new argument with a default is listed as
+breaking, though a plugin's source compiles as before.
+
+To compare two versions here, build each of them with the `linux-checks`
+preset (a `linux-release` build will do too, but compare like with like), and
+save each one's plugin API. It needs buf, griffe, `abi-dumper` and
+`abi-compliance-checker` (packages of those names on Fedora):
+
+```bash
+.venv/bin/pip install buf-bin griffe
+```
+
+```bash
+tools/plugin_api.py dump build/linux-checks build/plugin-api/new
+```
+
+With the older version's in `build/plugin-api/old`:
+
+```bash
+BUF=.venv/bin/buf GRIFFE=.venv/bin/griffe tools/api_report.sh origin/main build/plugin-api/old build/plugin-api/new
 ```
 
 ## Building the manual
@@ -322,6 +379,24 @@ empty. From a CMake build configured with `-DFV_BUILD_DOCS=ON`, `cmake
 --build <dir> --target docs` does the same into `<dir>/docs/html`. The
 *Docs* CI workflow builds it on every push and publishes it to GitHub
 Pages from `main` (Settings ▸ Pages ▸ Source: *GitHub Actions*).
+
+### The manual's pictures
+
+The pictures of the viewer in `docs/images/` are made by a script, so that they
+can be made again when the window changes. It starts the viewer without a
+display for each one, with made-up data and settings of its own, and works it
+through the Python API and a small plugin built only for this:
+
+```bash
+cmake --build --preset linux-release --target fvoyager_screenshots
+```
+
+```bash
+.venv/bin/python docs/screenshots/make.py
+```
+
+Name some (`make.py histogram fft`) to make only those. Each is a function in
+`make.py`; look at the new pictures before committing them.
 
 ## Packages
 
@@ -434,6 +509,47 @@ workflow builds it in CI and keeps the `.flatpak` bundle as an artifact:
 release tags `vX.Y.Z` (not pre-release tags such as `v1.0.0-alpha`) and
 when started by hand (Actions ▸ Packages ▸ Run workflow), e.g. to try a
 change to `packaging/`.
+
+## Crash reports
+
+The released packages can send crash reports to [sentry.io](https://sentry.io)
+(what they hold and when they are sent:
+[Crash reports](manual/crash-reports.md)). A build sends them only if it is told
+where to, with the DSN of a Sentry project; without one, as in every build from
+source, the feature is left out and Sentry's library is not even downloaded:
+
+```bash
+cmake --preset linux-release -DFV_SENTRY_DSN_VIEWER=https://KEY@HOST/1 -DFV_SENTRY_DSN_SERVER=https://KEY@HOST/2
+```
+
+On Linux this needs libcurl's headers (`libcurl-devel`). The library is
+[sentry-native](https://github.com/getsentry/sentry-native), at the version
+pinned in `cmake/FVSentry.cmake` and, for Flatpak, again in its manifest: change
+both together.
+
+**Trying it.** `fvoyager --crash-test` and `fvoyager-server --crash-test`
+crash on purpose, if reports are on (`--set reports.send=yes`,
+`--send-reports true`). To see reports without sending them anywhere, build with
+`FV_SENTRY_DSN_VIEWER=http://viewer@127.0.0.1:8797/1` and
+`FV_SENTRY_DSN_SERVER=http://server@127.0.0.1:8797/2`: `ctest` then also runs
+`reporting.crashes` (`tests/check_crash_reports.py`), which receives them on this
+computer and checks what is in them.
+
+**The packages.** The *Packages* workflow takes these from the repository's
+settings (Secrets and variables ▸ Actions). With none set, the packages are
+built without crash reports.
+
+| Name | Kind | What |
+|---|---|---|
+| `SENTRY_DSN_VIEWER`, `SENTRY_DSN_SERVER` | variable | The two projects' DSNs. Not secret: they are in every package |
+| `SENTRY_ORG` | variable | The organisation's short name |
+| `SENTRY_PROJECT_VIEWER`, `SENTRY_PROJECT_SERVER` | variable | The projects' short names, if not `fvoyager-viewer` and `fvoyager-server` |
+| `SENTRY_AUTH_TOKEN` | **secret** | An organisation token, to upload symbols |
+
+**Symbols.** Without the build's debug symbols a report shows addresses instead
+of functions. `FV_DEBUG_SYMBOLS=ON` keeps them in an optimised build (Flatpak
+does so by itself), and `packaging/upload-symbols.py` sends them to Sentry; they
+are not in the packages.
 
 ## Versions
 

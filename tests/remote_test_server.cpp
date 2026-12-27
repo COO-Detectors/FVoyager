@@ -1,13 +1,14 @@
 // Headless remote API server for client tests (python/fvoyager/tests):
 // a TargetStore behind a RemoteServer, no GUI.
 //
-//   fvoyager-test-server [--name NAME] [--runtime-dir DIR] [--root DIR]... [--headless]
+//   fvoyager-test-server [--name NAME] [--runtime-dir DIR] [--root DIR]... [--profiles DIR] [--headless]
 //
 // Prints the connection file path on the first line of stdout once ready,
 // then serves until stdin is closed (so a test harness stops it portably by
 // closing the pipe).
 
 #include "fv/core/Ds9Regions.h"
+#include "fv/core/Profile.h"
 #include "fv/core/remote/RemoteServer.h"
 #include "fv/core/remote/TargetStore.h"
 
@@ -23,6 +24,7 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,6 +34,7 @@ int main(int argc, char** argv) {
     ServerOptions options;
     options.serverName = "FVoyager test server";
     std::vector<std::filesystem::path> roots;   // files served (list_files, open_file); none: UNSUPPORTED
+    std::vector<std::filesystem::path> profiles;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--name" && i + 1 < argc) {
@@ -42,8 +45,10 @@ int main(int argc, char** argv) {
             options.window = false;
         } else if (arg == "--root" && i + 1 < argc) {
             roots.emplace_back(argv[++i]);
+        } else if (arg == "--profiles" && i + 1 < argc) {
+            profiles.emplace_back(argv[++i]);
         } else {
-            std::cerr << "usage: " << argv[0] << " [--name NAME] [--runtime-dir DIR] [--root DIR]... [--headless]\n";
+            std::cerr << "usage: " << argv[0] << " [--name NAME] [--runtime-dir DIR] [--root DIR]... [--profiles DIR] [--headless]\n";
             return 2;
         }
     }
@@ -51,6 +56,7 @@ int main(int argc, char** argv) {
     try {
         TargetStore store;
         if (!roots.empty()) store.setFileRoots(roots);
+        store.setProfiles(std::make_shared<const fv::ProfileLibrary>(profiles));
         // No dispatcher: requests run on the server thread, the only thread
         // touching the store.
         RemoteServer server(store, {}, options);
@@ -135,6 +141,16 @@ int main(int argc, char** argv) {
                         R"("lower":0},{"name":"mu","label":"μ","unit":"data","description":"centre"},)"
                         R"({"name":"sigma","label":"σ","unit":"data","description":"width","lower":0}]}]})",
                         {}};
+            if (plugin == "fft" && method == "psd")
+                return {R"({"source":"histogram","title":"Histogram of t","kind":"1d","form":"psd","method":"welch",)"
+                        R"("average":"median","overlap":0.5,"segments":3,"window":"hann","subtract_mean":true,"error":"",)"
+                        R"("spacing":0.5,"x_label":"value"})",
+                        {vector("values", {1, 2, 0, 2}), vector("frequency", {-1, -0.5, 0, 0.5})}};
+            if (plugin == "fft" && method == "autocorrelation")
+                return {R"({"source":"histogram","title":"Histogram of t","kind":"1d","form":"autocorrelation",)"
+                        R"("method":"periodogram","average":"mean","overlap":0,"segments":1,"window":"none",)"
+                        R"("subtract_mean":true,"error":"","spacing":0.5,"x_label":"value"})",
+                        {vector("values", {1, -2, 4, -2}), vector("lag", {-1, -0.5, 0, 0.5})}};
             if (plugin == "fft" && method == "get")   // a 1-D spectrum of [1, 0, -1, 0]
                 return {R"({"source":"histogram","title":"Histogram of t","kind":"1d","form":"polar",)"
                         R"("window":"none","subtract_mean":true,"error":"","spacing":0.5,"x_label":"value"})",

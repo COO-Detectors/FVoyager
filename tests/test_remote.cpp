@@ -4,7 +4,10 @@
 #include "testing.h"
 
 #include "fv/core/remote/ArrayCodec.h"
+#include "fv/core/BuildInfo.h"
+#include "fv/core/Error.h"
 #include "fv/core/remote/ConnectionFile.h"
+#include "fv/core/remote/InternalError.h"
 #include "fv/core/remote/RemoteClient.h"
 #include "fv/core/remote/RemoteServer.h"
 #include "fv/core/remote/RemoteTileSource.h"
@@ -12,6 +15,7 @@
 #include "fv/core/ColorMapFile.h"
 #include "fv/core/ColorMapLibrary.h"
 #include "fv/core/Wcs.h"
+#include "fv/core/io/FitsFile.h"
 
 #include <hdf5.h>
 #include <zmq.hpp>
@@ -32,6 +36,7 @@
 #include <limits>
 #include <mutex>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -373,11 +378,15 @@ void testBuildFrame() {
     ShowCommand expl{"e", {layer("a", filled(4, 4, 1)), layer("b", filled(4, 4, 1))}, "", false, false};
     expl.layers[1].toFrame = Affine2D::translation(10, 0);
     expl.layers[1].crop = PixelRect{0, 1, 0, 3};
+    expl.layers[1].scan = ScanOrder{true, false, false};
+    expl.layers[1].ccd = CcdSections{2, 0, 2, 4};
     f = TargetStore::buildFrame(expl);
     FV_CHECK(f.layoutName() == "explicit");
     FV_CHECK(f.layers()[0].toFrame == Affine2D{});
     FV_CHECK_NEAR(f.layers()[1].toFrame.tx, 10, 0);
     FV_CHECK(f.layers()[1].crop.has_value());
+    FV_CHECK(f.layers()[1].scan == expl.layers[1].scan && f.layers()[1].ccd == expl.layers[1].ccd);
+    FV_CHECK(!f.layers()[0].scan && !f.layers()[0].ccd);
 
     expl.layers[1].toFrame = Affine2D{0, 0, 0, 0, 0, 0};
     FV_CHECK_THROWS(TargetStore::buildFrame(expl), RemoteError);
@@ -804,6 +813,58 @@ void testServer() {
 }
 
 // `fvoyager FILE...` handing its files to a running viewer.
+void testReportable() {
+    FV_CHECK(!fv::isReportable(fv::InvalidInput("x")));
+    FV_CHECK(!fv::isReportable(fv::Failure("x")));
+    FV_CHECK(!fv::isReportable(fv::io::FitsError("x", 104)));
+    FV_CHECK(!fv::isReportable(RemoteError(RemoteError::Code::NotFound, "x")));
+    FV_CHECK(!fv::isReportable(ReplyError(RemoteError::Code::Internal, "x")));
+    FV_CHECK(fv::isReportable(RemoteError(RemoteError::Code::Internal, "x")));
+    FV_CHECK(fv::isReportable(std::out_of_range("x")));   // does not say: a bug
+}
+
+void testInternalErrors() {
+    TargetStore store;
+    store.setPluginHandler([](const std::string&, const std::string& method, const std::string&) -> PluginResult {
+        if (method == "ordinary") throw RemoteError(RemoteError::Code::BadRequest, "no");
+        if (method == "input") throw fv::InvalidInput("no ROI named x");
+        if (method == "failure") throw fv::Failure("disk full");
+        if (method == "relayed") throw ReplyError(RemoteError::Code::Internal, "no answer");
+        throw std::out_of_range("index 7");
+    });
+    ServerOptions options;
+    options.publishConnectionFile = false;
+    RemoteServer server(store, {}, options);
+    RemoteClient client(server.connection(), std::chrono::milliseconds(5000));
+    std::mutex mutex;
+    std::vector<InternalError> seen;
+    setInternalErrorHandler([&](const InternalError& e) {
+        const std::lock_guard lock(mutex);
+        seen.push_back(e);
+    });
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "ordinary"); }) == RemoteError::Code::BadRequest);
+    // What the exception types call ordinary is told to nobody.
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "input"); }) == RemoteError::Code::BadRequest);
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "failure"); }) == RemoteError::Code::BadRequest);
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "relayed"); }) == RemoteError::Code::Internal);
+    {
+        const std::lock_guard lock(mutex);
+        FV_CHECK(seen.empty());
+    }
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "bug"); }) == RemoteError::Code::Internal);
+    setInternalErrorHandler({});
+    FV_CHECK(errorCode([&] { client.callPlugin("p", "bug"); }) == RemoteError::Code::Internal);   // told to nobody
+    // Both ends are this program: told by the server, then by the client.
+    const std::lock_guard lock(mutex);
+    FV_CHECK(seen.size() == 2);
+    for (const InternalError& e : seen) {
+        FV_CHECK(e.message == "index 7");
+        FV_CHECK(e.exception.find("out_of_range") != std::string::npos);
+        FV_CHECK(e.request == "call_plugin");
+        FV_CHECK(e.version == fv::version());
+    }
+}
+
 void testOpenInWindow() {
     TargetStore store;
     ManualDispatcher host;
@@ -987,8 +1048,17 @@ void testRois() {
     again = store.setRoiStyle("", "roi1", moved.style);
     FV_CHECK(again.style.line == LineStyle::Default && again.style.lineWidth == 0.0 && !again.style.filled());
     FV_CHECK_THROWS(store.setRoiStyle("", "nope", styled), RemoteError);
-    FV_CHECK(store.setRoi("", Region::pixelRect("", 0, 0, 0, 0)).name == "roi2");
-    FV_CHECK(store.rois("").size() == 3);
+    // A new one has the first colour the others do not: "edge" had the second, and roi1's was changed.
+    again = store.setRoi("", Region::pixelRect("", 0, 0, 0, 0));
+    FV_CHECK(again.name == "roi2" && again.style.color == roiColors()[0]);
+    FV_CHECK(store.rois("").size() == 3 && store.rois("")[1].style.color == roiColors()[1]);
+    std::vector<Region> many;
+    for (std::size_t i = 0; i < 2 * roiColors().size(); ++i) {
+        many.push_back(Region::pixelRect("", 0, 0, 0, 0));
+        many.back().style = roiStyle(many);   // not an ROI yet: not counted
+        many.back().source = kRoiSource;
+        FV_CHECK(many.back().style.color == roiColors()[i % roiColors().size()]);
+    }
     Region circle = Region::pixelRect("c", 0, 1, 0, 1);
     Region inf = circle;
     inf.xMax = std::numeric_limits<double>::infinity();
@@ -1728,6 +1798,25 @@ void testRemoteAnalyses() {
             FV_CHECK(sameValues(std::vector<double>(x, x + n), std::vector<double>(y, y + n)));
         }
 
+        SpectralSpec welch;
+        welch.method = SpectralMethod::Welch;
+        welch.window = FftWindow::Hann;
+        welch.segment = 32;
+        welch.overlap = 0.25;
+        welch.quantity = SpectralQuantity::Autocovariance;
+        for (const SpectralSpec& s : {SpectralSpec{}, welch}) {
+            const SpectralEstimate er = frameSpectral(remote, 0, area, s);
+            const SpectralEstimate el = frameSpectral(local, 0, area, s);
+            FV_CHECK(er.segments == el.segments && er.valid == el.valid && er.x0 == el.x0 && er.y0 == el.y0);
+            FV_CHECK(er.width == el.width && er.height == el.height && er.values.Sizes() == el.values.Sizes());
+            if (er.values.IsForged() && er.values.Sizes() == el.values.Sizes()) {
+                const auto* x = static_cast<const double*>(er.values.Origin());
+                const auto* y = static_cast<const double*>(el.values.Origin());
+                const std::size_t n = er.values.NumberOfPixels();
+                FV_CHECK(sameValues(std::vector<double>(x, x + n), std::vector<double>(y, y + n)));
+            }
+        }
+
         const RoiStats sr = roiStats(remote, area, 0);
         const RoiStats sl = roiStats(local, area, 0);
         FV_CHECK(sr.count == sl.count && sr.pixels == sl.pixels && sr.mean == sl.mean && sr.median == sl.median);
@@ -1748,6 +1837,10 @@ void testRemoteAnalyses() {
     FrameQuery q = frameQuery("m", remote, 0);
     FV_CHECK(errorCode([&] { client.raster(q, 100); }) == RemoteError::Code::BadRequest);
     FV_CHECK(client.raster(q, 161 * 131).valid == 161 * 131);
+    SpectralSpec bad;
+    bad.method = SpectralMethod::Welch;
+    bad.segment = 1;
+    FV_CHECK(errorCode([&] { client.spectral(q, bad); }) == RemoteError::Code::BadRequest);
     q.layers[1].name = "x";
     FV_CHECK(errorCode([&] { client.histogram(q, {}); }) == RemoteError::Code::BadRequest);
     q.layers.pop_back();
@@ -1863,6 +1956,33 @@ void testFileTargets() {
     events.clear();
     regionEvents.clear();
 
+    // The same file again, at whichever entry: what was drawn on it stays.
+    // Another file under that name starts with what it is given.
+    FileTarget again;
+    again.file = from.file;
+    again.hdu = 2;
+    store.addFileFrame("flat_001", frame, again);
+    t = store.find("flat_001");
+    FV_CHECK(t && t->fileHdu == 2 && t->rois.size() == 1 && t->remoteRegions.size() == 1);
+    store.addFileFrame("shared", frame, from, false);
+    again.file = "/data/dark_001.fits";
+    store.addFileFrame("shared", frame, again, false);
+    FV_CHECK(store.find("shared") && store.find("shared")->rois.empty() && store.find("shared")->remoteRegions.empty());
+    // A whole exposure is another set of files than its first one.
+    store.addFileFrame("shared", frame, exposure, false);
+    FV_CHECK(store.find("shared")->rois.size() == 1);
+    exposure.rois.clear();
+    exposure.file = exposure.mosaicFiles[1];   // one entry, of its second file
+    store.addFileFrame("shared", frame, exposure, false);
+    FV_CHECK(store.find("shared")->rois.size() == 1);
+    again.file = "/data/flat_001.fits";
+    store.addFileFrame("shared", frame, again, false);
+    FV_CHECK(store.find("shared")->rois.empty());
+    store.closeTarget("shared");
+    store.addFileFrame("flat_001", frame, from);
+    events.clear();
+    regionEvents.clear();
+
     // Names: the same file and entry is free (replaced), anything else is not.
     FV_CHECK(store.freeName("flat_001", "/data/flat_001.fits", 1) == "flat_001");
     FV_CHECK(store.freeName("flat_001", "/data/flat_001.fits", 2) == "flat_001 (2)");
@@ -1964,6 +2084,12 @@ void testFileHdus() {
     FV_CHECK(errorCode([&] { client.readHeader({h5.string(), std::nullopt, "/nope"}); }) == RemoteError::Code::BadRequest);
     // Opening by name.
     FV_CHECK(client.openFile({h5.string(), "byname", std::nullopt, "/b"}).hdu == b);
+    // An entry without an image, in a file that has some: an empty frame,
+    // in place of the image the target showed; then an image again.
+    FV_CHECK(client.openFile({h5.string(), "byname", grp, {}}).hdu == grp);
+    FV_CHECK(client.geometry("byname").empty());
+    FV_CHECK(client.openFile({h5.string(), "byname", std::nullopt, "/grp"}).layers.empty());
+    FV_CHECK(client.openFile({h5.string(), "byname", b, {}}).layers.size() == 1);
     FV_CHECK(client.openFile({h5.string(), "wire", a, {}}).hdu == a);
     bool listed = false;
     for (const TargetSummary& t : client.targets())
@@ -2012,6 +2138,8 @@ void testTableOnlyFiles() {
         FV_CHECK(s.name == "cat.h5" && s.hdu == table && s.layers.empty());
         FV_CHECK(store.displayed() == "cat.h5" && store.find("cat.h5")->frame.empty());
         FV_CHECK(store.openFile({cat.string() + "[/cat]", "", {}, {}}).hdu == table);
+        const TargetSummary root = store.openFile({cat.string(), "", 0, {}});   // the file's own attributes
+        FV_CHECK(root.hdu == 0 && root.layers.empty());
     }
     ServerOptions options;
     options.publishConnectionFile = false;
@@ -2240,6 +2368,8 @@ int main() {
     fv::test::run("colour maps over the server", testColorMapsOverServer);
     fv::test::run("server", testServer);
     fv::test::run("open in window", testOpenInWindow);
+    fv::test::run("which errors are reportable", testReportable);
+    fv::test::run("internal errors", testInternalErrors);
     fv::test::run("server latest wins", testServerLatestWins);
     fv::test::run("server refuses non-local bind", testServerRefusesNonLocal);
     fv::test::run("tiles from the store", testTilesFromStore);

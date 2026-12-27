@@ -97,7 +97,10 @@ KeepResult keepView(const ViewRecord& next, const ViewRecord& window, const Keep
         keep(KeepPart::Levels, true,
              (next.levels && next.levels != window.levels) ||
                  (next.perLayerLevels && next.perLayerLevels != window.perLayerLevels))) {
-        if (window.levels) r.levels = window.levels;
+        if (window.levels) {
+            r.levels = window.levels;
+            r.values = window.values;
+        }
         if (window.perLayerLevels) r.perLayerLevels = window.perLayerLevels;
     }
 
@@ -152,6 +155,36 @@ KeepResult keepView(const ViewRecord& next, const ViewRecord& window, const Keep
         if (keep(KeepPart::World, true, differs)) r.settings.world = window.settings.world;
     }
     return out;
+}
+
+ViewRecord ownRecord(const ViewRecord& now, const CarriedView& carried) {
+    ViewRecord r = now;
+    const auto put = [](auto& value, const auto& shown, const auto& own) {
+        if (own && value == shown) value = own;
+    };
+    const ViewRecord &shown = carried.shown, &own = carried.own;
+    for (KeepPart part : carried.parts) {
+        switch (part) {
+        case KeepPart::View: put(r.view, shown.view, own.view); break;
+        case KeepPart::Plane: put(r.plane, shown.plane, own.plane); break;
+        case KeepPart::Levels:   // together: shared levels are unused with per-layer ones
+            if (now.levels == shown.levels && now.perLayerLevels == shown.perLayerLevels) {
+                put(r.levels, shown.levels, own.levels);
+                put(r.perLayerLevels, shown.perLayerLevels, own.perLayerLevels);
+            }
+            break;
+        case KeepPart::StretchColor:
+            put(r.stretch, shown.stretch, own.stretch);
+            put(r.colorMap, shown.colorMap, own.colorMap);
+            put(r.contrastBias, shown.contrastBias, own.contrastBias);
+            break;
+        case KeepPart::Layers: put(r.visible, shown.visible, own.visible); break;
+        case KeepPart::Trims: put(r.settings.trims, shown.settings.trims, own.settings.trims); break;
+        case KeepPart::Orientation: put(r.settings.turns, shown.settings.turns, own.settings.turns); break;
+        case KeepPart::World: put(r.settings.world, shown.settings.world, own.settings.world); break;
+        }
+    }
+    return r;
 }
 
 } // namespace fv

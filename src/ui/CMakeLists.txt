@@ -12,12 +12,16 @@ add_library(fvui SHARED
   include/fv/ui/ImageLayerItem.h
   include/fv/ui/ImageView.h
   include/fv/ui/LayerPanel.h
+  include/fv/ui/LoadingRing.h
   include/fv/ui/MetadataTable.h
   include/fv/ui/RegionList.h
   include/fv/ui/RegionOverlayItem.h
   include/fv/ui/RegionStyleMenu.h
   include/fv/ui/RoiPanel.h
+  include/fv/ui/CurveList.h
   include/fv/ui/PlotNavigator.h
+  include/fv/ui/SeriesPlot.h
+  include/fv/ui/TargetPicker.h
   include/fv/ui/plugin/CanvasTool.h
   include/fv/ui/plugin/LatestTask.h
   include/fv/ui/plugin/Plugin.h
@@ -33,12 +37,16 @@ add_library(fvui SHARED
   ImageLayerItem.cpp
   ImageView.cpp
   LayerPanel.cpp
+  LoadingRing.cpp
   MetadataTable.cpp
   RegionList.cpp
   RegionOverlayItem.cpp
   RegionStyleMenu.cpp
   RoiPanel.cpp
+  CurveList.cpp
   PlotNavigator.cpp
+  SeriesPlot.cpp
+  TargetPicker.cpp
   plugin/CanvasTool.cpp
   plugin/LatestTask.cpp
   plugin/PluginHost.cpp
@@ -62,6 +70,10 @@ target_include_directories(fvui PUBLIC
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
 target_compile_definitions(fvui PRIVATE FV_PLUGIN_RELATIVE_DIRS="${FV_PLUGIN_RELATIVE_DIRS}")
+
+# Only for the file that compares it: it changes with every edited header.
+set_property(SOURCE plugin/PluginManager.cpp APPEND PROPERTY
+  COMPILE_DEFINITIONS FV_PLUGIN_INTERFACE="${FV_PLUGIN_INTERFACE}")
 
 target_link_libraries(fvui
   PUBLIC

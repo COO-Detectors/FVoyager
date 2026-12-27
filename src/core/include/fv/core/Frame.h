@@ -77,6 +77,28 @@ private:
     std::string displayName_;
 };
 
+/// What an instrument profile's `[values]` did to a layer's pixels.
+struct LayerValues {
+    std::string expression;    ///< as the profile gives it, e.g. "x / 65536"
+    std::string profile;       ///< its name
+    bool applied = true;       ///< false: the values are as stored in the file
+    std::string problem = {};  ///< why it could not be applied; empty if it was switched off
+    /// The expression the values went through; empty: as stored.
+    std::string appliedExpression() const { return applied ? expression : std::string(); }
+    friend bool operator==(const LayerValues&, const LayerValues&) = default;
+};
+
+/// How a file was opened, as to instrument profiles (loadFile).
+struct ProfileUse {
+    std::string id = {};           ///< the profile used; empty: none
+    std::string name = {};
+    bool byHand = false;           ///< chosen (also none), not the best match
+    bool untrimmed = false;        ///< outputs shown whole (FileChoices)
+    bool valuesAsStored = false;   ///< its expression left out (FileChoices)
+    std::vector<std::string> notes = {};   ///< what went differently than the profile says, and why
+    friend bool operator==(const ProfileUse&, const ProfileUse&) = default;
+};
+
 struct FV_CORE_EXPORT Layer {
     std::string name;   ///< e.g. EXTNAME "Segment05"
     SourceRef source;
@@ -88,8 +110,11 @@ struct FV_CORE_EXPORT Layer {
     /// Instead of a document: pixels pulled from a server (last, so
     /// aggregate initialisation of the fields above stays as it was).
     std::shared_ptr<const RemotePixels> remote;
-    /// How the pixels were read out, when a profile placed the layer.
-    std::optional<Readout> readout = std::nullopt;
+    /// The order its pixels were read in, if known (from an instrument
+    /// profile, or whatever made the layer).
+    std::optional<ScanOrder> scan = std::nullopt;
+    /// Its prescans and image area, for a CCD output a profile describes.
+    std::optional<CcdSections> ccd = std::nullopt;
     /// A short label drawn in the layer's outline instead of its name (an
     /// instrument profile's `[labels]`, or a client's); empty: the name.
     std::string label = {};
@@ -97,6 +122,8 @@ struct FV_CORE_EXPORT Layer {
     /// from an instrument profile's `[sections]`: not used as regions, for
     /// trimming or by tools that look for the overscan or data section.
     std::vector<std::string> ignoredSections = {};
+    /// The profile's expression for its values, applied or not; unset: none.
+    std::optional<LayerValues> values = std::nullopt;
 
     std::size_t width() const { return document ? document->width() : remote ? remote->width() : 0; }
     std::size_t height() const { return document ? document->height() : remote ? remote->height() : 0; }
@@ -135,6 +162,17 @@ FV_CORE_EXPORT void orientLayer(Layer& layer, const Affine2D& linear);
 /// True if `linear` is a combination of orientation steps: entries -1, 0
 /// or 1, axis-aligned, determinant ±1, no translation.
 FV_CORE_EXPORT bool isOrientation(const Affine2D& linear);
+
+/// Pixel coordinates of a layer's image -> its scan order: x' counts pixels
+/// along the fast axis and y' lines along the slow one, both from the first
+/// pixel read (0, 0). A layer without a ScanOrder counts from its own pixel
+/// (0, 0) along x, as if stored in the order it was read.
+FV_CORE_EXPORT Affine2D scanMap(const Layer& layer);
+
+/// Frame coordinates -> frame coordinates: the point read at the same place
+/// in `to`'s scan order as the given one in `from`'s. Mirrored where the
+/// readout is, so that prescans fall on prescans.
+FV_CORE_EXPORT Affine2D sameScanPlace(const Layer& from, const Layer& to);
 
 /// The name turns are kept under for layer `index` of a frame: its name,
 /// or "#<index>" if it has none.

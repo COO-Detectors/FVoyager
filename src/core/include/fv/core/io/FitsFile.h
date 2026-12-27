@@ -1,20 +1,20 @@
 #pragma once
 
+#include "fv/core/Error.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/export.h"
 #include "fv/core/io/ImageFile.h"
 
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace fv::io {
 
-class FV_CORE_EXPORT FitsError : public std::runtime_error {
+class FV_CORE_EXPORT FitsError : public Failure {
 public:
-    FitsError(const std::string& message, int status) : std::runtime_error(message), status_(status) {}
+    FitsError(const std::string& message, int status) : Failure(message), status_(status) {}
     int status() const noexcept { return status_; }
 
 private:
@@ -36,7 +36,7 @@ public:
 
     const std::string& path() const override;
     std::string formatName() const override { return "FITS"; }
-    const std::vector<FitsHduInfo>& hdus() const override;
+    const std::vector<ImageFileEntry>& hdus() const override;
 
     /// Header of an HDU. For compressed images this is the header of the
     /// uncompressed image, as fpack/funpack would show it.

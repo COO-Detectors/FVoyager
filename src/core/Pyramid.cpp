@@ -27,7 +27,7 @@ namespace {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 
 /// A method that makes each output pixel from the valid pixels of its 2×2
-/// block: `Reduce` gets them (1 to 4, may be reordered) and their number.
+/// block: `Reduce` gets them (1 to 4) and their number.
 template <typename Reduce>
 void reduceBlocks(const float* in, float* out, std::size_t w, std::size_t h, Reduce reduce) {
     const std::size_t inW = 2 * w;
@@ -50,9 +50,16 @@ public:
     std::string name() const override { return "median"; }
 
     void downsample(const float* in, float* out, std::size_t w, std::size_t h) const override {
-        reduceBlocks(in, out, w, h, [](std::array<float, 4>& v, std::size_t n) {
-            std::sort(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(n));
-            return n % 2 ? v[n / 2] : static_cast<float>((static_cast<double>(v[n / 2 - 1]) + v[n / 2]) / 2.0);
+        // Written out, not std::sort, which GCC 16 warns about falsely here.
+        reduceBlocks(in, out, w, h, [](const std::array<float, 4>& v, std::size_t n) {
+            const auto middle = [](float a, float b) { return static_cast<float>((static_cast<double>(a) + b) / 2.0); };
+            const auto [low, high] = std::minmax({v[0], v[1]});
+            switch (n) {
+            case 1: return v[0];
+            case 2: return middle(low, high);
+            case 3: return std::max(low, std::min(high, v[2]));
+            default: return middle(std::max(low, std::min(v[2], v[3])), std::min(high, std::max(v[2], v[3])));
+            }
         });
     }
 };
@@ -112,8 +119,9 @@ struct Registry {
     std::map<std::string, std::shared_ptr<const Downsampler>> methods;
 
     static Registry& instance() {
-        static Registry r;
-        return r;
+        // Never destroyed: worker threads may still use it while the process exits.
+        static Registry* r = new Registry;
+        return *r;
     }
 
 private:

@@ -1,20 +1,20 @@
 # Opening data
 
-What FVoyager opens and how: single files, the HDUs or datasets inside them, mosaics of
-many HDUs and files, and data that lives on another computer.
+What FVoyager opens and how: single files, the HDUs or datasets inside them,
+mosaics of many HDUs and files, and data that lives on another computer.
 
 ## Files
 
-File ▸ Open, drag a file onto the window, or pass it on the
-command line. The first image HDU with 2-D data is shown. NumPy `.npy`
-files (`numpy.save`) open the same way and look as they do with
-`fv.show(a)`: the last axis is x, row 0 is at the bottom
-(`origin="lower"`), and further axes are planes. Any plain dtype works
-(bool, integers, float32/64, complex; either byte order, C or Fortran
-order); the header panel shows the dtype and shape. Archon GUI `.raw`
-frames (`name_WxH_N.raw`: no header, the size only in the name) open
-as uint16, or uint32 for HDR frames, oriented like the GUI's FITS files,
-so the Archon plugin splits them the same way.
+Use File ▸ Open, drag a file onto the window, or name it on the command line.
+The first HDU with an image is shown; if there are several, the **HDUs** panel
+lists them.
+
+| Files | Notes |
+|---|---|
+| FITS | Also gzipped and tile-compressed. See [HDUs](#hdus) |
+| HDF5, MATLAB `-v7.3` | See [HDF5 and MATLAB](#hdf5-and-matlab) |
+| NumPy `.npy` | Look as they do with `fv.show(a)`: the last axis is x, row 0 is at the bottom, further axes are planes. Bool, integer, float32, float64 and complex arrays work; float16, float128 and structured arrays do not |
+| Archon GUI `.raw` | Named `name_WxH_N.raw`, as the size is only in the name. Opened as uint16, or uint32 for HDR frames, the same way up as the GUI's FITS files, so the [Archon panel](plugins/archon.md) splits them the same way |
 
 ### From the command line
 
@@ -27,229 +27,277 @@ fvoyager a.fits b.fits             # one target each, the last shown
 fvoyager --mosaic *.fits           # all of them as one mosaic
 ```
 
-Files opened from the window (File ▸ Open, Open as Targets, dropped,
-or given on the command line) are read in the background, as are
-switching HDUs, to the mosaic (Ctrl+M), Add Files as Layers and Open
-Whole Exposure: the status bar says *Loading …* and the window stays
-usable meanwhile. Pressing Ctrl+PgDn several times quickly goes straight
-to the last HDU asked for; of several files dropped one after another to
-replace the one shown, the last one stays; and of several files given at
-once, the view ends on the last one. Some things still read while the
-window waits: a file opened from Python (`open_file()`), *Show in New
-View* from the HDU list, and Open Whole Exposure's search for the
-exposure's other files (it reads their first headers; the files
-themselves then load in the background).
-A large FITS mosaic (from 32 MB of pixels) is shown placed, with its
-outlines, as soon as its headers are read, and its layers are drawn one
-by one as their pixels arrive; the automatic levels follow until every
-layer is there. Asking Python for its pixels meanwhile reads the rest at
-once rather than giving only some of the layers. *Show in New View* on an
-HDU, and `open_file()` from Python, still read the file while the window
-waits.
+- **Quote names with brackets,** as the shell would otherwise read them as a
+  pattern. A file whose name really ends in brackets still opens as itself.
+  The same `[entry]` works in Python's `open_file()` and `fv.open()`.
+- **If a viewer is already running,** the files open there, each as its own
+  target, and the command returns at once. Double-clicking files in a file
+  manager therefore fills one window. `--name NAME` picks which running viewer
+  gets them.
+- **To start another viewer instead,** use `--new-window`. `--mosaic` and
+  `--no-remote` always start one, and so does any command when the running
+  viewer does not [accept connections from Python](settings.md#general).
+- **Problems:** a file that does not exist is reported in the terminal; one
+  that cannot be read is reported in the viewer's window.
 
-An image too big to hold comfortably in memory (by default above 20 %
-of the computer's memory, see [Settings](settings.md)) is not read
-whole: it is read in parts from disk as you look at it, and the status
-bar says so. Zoomed out, you first see a quick sample (every so many
-pixels), replaced by properly averaged tiles in the background; zoomed
-in, only the tiles on screen are read. Histograms, ROI statistics, ROI
-cut-outs and cut lines work by reading only what they need (the
-histogram of the whole image streams through the file), and so do
-Python's `tiles()` and `pyramid_level()`. The FFT plugin reads the area
-it transforms. Python's `data()` and Image Math need every pixel at once
-and read the image whole, up to a second limit (50 % of memory by
-default); beyond it, they are refused with a message saying how big the
-image is. The Overscan plugin leaves layers read in parts out of its
-correction. This works for plain and tile-compressed FITS and for
-HDF5 datasets, also in mosaics; gzipped FITS, MAT-files, `.npy` and Archon frames are
-always read whole.
-
-Quote names with brackets, as the shell would otherwise read them as a
-pattern. A file whose name really ends in brackets still opens as itself.
-When a viewer is already running, the files open there (each file as
-its own target, the last one shown) and the command returns at once, without waiting
-for them to load, so double-clicking files in a file manager fills one
-window. A file that does not exist is reported in the terminal; one that
-cannot be read is reported in the viewer's window. `--new-window` starts another viewer
-instead, and `--name NAME` picks which running viewer gets them.
 `fvoyager --help` lists the options, and the
-[configuration keys](settings.md#configuration-file-variables-and-options)
-that `--set KEY=VALUE` and `FVOYAGER_*` variables change. The same `[entry]` suffix works in
-Python's `open_file()` and `fv.open()`.
+[settings](settings.md#configuration-file-variables-and-options) that
+`--set KEY=VALUE` and `FVOYAGER_*` variables change.
+
+### Opening a file again
 
 A file that is already open is not opened twice: its target shows what you
 asked for instead. With `flat.fits` open, `fvoyager 'flat.fits[AMPE]'`
-switches the `flat` target to AMPE rather than adding a second one; with
-several entries of one file in one command, the last one named is shown. Each
-entry keeps its own zoom, levels and ROIs, so they are back when you switch
-back. To see two entries of one file at once, use
-**Image ▸ Duplicate Target** (Ctrl+Shift+T) and pick the other entry in the
-copy, or open them from Python: `open_file("/data/flat.fits[AMPE]")` adds a
-target of its own, `flat[AMPE]`.
+switches the `flat` target to AMPE. With several entries of one file in one
+command, the last one named is shown.
+
+To see two entries of one file at once, right-click the other one in the HDUs
+panel ▸ *Show in New View*, or use Image ▸ *Duplicate Target* (Ctrl+Shift+T)
+and pick the other entry in the copy. *Open as Targets…*, and dropping files
+with *Add to targets*, can also add a second target (`flat (2)`) when the
+first one shows another entry.
+
+### While a file loads
+
+Files are read in the background. The status bar says *Loading …*, a ring
+turns over the image if it takes more than a moment, and the window stays
+usable: you can zoom, pan and click through the ring.
+
+- **A large mosaic** (32 MB of pixels or more) appears with its outlines as
+  soon as its headers are read, and fills in layer by layer. The ring then
+  counts them ("14 of 60"). The automatic levels follow until every layer is
+  there.
+- **The last request wins:** press Ctrl+PgDn several times quickly and the
+  viewer goes straight to the last HDU. Of several files dropped one after
+  another to replace the one shown, the last one stays.
+- **A few things still make the window wait:** a file opened from Python with
+  `open_file()`, *Show in New View* in the HDUs panel, asking from Python for
+  the pixels of a mosaic that is still loading, and the search for an
+  exposure's other files (*Open Whole Exposure*).
+
+### Images too large for memory
+
+An image that would take more than 20 % of the computer's memory is not read
+whole. It is read in parts from disk as you look at it, and the status bar
+says so. Zoomed out, you first see a quick sample, then properly averaged
+tiles; zoomed in, only the tiles on screen are read.
+
+| | With an image read in parts |
+|---|---|
+| Histograms, ROI statistics and cut-outs, cut lines, FFT, Python's `tiles()` and `pyramid_level()` | Work, reading only what they need |
+| Python's `data()`, Image Math | Read the image whole, up to 50 % of the memory; beyond that they are refused, saying how big the image is |
+| Overscan | Leaves these layers out of its correction |
+
+This works for plain and tile-compressed FITS and for HDF5 datasets, also in
+mosaics. Gzipped FITS, MAT-files, `.npy` and Archon frames are always read
+whole. Both limits can be changed in the [settings](settings.md#files).
 
 ## HDF5 and MATLAB
 
-An HDF5 file is listed in the **HDUs** panel as a tree: the file itself
-(`/`), its groups and its datasets, each under its group, with the full
-path (`/entry/data`) in the tooltip. Numeric datasets are images
-(oriented as `.npy` files); click the root or a group to see its
-attributes in the Header panel, and other datasets (strings, references,
-records) likewise show only their attributes. The header panel lists the dataset's type, shape,
-chunking and compression filters, then its attributes; a numeric
-`_FillValue` attribute marks no-data pixels. Datasets using filters
-outside the HDF5 library (Blosc, LZ4, bitshuffle) need the filter plugin
-and `HDF5_PLUGIN_PATH`. MATLAB MAT-files saved with `-v7.3` are HDF5
-inside and open the same way, with variables shown as `imagesc(A)`
-shows them (columns along x, row 1 at the top); `logical` arrays are
-masks, struct fields are listed as `/s/field`, and `char`, `cell` and
-sparse variables are listed without an image; a struct is a group in
-the tree, with its fields under it. Older (v5/v7) MAT-files
-are not HDF5 and are refused with a hint to re-save them with `-v7.3`.
+An HDF5 file is listed in the **HDUs** panel as a tree: the file itself (`/`),
+its groups, and the datasets in each. The tooltip gives the full path
+(`/entry/data`).
+
+- **Numeric datasets** are images, oriented as `.npy` files are. The Header
+  panel lists the type, shape, chunking and compression, then the attributes.
+  A numeric `_FillValue` attribute marks pixels without data.
+- **Compound datasets and lists of strings** are tables, shown in the
+  [Table panel](plugins/table.md).
+- **The file, groups and other datasets** have no image. Click one to see its
+  attributes in the Header panel. In the **Servers** panel, double-clicking
+  one also empties the image view, which then says that it has no image; pick
+  a dataset in the HDUs panel to see an image again.
+- **Compression filters** outside the HDF5 library (Blosc, LZ4, bitshuffle)
+  need the filter plugin and `HDF5_PLUGIN_PATH`.
+
+**MATLAB** MAT-files saved with `-v7.3` are HDF5 inside and open the same way.
+Variables look as `imagesc(A)` shows them: columns along x, row 1 at the top.
+`logical` arrays are masks. A struct is a group in the tree, with its fields
+under it (`/s/field`). `char`, `cell` and sparse variables are listed without
+an image. Older MAT-files (v5, v7) are not HDF5 and are refused, with a hint
+to save them again with `-v7.3`.
 
 ## HDUs
 
-Files with several HDUs open the **HDUs** panel (View ▸ Panels ▸ HDU List,
-Ctrl+E) listing every HDU with its EXTNAME, kind, size and pixel type.
-Click a row (or use the arrow keys) to display it; Ctrl+PgDown/Ctrl+PgUp
-step through the image HDUs. HDUs without pixels (tables, empty
-extensions, HDF5 groups) show their header instead, also for a target
-made from a file and for a file on a server. Entries are numbered in the
-order the list shows them, and what each one remembers is kept under its
-name (EXTNAME or HDF5 path) when the file has just one of that name, so
-it survives a file whose entries are renumbered. Each HDU is shown as you last
-left it (zoom and pan, levels, colour map, flips, trims); one not shown
-before keeps the zoom and pan of a same-sized HDU, with its own levels.
-To carry the current settings along instead, use
-[Keep View](keep-view-and-memory.md#keep-view). Right-click an image entry
-▸ *Show in New View* to see it beside the one shown, as its own target
-in a [new view](views.md).
+The **HDUs** panel (View ▸ Panels ▸ HDU List, Ctrl+E) opens for files with
+several HDUs. It lists each one's EXTNAME, kind, size and pixel type.
+
+- **Show one:** click its row, or use the arrow keys. Ctrl+PgDn and Ctrl+PgUp
+  step through those with an image.
+- **Without pixels** (tables, empty extensions, HDF5 groups), an HDU shows its
+  header and leaves the image as it is.
+- **Beside the one shown:** right-click ▸ *Show in New View* shows it in a
+  [new view](views.md), as its own target. This does not work for files on a
+  server.
+
+Each HDU comes back as you last left it (zoom and pan, levels, colour map,
+flips, trims). One not shown before keeps the zoom and pan of an HDU of the
+same size, with its own levels. To carry the current settings along instead,
+use [Keep View](keep-view-and-memory.md#keep-view). Settings are remembered
+under the HDU's name (EXTNAME or HDF5 path) if only one has it, so they
+survive a file whose HDUs are renumbered.
 
 ## Mosaics
 
-File ▸ Open Mosaic… (Ctrl+Shift+O), or Image ▸ Show All HDUs
-as Mosaic (Ctrl+M) for the file shown, places all its image HDUs on one
-canvas; select several files there to place all their HDUs together,
-or add files to the shown file's mosaic with File ▸ *Add Files as
-Layers…*. File ▸ *Open Whole Exposure* adds the other files of the shown
-file's exposure, found in its folder by its
-[profile's `[group]`](profiles.md#group-which-files-belong-together). Layers
-from several files are named by what tells the files apart ("5 AMPE").
-Dropping several files on the window opens them as one mosaic too.
-Symlinks (e.g. into a git-annex store) keep their own names and folder,
-whether opened from the dialog or dropped from a file manager.
-Placement uses the DETSEC keywords (showing each HDU's DATASEC,
-flipped as needed); files without them are laid out as a grid. The
-**Layers** panel (Ctrl+L) shows the layout used and has a checkbox per
-layer; select a layer, or click it on the image, to see its header, and
-double-click it to open that HDU on its own. Right-click ▸ *Show Only
-Selected Layers* hides the others (and *Show All Layers* brings them
-back); with one layer shown, Image ▸ Next/Previous Image HDU
-(Ctrl+PgDn/PgUp) steps through the layers (keeping the zoom and pan
-with Keep View on, when the layers are the same size). For a mosaic that is not a
-file's, such as a split Archon frame, double-clicking a layer shows it
-alone. A hidden layer's regions (header sections, CCD regions, Archon
-taps) are hidden with it. Levels are shared across
-layers unless *Auto levels per layer* is ticked. The status bar names the
-layer under the cursor, and the Regions panel's *Layers* row outlines
-every layer with its name, or a short label from an instrument profile
-(see [Layer outlines](regions-and-rois.md#layer-outlines)). Ctrl+M again
-returns to single-HDU view.
+A mosaic shows many HDUs on one canvas, each as a **layer**.
+
+```{figure} ../images/mosaic.png
+:alt: Four amplifiers shown as one mosaic, with the Layers panel
+
+Four amplifiers of a CCD as one mosaic. The Layers panel lists them; their
+outlines and names come from the *Layers* row of the Regions panel.
+```
+
+**To make one:**
+
+- Image ▸ *Show All HDUs as Mosaic* (**Ctrl+M**) shows all image HDUs of the
+  file shown; Ctrl+M again goes back to one HDU.
+- File ▸ *Open Mosaic…* (Ctrl+Shift+O) takes one or more files. Dropping
+  several files on the window does the same.
+- File ▸ *Add Files as Layers…* adds files to the one shown.
+- File ▸ *Open Whole Exposure* adds the other files of the same exposure,
+  found in the file's folder by its
+  [profile's `[group]`](profiles.md#group-which-files-belong-together).
+
+**Placement** comes from the file's [instrument profile](profiles.md) if one
+matches. Otherwise the DETSEC keywords are used, showing each HDU's DATASEC
+and flipping it as needed; files without them are laid out as a grid. The
+Layers panel names the layout used.
+
+**The Layers panel** (Ctrl+L) has a checkbox for each layer.
+
+- Select a layer, or click it on the image, to see its header. Double-click it
+  to open that HDU by itself. (In a mosaic that is not a file's, such as a
+  split Archon frame, double-clicking shows the layer alone.)
+- Right-click ▸ *Show Only This Layer* (*Show Only Selected Layers* for
+  several) hides the others; *Show All Layers* brings them back. With one
+  layer shown, Ctrl+PgDn and Ctrl+PgUp step through the layers.
+- A hidden layer's header sections, CCD regions and Archon taps are hidden too.
+- Levels are shared by all layers unless *Auto levels per layer* is ticked.
+
+The status bar names the layer under the cursor. To see all their names on the
+image, tick the Regions panel's *Layers* row (see
+[Layer outlines](regions-and-rois.md#layer-outlines)). Layers from several
+files are named by what tells the files apart ("5 AMPE"). Symlinks, such as
+those into a git-annex store, keep their own names and folder.
 
 ## Several files at once: targets
 
-Every opened file is a **target**, listed in the **Targets** panel
-(Ctrl+T) under its file name without extensions (`flat_001`); click one
-to show it. Images sent from Python and [Image Math](image-math.md)
-results are targets too, so two flats and two biases, say, can sit side
-by side there while you open other files.
+Every image you have open is a **target**, listed in the **Targets** panel
+(Ctrl+T). Click one to show it. A file's target has the file's name without
+extensions (`flat_001`). Images sent from Python and
+[Image Math](image-math.md) results are targets too, so two flats and two
+biases, say, can sit side by side while you open other files.
 
-- **File ▸ Open…** and **Open Mosaic…** have a checkbox, *Open as a new
-  target, keeping what is open*. Unchecked (the default), the new file
-  replaces the file shown in the current view, which is closed unless
-  another view shows it, so memory stays as it was. Checked, the file
-  (or, for Open Mosaic, the files as one mosaic) becomes a new target
-  beside the others. The box remembers its last state. To show it, the
-  dialog is Qt's own rather than the desktop's. Opening a file that is
-  already open shows its target again.
-- **Dropping files** replaces the file shown, unless File ▸ Settings ▸
-  *Dropped files* says *Add to targets*. Hold Ctrl while dropping to do
-  the other one for that drop.
-- **File ▸ Open as Targets…** opens one or more files, each as its own
-  target, the way the window would show it (its image or, with several
-  image HDUs, its mosaic, placed by its [profile](profiles.md)); the last
-  one is shown.
-- A file target knows its file, or all its files for a whole exposure.
-  The HDU list shows its entries, Ctrl+M switches between the mosaic and
-  one HDU, and *Open Whole Exposure* and *Add Files as Layers…* add files
-  to its mosaic. Each entry keeps its own zoom, levels, colour map, flips,
-  trims, ROIs and regions, remembered with the file between runs, as
-  described under [HDUs](#hdus). A file with no image (only tables)
-  becomes a target with an empty canvas, its header and the Table plugin,
-  however it is opened. From a server it shows its HDU list and headers;
-  its tables' rows are not shown yet.
-- **Image ▸ Duplicate Target** (Ctrl+Shift+T) adds a copy of what the
-  current target shows under a new name, leaving the original as it was:
-  a file target switched to one HDU gives `flat_001[AMPE]`. The copy
-  keeps the file, so its HDU list and Ctrl+M still work. Use it to see
-  two HDUs of one file side by side in [several views](views.md).
-- **Layers panel ▸ right-click ▸ Add Layer to Targets** makes one layer
-  of a mosaic its own target, with no need to switch to it first. A
-  file's HDU is named `flat_001[AMPE]` and linked to its file; with
-  several layers selected, each becomes a target. The layer keeps its
-  place in the mosaic's coordinates, so its ROIs still fit.
-- Right-click a target ▸ **Rename…** to give it a short name such as
-  `flat1`, which is how Python (`v.frame("flat1")`) and Image Math know
-  it. The tooltip says which file it came from, and the Targets panel
-  how many files and layers a mosaic has. Right-click ▸ *Close Target*
-  frees one. Targets are not reopened in the next run, but a file's
-  entries remember their settings.
+### Adding targets
 
-From Python, `v.open_file("/data/flat1.fits", name="flat1")` does the
-same as *Open as Targets…* (see the [Python guide](../python/guide.md)).
-Targets can be combined with [Image Math](image-math.md), as in
-`flat1 - flat2`.
+- **File ▸ Open…** and **Open Mosaic…** replace the file shown in the current
+  view, which is closed unless another view shows it. Tick *Open as a new
+  target, keeping what is open* in the dialog to add the file instead. The box
+  keeps its last state. (To show it, the dialog is Qt's own, not the
+  desktop's.)
+- **Dropping files** replaces the file shown too, unless the
+  [settings](settings.md#files) say *Add to targets*. Hold Ctrl while dropping
+  to do the other one.
+- **File ▸ Open as Targets…** opens one or more files, each as its own target.
+- **Image ▸ Duplicate Target** (Ctrl+Shift+T) adds a copy under a new name,
+  leaving the original as it was. The copy keeps the file, so its HDU list and
+  Ctrl+M still work.
+- **Layers panel ▸ right-click ▸ Add Layer to Targets** makes one layer of a
+  mosaic its own target (`flat_001[AMPE]`), and each of several layers one of
+  its own. It keeps its place in the mosaic's coordinates, so ROIs still fit.
+
+### Working with targets
+
+- **What a file's target shows:** the HDUs panel lists its entries, Ctrl+M
+  switches between the mosaic and one HDU, and *Open Whole Exposure* and *Add
+  Files as Layers…* add files to its mosaic.
+- **What it keeps:** each entry has its own zoom, levels, colour map, flips and
+  trims, [remembered with the file](keep-view-and-memory.md#memory) between
+  runs. ROIs and added regions belong to the target: they stay when it
+  switches to another entry, and are not kept between runs.
+- **Rename…** (right-click) gives a short name such as `flat1`, which is how
+  Python (`v.frame("flat1")`) and Image Math (`flat1 - flat2`) know it. The
+  tooltip says which file it came from.
+- **Close Target** (right-click) frees one. Targets are not opened again in the
+  next run.
+- **Without an image:** a file with only tables, or an entry without an image
+  opened by name (`run.h5[/entry]`), gives a target with an empty canvas, its
+  header and its tables. A table in a file on a server shows only its header
+  for now.
+
+From Python, `v.open_file("/data/flat1.fits", name="flat1")` does the same as
+*Open as Targets…* (see the [Python guide](../python/guide.md)).
 
 ## Servers
 
-For data on another computer: run `fvoyager-server` on the
-computer where the data is, e.g. in `tmux` or with `nohup`. Where FVoyager
-is not installed, such as a cluster node, copy the portable
-`fvoyager-server` (one file, for Linux x86_64 from Ubuntu 22.04, Debian 12
-and RHEL 8 on; it reads no world coordinates from FITS headers) there and
-run it from wherever it is. `fvoyager-server --self-test` checks that it
-works on that computer. Then, for example,
-`fvoyager-server --name lab --root /data` (`--root` may be given more
-than once; the default is your home folder; `--open-files N` and
-`--open-files-memory MB` set how many files it keeps open, as the
-viewer's [settings](settings.md) do). Each option is also a key of
-`server.toml`, found where the viewer's `fvoyager.toml` is (system-wide
-and your own), and an environment variable `FVOYAGER_SERVER_…`, in the
-same order of precedence as the [viewer's](settings.md#configuration-file-variables-and-options):
+To look at data on another computer without copying it, run `fvoyager-server`
+there and connect your viewer to it. Only the parts of the image you look at
+are sent, at the resolution shown.
+
+### Connecting
+
+File ▸ *Connect to Server…* takes a *Host* as `ssh` knows it: `user@host`, or a
+name from `~/.ssh/config`, jump hosts included. The login has to work without a
+password prompt, with a key or an agent. Leave *Host* empty for this computer.
+*Find Servers* lists the servers and viewers running there, and *Connect* opens
+the **Servers** panel (View ▸ Panels ▸ Servers).
+
+- **The panel** lists the server's targets and the files under its folders.
+  Double-click a target to show it, or a file to open it there. A file with
+  several images opens as a mosaic; expand it in the list to open one HDU.
+- **Shared with others:** the targets are the server's, so scripts and other
+  viewers see them too. Trims, flips and world coordinates are kept in step
+  both ways.
+- **If the connection drops** (sleep, a network change), the panel shows
+  *(reconnecting…)* and the viewer reconnects by itself, also to a server that
+  was started again with the same name.
+- **Instrument profiles:** files you open are shown by *your* viewer's
+  profiles; see [Files on a server](profiles.md#files-on-a-server).
+- Several servers can be connected at once.
+
+### Running a server
+
+```bash
+fvoyager-server --name lab --root /data    # e.g. in tmux, or with nohup
+```
+
+`--root` names a folder whose files may be opened. It can be given more than
+once; without it, it is your home folder. The server reads each image whole,
+so the computer needs the memory for it.
+
+Where FVoyager is not installed, such as a cluster node, copy the **portable
+server** there and run it from wherever it is. It is one file, for Linux x86_64
+from Ubuntu 22.04, Debian 12 and RHEL 8 on. `fvoyager-server --self-test`
+checks that it works on that computer.
+
+Scripts on the server's computer use `fv.connect()` as with a local viewer.
+
+### Server settings
+
+Each option is also a key of `server.toml`, found where the viewer's
+`fvoyager.toml` is, and an environment variable `FVOYAGER_SERVER_…`. Which one
+wins is as for the
+[viewer's settings](settings.md#configuration-file-variables-and-options).
 
 ```toml
 # ~/.config/fvoyager/server.toml (or /etc/fvoyager/server.toml for everyone)
 name = "lab"
 roots = ["/data", "/scratch/night1"]
+profiles = ["/data/profiles"]    # see below
 [files]
-open = 32
-memory_mb = 8192
+open = 32                        # how many files to keep open (--open-files)
+memory_mb = 8192                 # and the memory for them (--open-files-memory)
 ```
 
-`FVOYAGER_SERVER_ROOTS=/data:/scratch` (`;` on Windows) or
-`fvoyager-server --set files.memory_mb=8192` do the same for one run;
-`fvoyager-server --help` lists the keys, and `--print-config` shows the
-values in effect and where each came from. In the viewer, File ▸
-Connect to Server… takes a *Host* as `ssh` knows it (`user@host`, or a
-Host from `~/.ssh/config`, jump hosts included; key or agent login is
-needed), *Find Servers* lists what runs there, and *Connect* opens the
-**Servers** panel (View ▸ Panels ▸ Servers). It lists the server's targets and
-the files under its roots: double-click a target to show it, a file to
-open it there (or one HDU of it). Only the tiles you look at are sent,
-at the resolution shown. Scripts on that computer use `fv.connect()` as
-with a local viewer, and their targets appear in the panel. Trims, flips
-and world coordinates of a server's target are kept in step both ways:
-set them from a script there or in the viewer. If the connection drops
-(sleep, a network change), the panel shows *(reconnecting…)* and the
-viewer reconnects by itself, also to a server that was restarted with
-the same name; images that did not change stay drawn. Several servers
-can be connected at once.
+For one run, `FVOYAGER_SERVER_ROOTS=/data:/scratch` (`;` on Windows) or
+`fvoyager-server --set files.memory_mb=8192` do the same.
+`fvoyager-server --help` lists the keys; `--print-config` shows the values in
+effect and where each came from.
+
+- **Profiles:** the server's own are used only for scripts that open files on
+  it directly. They are those installed with it (the portable one has none) and
+  those in `~/.local/share/FVoyager/FVoyager/profiles` there, or only the
+  folders in `profiles`.
+- **Crash reports:** the server sends none unless you turn that on; see
+  [Crash reports](crash-reports.md#fvoyager-server).

@@ -5,7 +5,7 @@
 #include "fv/core/Metadata.h"
 #include "fv/core/Profile.h"
 #include "fv/core/ProfileLayout.h"
-#include "fv/core/io/FitsMosaic.h"
+#include "fv/core/io/Mosaic.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -232,6 +232,26 @@ int main() {
         FV_CHECK(sectionsThrow("[sections]\n", "must be a list"));
     });
 
+    fv::test::run("an expression for the values", [] {
+        const std::string base = "version = 1\nid = \"v\"\n";
+        FV_CHECK(!ProfileValues::of(Profile::parse(base)));
+        const auto v = ProfileValues::of(Profile::parse(base + "[values]\nexpression = \" x / 65536 \"\n"));
+        FV_CHECK(v && v->expression == "x / 65536");
+        const auto valuesThrow = [&](const std::string& text, const std::string& what) {
+            try {
+                ProfileValues::of(Profile::parse(base + text));
+            } catch (const std::exception& e) {
+                return std::string(e.what()).find(what) != std::string::npos;
+            }
+            return false;
+        };
+        FV_CHECK(valuesThrow("[values]\n", "v: values.expression: must be an expression"));
+        FV_CHECK(valuesThrow("[values]\nexpression = 3\n", "must be an expression"));
+        FV_CHECK(valuesThrow("[values]\nscale = 3\n", "v: values: unknown setting \"scale\""));
+        FV_CHECK(valuesThrow("[values]\nexpression = \"x - dark\"\n", "v: values.expression: can only use x"));
+        FV_CHECK(valuesThrow("[values]\nexpression = \"x - mean(x)\"\n", "pixel by pixel"));
+    });
+
     fv::test::run("read a profile", [] {
         const Profile p = Profile::parse(kDeimos, "deimos.toml");
         FV_CHECK(p.id() == "deimos");
@@ -381,6 +401,17 @@ B = { type = "sta" }
         FV_CHECK(lib3.best(in3).profile && lib3.best(in3).profile->id() == "deimos2" && !lib3.best(in3).tie);
         FV_CHECK(!lib3.best({"z.fits", {}, {}}).profile);
         FV_CHECK(ProfileLibrary::userDirectory().filename() == "profiles");
+
+        // As texts, for a server that has none of the folders.
+        const ProfileLibrary sent = ProfileLibrary::fromTexts(lib3.texts());
+        FV_CHECK(sent.problems().empty() && sent.profiles().size() == lib3.profiles().size());
+        for (const Profile& p : lib3.profiles()) {
+            const Profile* q = sent.find(p.id());
+            FV_CHECK(q && q->name() == p.name() && q->match(in3) == p.match(in3) &&
+                     q->part("layout") == p.part("layout") && q->part("detector_types") == p.part("detector_types"));
+        }
+        const ProfileLibrary bad = ProfileLibrary::fromTexts({"version = 1\nid = \"ok\"\n", "version = 1\n", "x"});
+        FV_CHECK(bad.profiles().size() == 1 && bad.problems().size() == 2);
     });
 
     fv::test::run("profile layout", [] {
@@ -483,11 +514,37 @@ b1 = { type = "b", x_mm = 0.1 }
         FV_CHECK(!ProfileLayout::hasLayout(Profile::parse("version = 1\n", "plain.toml")));
     });
 
+    fv::test::run("the fast axis", [] {
+        // 40 x 20 pixels read along y: the serial prescan of 3 is below the
+        // image area as stored, the parallel prescan of 2 beside it.
+        const std::string text = "version = 1\nid = \"f\"\n[detector_types.t]\nsize = [40, 20]\npitch_um = 10\n"
+                                 "fast_axis = \"y\"\n"
+                                 "outputs.A = { columns = [0, 19], serial_prescan = 3, parallel_prescan = 2 }\n"
+                                 "outputs.B = { columns = [20, 39], corner = \"top-right\", fast_axis = \"x\", "
+                                 "serial_prescan = 3, columns_reversed = true }\n"
+                                 "[layout]\ndetector = \"{X}\"\noutput = \"{EXTNAME}\"\n"
+                                 "[layout.detectors]\n1 = { type = \"t\" }\n";
+        const ProfileLayout layout(Profile::parse(text));
+        const Metadata a = header({{"X", "1"}, {"EXTNAME", "A"}}), b = header({{"X", "1"}, {"EXTNAME", "B"}});
+        const auto placed = layout.place({{&a, 25, 30}, {&b, 25, 30}});
+        FV_CHECK(placed && placed->size() == 2);
+        if (!placed) return;
+        FV_CHECK(((*placed)[0].scan == ScanOrder{false, false, true}) && ((*placed)[0].ccd == CcdSections{3, 2, 20, 20}));
+        FV_CHECK(((*placed)[0].crop == PixelRect{2, 21, 3, 22}) && maps((*placed)[0].toFrame, 2, 3, 0, 0));
+        FV_CHECK(((*placed)[1].scan == ScanOrder{true, false, false}) && ((*placed)[1].ccd == CcdSections{3, 0, 20, 20}));
+        FV_CHECK(((*placed)[1].crop == PixelRect{2, 21, 0, 19}) && maps((*placed)[1].toFrame, 21, 0, 39, 19));
+        std::string wrong = text;
+        wrong.replace(wrong.find("fast_axis = \"y\""), 15, "fast_axis = \"z\"");
+        FV_CHECK(layoutThrows(wrong, "fast_axis must be"));
+    });
+
     fv::test::run("DEIMOS DTU profile", [] {
         const Profile dtu = Profile::read(fs::path(FV_PROFILES_DIR) / "deimos-dtu.toml");
         FV_CHECK(dtu.id() == "deimos-dtu");
         const auto sections = ProfileSections::of(dtu);
         FV_CHECK(sections && sections->ignore == (std::vector<std::string>{"DETSEC", "BIASSEC"}));
+        const auto values = ProfileValues::of(dtu);
+        FV_CHECK(values && values->expression == "x / 65536");
 
         const Metadata primary5 = header({{"INSTR", "DEIMOS_DTU"}, {"FPTYPE", "SCI"}, {"DTU_POS", "5"}});
         // Stored in readout order (TAPLR F: prescan first; TOP_UP T: first row read first).
@@ -502,21 +559,18 @@ b1 = { type = "b", x_mm = 0.1 }
         // CCD 5 (bottom row, not turned): its lower left at (33.11, -61.8) mm
         // is frame pixel (2207, -4120); F reads from the left corner, E from
         // the right, each after 50 prescan columns.
-        const LayoutResult result = autoLayout({{&ampE, 1100, 4110, &primary5}, {&ampF, 1100, 4110, &primary5},
-                                                {&raw, 2200, 4110, &primary5}},
+        const LayoutResult result = autoLayout({{&ampE, 1100, 4110, &primary5}, {&ampF, 1100, 4110, &primary5}},
                                                {layout, std::make_shared<DetsecLayout>(), std::make_shared<GridLayout>()});
-        FV_CHECK(result.name == "DEIMOS DTU (science CCD)" && result.placements.size() == 3);
-        if (result.placements.size() == 3) {
+        FV_CHECK(result.name == "DEIMOS DTU (science CCD)" && result.placements.size() == 2);
+        if (result.placements.size() == 2) {
             const Placement& e = result.placements[0];
             const Placement& f = result.placements[1];
             FV_CHECK((f.crop == PixelRect{50, 1073, 0, 4103}) && (e.crop == PixelRect{50, 1073, 0, 4103}));
             FV_CHECK(maps(f.toFrame, 50, 0, 2207, -4120) && maps(f.toFrame, 1073, 4103, 3230, -17));
             FV_CHECK(maps(e.toFrame, 50, 0, 4254, -4120) && maps(e.toFrame, 1073, 0, 3231, -4120));
-            // The raw readout goes to the right of the CCD, at its bottom.
-            FV_CHECK(maps(result.placements[2].toFrame, 0, 0, 4319, -4120) && !result.placements[2].crop);
-            // Read from the bottom left, as stored; the raw readout has no readout geometry.
-            FV_CHECK((e.readout == Readout{false, false, 50, 0, 1024, 4104}) && (f.readout == e.readout));
-            FV_CHECK(!result.placements[2].readout);
+            // Read from the bottom left, as stored.
+            FV_CHECK(e.scan == ScanOrder{} && f.scan == e.scan);
+            FV_CHECK((e.ccd == CcdSections{50, 0, 1024, 4104}) && f.ccd == e.ccd);
         }
 
         // CCD 1 (top row, half a turn): E's first pixel is its top-left corner.
@@ -529,7 +583,9 @@ b1 = { type = "b", x_mm = 0.1 }
         const Metadata pos9 = header({{"DTU_POS", "9"}});
         FV_CHECK(!layout->place({{&ampE, 1100, 4110, &nopos}}));
         FV_CHECK(!layout->place({{&ampE, 1100, 4110, &pos9}}));
-        FV_CHECK(!layout->place({{&raw, 2200, 4110, &primary5}}));   // nothing but excluded sources
+        // Excluded: mosaics leave it out, so the layout has no place for it.
+        FV_CHECK(layout->excluded({&raw, 2200, 4110, &primary5}) && !layout->excluded({&ampE, 1100, 4110, &primary5}));
+        FV_CHECK(!layout->place({{&ampE, 1100, 4110, &primary5}, {&raw, 2200, 4110, &primary5}}));
 
         // As the test bench writes CCD 5: 1094 x 4124 pixels, E stored with
         // its lines reversed (TAPLR T: prescan last) and both upside down
@@ -543,18 +599,19 @@ b1 = { type = "b", x_mm = 0.1 }
             FV_CHECK(maps((*real)[0].toFrame, 1043, 4123, 4254, -4120) && maps((*real)[0].toFrame, 20, 20, 3231, -17));
             FV_CHECK(maps((*real)[1].toFrame, 50, 4123, 2207, -4120) && maps((*real)[1].toFrame, 1073, 20, 3230, -17));
             // The first pixel read: E's at the top right as stored, F's at the top left.
-            FV_CHECK(((*real)[0].readout == Readout{true, true, 50, 0, 1024, 4104}));
-            FV_CHECK(((*real)[1].readout == Readout{false, true, 50, 0, 1024, 4104}));
+            FV_CHECK(((*real)[0].scan == ScanOrder{true, true, false}));
+            FV_CHECK(((*real)[1].scan == ScanOrder{false, true, false}));
+            FV_CHECK(((*real)[0].ccd == CcdSections{50, 0, 1024, 4104}));
         }
         const Metadata noLr = header({{"EXTNAME", "AMPE"}, {"TOP_UP", "T"}});
         FV_CHECK(!layout->place({{&noLr, 1094, 4124, &primary5}}));   // no TAPLR: the profile does not apply
 
         // One HDU shown on its own gets the readout a mosaic would give it.
-        FV_CHECK((layout->readout({&realE, 1094, 4124, &primary5}) == Readout{true, true, 50, 0, 1024, 4104}));
-        FV_CHECK((layout->readout({&realF, 1094, 4124, &primary5}) == Readout{false, true, 50, 0, 1024, 4104}));
-        FV_CHECK(!layout->readout({&raw, 2200, 4110, &primary5}));    // excluded
-        FV_CHECK(!layout->readout({&noLr, 1094, 4124, &primary5}));   // not known
-        FV_CHECK(!layout->readout({&realE, 1094, 4124, &pos9}));
+        const auto alone = layout->placement({&realE, 1094, 4124, &primary5});
+        FV_CHECK(alone && (alone->scan == ScanOrder{true, true, false}) && (alone->ccd == CcdSections{50, 0, 1024, 4104}));
+        FV_CHECK(!layout->placement({&raw, 2200, 4110, &primary5}));    // excluded
+        FV_CHECK(!layout->placement({&noLr, 1094, 4124, &primary5}));   // not known
+        FV_CHECK(!layout->placement({&realE, 1094, 4124, &pos9}));
 
         // Not trimmed: each output whole, F then E side by side, and CCD 6
         // (left of 5 on the focal plane) moved nothing, CCD 5 along by what
@@ -579,7 +636,7 @@ b1 = { type = "b", x_mm = 0.1 }
                 }
                 return b;
             };
-            for (const Placement& p : *spread) FV_CHECK(!p.crop && p.readout);
+            for (const Placement& p : *spread) FV_CHECK(!p.crop && p.scan && p.ccd);
             const Bounds e5 = box((*spread)[0]), f5 = box((*spread)[1]), e6 = box((*spread)[2]), f6 = box((*spread)[3]);
             FV_CHECK(near(f6.xMin, 53) && near(f6.xMax, 53 + 1093) && near(e6.xMin, 53 + 1094) && near(e6.xMax, 53 + 2187));
             FV_CHECK(near(f5.xMin, 2207 + 140) && near(e5.xMin, 2207 + 140 + 1094) && near(e5.xMax, 2207 + 140 + 2187));
@@ -719,6 +776,7 @@ names = ["X", "Y"]
         FV_CHECK(ProfileLayout::hasLayout(mine) && mine.part(QStringLiteral("layout")) == dtu.part(QStringLiteral("layout")));
         FV_CHECK(mine.part(QStringLiteral("detector_types")) == dtu.part(QStringLiteral("detector_types")));
         FV_CHECK(mine.part(QStringLiteral("sections")) == dtu.part(QStringLiteral("sections")));
+        FV_CHECK(ProfileValues::of(mine) && ProfileValues::of(mine)->expression == "x / 65536");
         const auto mineDefaults = ProfileDefaults::of(mine);
         FV_CHECK(mineDefaults && d && mineDefaults->record({"1 AMPE", "5 AMPE"}) == d->record({"1 AMPE", "5 AMPE"}));
         const ProfileWorld mineWorld = profileWorld(mine);

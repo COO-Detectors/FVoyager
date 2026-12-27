@@ -1,32 +1,74 @@
 # Instrument profiles
 
-A profile describes one instrument's files:
-where each detector and output sits in the focal plane, so a mosaic is
-placed and given focal-plane coordinates in mm. The one that best
-matches the file's headers and name places its mosaic, and the status
-bar names it ("placed by profile …"); if it does not fit the file, the
-DETSEC or grid layout is used and the status bar says so. Image ▸
-Profile lists the profiles that match the file shown and *Other
-Profiles*, plus *Automatic* and *None*; a choice is remembered with the
-file and lays the mosaic out again. A profile shows each output's
-image area where it sits on the focal plane; untick Image ▸ Profile ▸
-*Trim to Image Area* to see the outputs whole, prescans and overscans
-too, still turned as on the focal plane but spread apart so none
-overlaps. Spread out, the mosaic is no longer to scale, so it has no mm
-coordinates. The choice is remembered with the file. The image area,
-prescans and overscans of each output are listed in the Regions panel,
-where the Overscan panel can use them. Profiles are TOML files: shipped
-ones (DEIMOS DTU science CCDs, `deimos-dtu`) and your own in
-`~/.local/share/FVoyager/FVoyager/profiles` on Linux (Image ▸ Profile ▸
-*Open Profile Folder*), plus folders in `$FV_PROFILE_PATH`. Yours
-replace shipped ones with the same `id`, and are read again when you
-save them, laying the shown mosaic out again. Profiles that could not
-be read are listed under Image ▸ Profile ▸ *Profile Problems*. The
-format is described under [Writing a profile](#writing-a-profile), below.
+A profile describes one instrument's files, so that FVoyager can show them properly
+without being told each time. It can:
 
-A profile can also give **defaults**: trims, layer turns and hidden
-layers, used the first time each HDU or mosaic of a file is shown.
-Whatever you change is remembered with the file and wins from then on.
+- **place a mosaic:** say where each detector and output sits in the focal plane,
+  with coordinates in mm;
+- **correct the pixel values** as a file is loaded, with an
+  [expression](#values-correct-the-pixel-values) such as `x / 65536`;
+- say which [header sections are wrong](#sections-header-sections-to-ignore), give
+  layers [short names](#labels-short-names-for-the-layers), and tell which
+  [files belong to one exposure](#group-which-files-belong-together);
+- give [defaults](#defaults-how-files-start-out): trims, turns and hidden layers used
+  the first time an HDU or mosaic is shown. What you change is remembered with the
+  file and wins from then on.
+
+## Choosing a profile
+
+The profile that best matches a file's headers and name is used by itself. The Layers
+panel names it (*Layout: …*). If it does not fit the file, the DETSEC or grid layout
+is used and the status bar says so.
+
+**Image ▸ Profile** lists the profiles that match the file shown, then *Other
+Profiles*, *Automatic* and *None*. A choice is remembered with the file. The menu also
+has:
+
+- ***Trim to Image Area*** (on at first) shows each output's image area where it sits
+  on the focal plane. Untick it to see the outputs whole, with prescans and overscans.
+  They are then spread apart so that none overlaps, so there are no mm coordinates.
+  This is remembered with the file.
+- ***Apply Expression*** (only if the profile has one). Untick it to read the file
+  again and see the values as stored. This is not remembered: the next time the file
+  is opened, the expression is used again.
+
+While an expression is in use, the status bar shows it at the right ("values:
+x / 65536"), and the image's header has a HISTORY card that names it.
+
+The image area, prescans and overscans of each output are listed in the Regions
+panel, where the [Overscan panel](plugins/overscan.md) can use them.
+
+## Where profiles are
+
+Profiles are TOML files. FVoyager comes with one, `deimos-dtu` (DEIMOS DTU science
+CCDs). Your own go in `~/.local/share/FVoyager/FVoyager/profiles` on Linux (Image ▸
+Profile ▸ *Open Profile Folder* opens it anywhere), and `$FV_PROFILE_PATH` can name
+more folders.
+
+- Yours replace shipped ones with the same `id`.
+- They are read again when you save them, and the mosaic shown is laid out again.
+  Image ▸ Profile ▸ *Reload Profiles* does so by hand.
+- Those that could not be read are listed under Image ▸ Profile ▸ *Profile Problems*.
+
+## Files on a server
+
+A file opened through a [server](opening-data.md#servers) is shown by
+your viewer's profiles too: it sends them along when it opens the file,
+so nothing needs installing on the server, and a profile you edit works
+everywhere. The status bar names the profile, and the *CCD Regions* and *Overscan* panels
+and *Every layer* in Cut Lines work as for a file on your own disk.
+
+Image ▸ Profile works as well, with a few differences:
+
+- Each choice makes the server read the file again. The file is shared:
+  **anyone else looking at it on that server sees the change too**.
+- A choice lasts while the file is open on the server; it is not
+  remembered after that.
+- The profiles are in *Other Profiles*, without a list of those that match,
+  and *Save Current Settings as Profile…* needs a file on your own disk.
+
+The server can have profiles of its own, for Python scripts that open
+files on it directly; see [Servers](opening-data.md#servers).
 
 ## Saving the current settings as a profile
 
@@ -38,8 +80,9 @@ that names the instrument (`INSTRUME`, `INSTR` or `DETECTOR`, if the
 file has one), a file-name glob made from the shown file's name, or none
 (chosen by hand only). Then tick what it keeps:
 
-- the layout, detector types and grouping of the profile in use, copied
-  whole;
+- everything else in the profile in use, if it has a layout: that, its detector
+  types, header sections, value expression, labels, grouping and world
+  coordinates;
 - the trims, layer turns and flips, and hidden layers shown, as
   `[defaults]`;
 - world coordinates set by hand on a mosaic (Image ▸ World Coordinates…),
@@ -70,9 +113,10 @@ description = "One science CCD per file"
 
 ### `[match]`: which files it is for
 
-Every condition given must hold;
-the best-scoring profile is chosen automatically (Image ▸ Profile can
-override it). Without `[match]` a profile is only chosen by hand.
+Every condition given must hold. If several profiles match, the one with the most
+specific conditions is used: each `header` keyword and `file` count most, then
+`hdus`, then `size`. The status bar says when others match equally well; choose one
+in Image ▸ Profile. Without `[match]` a profile is only chosen by hand.
 
 ```toml
 [match]
@@ -84,8 +128,7 @@ size = [1094, 4124]              # every image HDU's width and height
 
 ### `[detector_types.<name>]`: a detector design
 
-Written once and used
-by each detector of that design. Types can also live in their own files,
+Written once and used by each detector of that design. Types can also live in their own files,
 `detectors/<name>.toml` in a profile folder, and be shared by profiles.
 
 ```toml
@@ -103,8 +146,13 @@ frame; `columns` and `rows` (default: all) are the imaging pixels it
 reads; `serial_prescan` and `parallel_prescan` (default 0) come before
 them in its HDU. Whatever is left of the HDU is overscan.
 
-### `[layout]`: which HDU is which, and where each detector goes
+`fast_axis` is the axis of the HDU along which successive pixels were
+read: `"x"` (the default) or `"y"`. On a CCD that is the direction of the
+serial register; on a CMOS detector, along the selected row. The serial
+prescan is counted along it and the parallel prescan along the other. Give
+it for the detector type, for all its outputs, or for one output.
 
+### `[layout]`: which HDU is which, and where each detector goes
 
 ```toml
 [layout]
@@ -131,14 +179,17 @@ pitch_um = 15                    # one frame pixel (default: the types' pitch)
   readout order: `true`, `false`, a header keyword holding T or F, or
   `{ keyword, is, default }` (reversed when the keyword equals `is`;
   `default` when it is missing). They can also be given per output.
+- **`exclude`** keeps HDUs that are not images of the detector out of the
+  mosaic, so they don't affect the view, the levels or the histogram.
+  They stay in the HDU list; click one there to see it on its own. (If
+  every image in a file is excluded, they are all shown.)
 - If any HDU (not excluded) can't be named, or doesn't hold its output's
   pixels, the profile doesn't apply and the DETSEC or grid layout is
   used instead; the status bar says so.
 
 ### `[world]`: coordinates
 
-A profile that places detectors gives
-focal-plane coordinates in mm.
+A profile that places detectors gives focal-plane coordinates in mm.
 
 ```toml
 [world]
@@ -174,12 +225,48 @@ DETSEC does not place a mosaic, and the Overscan panel does not detect
 its overscan from them. The Header panel still shows the keywords, and
 you can still pick one yourself in the Overscan panel.
 
+### `[values]`: correct the pixel values
+
+An expression that every image of a matching file goes through as it is
+loaded. `x`, which it has to use, is the value in the file. For example, an Archon
+controller's HDR frames hold 32-bit words, 65536 times the 16-bit value,
+fraction included:
+
+```toml
+[values]
+expression = "x / 65536"
+```
+
+- The image itself is changed, to float32, before anything else uses it:
+  what the cursor, histograms, trims, Overscan, Image Math and Python see
+  are the corrected values. The file is not changed.
+- The syntax is [Image Math's](image-math.md), but only pixel by pixel:
+  numbers, operators and functions such as `sqrt(x)`, `x >> 16` or
+  `where(x > 0, x, nan)`; not `mean(x)`, header values or other images.
+- It is for every image of the file except those `[layout]` leaves out
+  with `exclude`: they are not images of the detector, and stay as
+  stored. If some of an instrument's files need no correction, write a
+  second profile without the expression, and tell the two apart in
+  `[match]`, such as by `BITPIX`.
+- The Archon panel can still split a frame corrected this way: it only
+  rescales 32-bit integers, so nothing is divided twice, but it does say
+  that the frame is not 32-bit.
+- If the expression cannot be used, the image is shown as stored and the
+  status bar says so in bold; hover over it for the reason.
+- Levels remembered for a file from before its expression was added,
+  changed or switched off are not used, as they were for other values.
+- Images too large to hold in memory are corrected as they are read. They
+  are read as float32, so in 32-bit integers the lowest bits are rounded
+  before the expression sees them, which can change `x >> 16` by 1.
+- Plugins that read the file themselves, such as the Table panel, get
+  what is stored.
+
 ### `[labels]`: short names for the layers
 
 Layer names are the EXTNAME, after the part of the file name that tells
 the files apart when several are shown ("5 AMPE"), which crowds the
-canvas when 16 of them are drawn at once. `[labels]` gives each layer a short label from its headers, drawn in the
-middle of its outline when the Regions panel's **Layers** row is ticked
+canvas when 16 of them are drawn at once. `[labels]` gives each layer a short
+label from its headers, drawn in the middle of its outline when the Regions panel's **Layers** row is ticked
 (see [Layer outlines](regions-and-rois.md#layer-outlines)). It is a
 template, as in `[layout]`: the layer's own header first, then its file's
 primary header. A layer whose headers lack a keyword keeps its name.
@@ -209,8 +296,7 @@ hidden = ["ARCHON_RAW"]
 
 ### `[group]`: which files belong together
 
-(File ▸ *Open Whole
-Exposure*). The shown file's folder is searched for the other files of its
+This is for File ▸ *Open Whole Exposure*. The shown file's folder is searched for the other files of its
 exposure: files whose names match `files` (a glob; default: any FITS
 file) and whose primary headers agree with the shown file's on every
 keyword in `same`. Only the matching files' primary headers are read.
