@@ -117,6 +117,19 @@ Locally, with another compiler (say a newer Xcode), override the versions on
 the command line, e.g. `-s:a compiler.version=21 -s:a os.sdk_version=26.5`. The lockfile still
 applies; the binaries are then your own, not CI's.
 
+## CFITSIO's thread safety
+
+`conanfile.py` asks for a thread-safe CFITSIO (`cfitsio/*:threadsafe`), but
+ConanCenter's recipe (4.6.3) removes the `_REENTRANT` define that CFITSIO's
+own CMake sets for it, and relies on the compiler's `-pthread` to define it.
+CMake passes no `-pthread` where the C library has the threads (macOS, glibc
+2.34 and newer) or with MSVC, so there the library came out not thread-safe,
+and FVoyager's FITS reads took turns. Each profile therefore defines it, for
+CFITSIO only (`[conf]`). The second line there makes the define part of the
+package ID; without it, neither the ID nor the key would change, and the old
+binary would be reused. The test `server.cfitsio_threadsafe` checks the
+result in every Conan build. Both lines can go once the recipe is fixed.
+
 ## Updating a lockfile
 
 After changing `conanfile.py`'s requirements, a profile, or a recipe in

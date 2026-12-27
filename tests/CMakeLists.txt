@@ -280,6 +280,12 @@ add_test(NAME python.proto_current
 # Smoke tests of the binaries; none needs a display.
 add_test(NAME server.version COMMAND fvoyager-server --version)
 add_test(NAME server.selftest COMMAND fvoyager-server --self-test)
+# Conan builds ask for a thread-safe CFITSIO (packaging/conan/README.md);
+# cfitsio::cfitsio is the name Conan gives it.
+if(TARGET cfitsio::cfitsio)
+  add_test(NAME server.cfitsio_threadsafe COMMAND fvoyager-server --version)
+  set_tests_properties(server.cfitsio_threadsafe PROPERTIES PASS_REGULAR_EXPRESSION "CFITSIO: [^\n]*\\(thread-safe\\)")
+endif()
 if(FV_BUILD_VIEWER)
   add_test(NAME app.version COMMAND fvoyager --version)
   add_test(NAME app.selftest COMMAND fvoyager --self-test)

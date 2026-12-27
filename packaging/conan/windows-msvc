@@ -22,5 +22,12 @@ compiler.runtime=dynamic
 compiler.cppstd=20
 build_type=Release
 
+[conf]
+# ConanCenter's cfitsio recipe drops the define that makes CFITSIO
+# thread-safe (README.md, "CFITSIO's thread safety"). In the package ID too,
+# so that a library built without it is not reused.
+cfitsio/*:tools.build:defines=["_REENTRANT"]
+cfitsio/*:tools.info.package_id:confs=["tools.build:defines"]
+
 # No generator conf: the Visual Studio generator (multi-config), so the
 # configure preset is conan-default.
