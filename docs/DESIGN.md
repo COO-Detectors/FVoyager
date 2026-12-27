@@ -4282,7 +4282,8 @@ Steps:
    the same way only when `fits_is_reentrant()` is 0 (`LibraryGuard`;
    openSUSE's is reentrant, the Flatpak builds it with
    `-DUSE_PTHREADS=ON`, and `conanfile.py` sets `cfitsio/*:threadsafe`,
-   with pthreads4w on Windows; `fvoyager --version` says which). Measured on the gzipped
+   with pthreads4w on Windows, and the Conan profiles add the `_REENTRANT`
+   its recipe drops (`packaging/conan/README.md`); `fvoyager --version` says which). Measured on the gzipped
    256 MB file opened at start-up: 93 Python requests answered during the
    2 s load, the slowest in 28 ms. Tested: `core.hdf5` "threads" (three
    threads reading two files 200 times each); the window's side by hand

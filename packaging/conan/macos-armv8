@@ -39,3 +39,8 @@ build_type=Release
 
 [conf]
 tools.cmake.cmaketoolchain:generator=Ninja
+# ConanCenter's cfitsio recipe drops the define that makes CFITSIO
+# thread-safe (README.md, "CFITSIO's thread safety"). In the package ID too,
+# so that a library built without it is not reused.
+cfitsio/*:tools.build:defines=["_REENTRANT"]
+cfitsio/*:tools.info.package_id:confs=["tools.build:defines"]

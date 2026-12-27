@@ -70,7 +70,8 @@ class FVoyagerRecipe(ConanFile):
         # HDF5: C++ API is required.
         "hdf5/*:enable_cxx": True,
         # cfitsio: thread-safe, as files are read on worker threads (with
-        # pthreads4w on Windows). Without it, reads take turns.
+        # pthreads4w on Windows). Without it, reads take turns. The profiles
+        # in packaging/conan add a define the recipe leaves out (README.md there).
         "cfitsio/*:threadsafe": True,
     }
 
