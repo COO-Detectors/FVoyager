@@ -4045,16 +4045,15 @@ For 1.0 (each is described in §12 unless another section is named):
   and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
-  keyboard shortcuts; the overview panel; image moments; the timeline (§5).
+  keyboard shortcuts; the overview panel; image moments.
 - *For others to build on:* the plugin SDK as a CMake package; CURVE for
   direct remote connections (§8); the compatibility checks within a major
   version, which start with 1.0.
 
 After 1.0, in a 1.x release or 2.0 (not decided): radial cut lines;
-contours; compositing; the further overscan methods; and every remote
+contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
-and S3, xrootd and the Keck Observatory Archive. Also `fvoyager-server`
-offering its targets as Zarr, which is a separate thing from reading it.
+and S3, xrootd and the Keck Observatory Archive.
 
 **Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
 Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
@@ -4069,7 +4068,8 @@ a large one need thought.
 For 2.0: first the console with PyDIP (milestone 8, §9), and plugins written
 in Python, which need it; then the processing graph and its node editor
 (milestone 11, §6), nodes written in Python, and overscan and Image Math as
-nodes.
+nodes. Also `fvoyager-server` offering its targets as Zarr (§12), which is
+separate from reading Zarr.
 
 Not planned: the services only suggested in §12 (EPICS
 areaDetector, ASCOM Alpaca, CARTA, a search panel for Virtual Observatory
