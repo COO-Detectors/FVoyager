@@ -58,6 +58,26 @@ jobs:
           # to rebuild them from scratch.
           cache-key: flatpak-builder-${{ hashFiles('packaging/flatpak/*.yml') }}-1
 
+      # Installed from the bundle and run in its sandbox, as a user would. The
+      # container has no display and no session bus of its own.
+      - name: Check the package
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          app=io.github.weatherhead99.FVoyager
+          flatpak install --user --noninteractive ./FVoyager.flatpak
+          run() { dbus-run-session -- flatpak run --env=QT_QPA_PLATFORM=offscreen "$@"; }
+          for program in fvoyager fvoyager-server; do
+            run --command="$program" "$app" --version
+            run --command="$program" "$app" --self-test
+          done
+          plugins=$(run "$app" --list-plugins)
+          echo "$plugins"
+          expected=$(find "$(flatpak info --user --show-location "$app")/files/lib/fvoyager/plugins" -name '*.so' | wc -l)
+          loaded=$(grep -c '^loaded ' <<< "$plugins" || true)
+          echo "$loaded of $expected plugins loaded"
+          [ "$expected" -gt 0 ] && [ "$loaded" = "$expected" ] || { echo "::error::not every plugin loaded"; exit 1; }
+
       # flatpak-builder splits the symbols off the programs by itself. The
       # viewer's project gets the server's too: it is in this package.
       - name: Upload symbols

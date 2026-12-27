@@ -593,7 +593,8 @@ others); later ones reuse the modules from `.flatpak-builder/`. The app gets
 host file access (opening a file also reads its neighbours), the network
 (the Python API and server connections) and the SSH agent. The *Packages*
 workflow builds it in CI and keeps the `.flatpak` bundle as an artifact:
-`flatpak install --user FVoyager.flatpak` installs it.
+`flatpak install --user FVoyager.flatpak` installs it. The job
+installs the bundle too, and checks that the programs run and every plugin loads.
 
 ## Crash reports
 
