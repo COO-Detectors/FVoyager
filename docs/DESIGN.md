@@ -30,9 +30,8 @@ Status (2026-12-27), by milestone (§11):
 - **Under way:** milestone 7, large files. The file cache, loading in the
   background, mosaics that fill in as they are read, and partial
   reads in the viewer are written; partial reads on the server are next.
-- **Not started:** the embedded Python console (8, planned for 2.0; see
-  "Release plan" in §11) and the processing
-  graph (11).
+- **Not started, planned for 2.0** ("Release plan" in §11): the embedded
+  Python console (8) and the processing graph (11).
 
 Written beside the milestones:
 - World coordinates (§3): header WCS through wcslib, or a map set by hand
@@ -4021,12 +4020,15 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    FFT, Table, Overscan, SpaceNavigator, CCD Regions and Archon plugins; see §7. Instrument,
    layout and processor plugin kinds follow with milestones 6 and 11.)*
 11. Processing graph core + executor; node editor UI. Overscan
-   subtraction becomes a node here.
+   subtraction becomes a node here. *(Planned for 2.0: see
+   "Release plan" below.)*
 
 ### Release plan
 
 Decided 2026-12-27. **1.0 has every major feature planned so far except the
-embedded Python console; the console is the first big feature of 2.0.**
+embedded Python console and the processing graph with its node editor,
+left for 2.0 so that 1.0 can come sooner. The console is the first big
+feature of 2.0.**
 
 No major feature that is not listed here is started before 1.0 is complete:
 a new wish is noted in §12 for later. Small changes to the interface, code
@@ -4045,13 +4047,14 @@ For 1.0 (each is described in §12 unless another section is named):
 - *Viewer:* exporting data from every panel through one dialog; editing
   keyboard shortcuts; the overview panel; radial cut lines, contours and
   image moments; the timeline (§5); compositing.
-- *Processing:* the processing graph and its editor (milestone 11, §6).
 - *For others to build on:* the plugin SDK as a CMake package; CURVE for
   direct remote connections (§8); the compatibility checks within a major
   version, which start with 1.0.
 
-For 2.0: the console with PyDIP (milestone 8, §9), and what needs it, namely
-plugins and processing nodes written in Python.
+For 2.0: first the console with PyDIP (milestone 8, §9), and plugins written
+in Python, which need it; then the processing graph and its node editor
+(milestone 11, §6), nodes written in Python, and overscan and Image Math as
+nodes.
 
 Not planned for either: the services only suggested in §12 (EPICS
 areaDetector, ASCOM Alpaca, CARTA, a search panel for Virtual Observatory
