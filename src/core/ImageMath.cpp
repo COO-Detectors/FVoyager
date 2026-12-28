@@ -1,5 +1,7 @@
 #include "fv/core/ImageMath.h"
 
+#include "fv/core/Formula.h"
+
 #include "ImageMathKernel.h"
 #include "ParseNumber.h"
 #include "PlaneAccess.h"
@@ -27,6 +29,13 @@ namespace fv::math {
 
 MathError::MathError(const std::string& message, std::size_t begin, std::size_t end)
     : Failure(message), begin_(begin), end_(std::max(begin, end)) {}
+
+std::string MathError::marked(const std::string& expression) const {
+    std::string message = what();
+    if (end_ > begin_ && end_ <= expression.size())
+        message += "\n  " + expression + "\n  " + std::string(begin_, ' ') + std::string(end_ - begin_, '^');
+    return message;
+}
 
 namespace {
 
@@ -972,6 +981,35 @@ struct Variable {
     const Array* array = nullptr;    // Reduced
 };
 
+/// The ExprTk text of an operator or an element-wise function, its operands'
+/// text made by `emit(node index)`.
+template <typename Emit>
+std::string operationText(const Node& n, Emit&& emit) {
+    if (n.kind == Node::Unary) {
+        const std::string a = emit(n.args[0]);
+        if (n.op == "not") return "not(" + a + ")";
+        return "(" + n.op + a + ")";
+    }
+    if (n.kind == Node::Binary) {
+        const std::string a = emit(n.args[0]), b = emit(n.args[1]);
+        if (n.op == "**") return "(" + a + "^" + b + ")";
+        if (n.op == "<<") return "fv_shl(" + a + ", " + b + ")";
+        if (n.op == ">>") return "fv_shr(" + a + ", " + b + ")";
+        if (n.op == "//") return "floor(" + a + "/" + b + ")";
+        // Python's modulo: the sign of the divisor.
+        if (n.op == "%") return "(" + a + "-" + b + "*floor(" + a + "/" + b + "))";
+        return "(" + a + " " + n.op + " " + b + ")";
+    }
+    std::string t = n.fn->exprtk;
+    for (std::size_t k = n.args.size(); k-- > 0;) {
+        const std::string key = "$" + std::to_string(k);
+        const std::string a = emit(n.args[k]);
+        for (std::size_t at = t.find(key); at != std::string::npos; at = t.find(key, at + a.size()))
+            t.replace(at, key.size(), a);
+    }
+    return t;
+}
+
 class Emitter {
 public:
     Emitter(const Parsed& p, LayerJob& job, const Bound& bound) : p_(p), job_(job), bound_(bound) {}
@@ -999,21 +1037,9 @@ public:
             v.value = headerValue(n);
             return var(v, "h" + std::to_string(index));
         }
-        case Node::Unary: {
-            const std::string a = emit(n.args[0]);
-            if (n.op == "not") return "not(" + a + ")";
-            return "(" + n.op + a + ")";
-        }
-        case Node::Binary: {
-            const std::string a = emit(n.args[0]), b = emit(n.args[1]);
-            if (n.op == "**") return "(" + a + "^" + b + ")";
-            if (n.op == "<<") return "fv_shl(" + a + ", " + b + ")";
-            if (n.op == ">>") return "fv_shr(" + a + ", " + b + ")";
-            if (n.op == "//") return "floor(" + a + "/" + b + ")";
-            // Python's modulo: the sign of the divisor.
-            if (n.op == "%") return "(" + a + "-" + b + "*floor(" + a + "/" + b + "))";
-            return "(" + a + " " + n.op + " " + b + ")";
-        }
+        case Node::Unary:
+        case Node::Binary:
+            break;
         case Node::Call: {
             if (n.reduction) {
                 Variable v;
@@ -1021,17 +1047,10 @@ public:
                 v.array = &job_.reduced.at(index);
                 return var(v, "r" + std::to_string(index));
             }
-            std::string t = n.fn->exprtk;
-            for (std::size_t k = n.args.size(); k-- > 0;) {
-                const std::string key = "$" + std::to_string(k);
-                const std::string a = emit(n.args[k]);
-                for (std::size_t at = t.find(key); at != std::string::npos; at = t.find(key, at + a.size()))
-                    t.replace(at, key.size(), a);
-            }
-            return t;
+            break;
         }
         }
-        return {};
+        return operationText(n, [this](int child) { return emit(child); });
     }
 
     std::vector<Variable> variables;
@@ -1462,6 +1481,55 @@ std::shared_ptr<ImageDocument> PixelExpression::apply(const ImageDocument& image
 
 Metadata PixelExpression::header(const Metadata& from) const {
     return resultHeader(from, "FVoyager: values changed on loading by the instrument profile: " + text_);
+}
+
+// --- Formula: an expression of numbers --------------------------------------
+
+struct Formula::Impl {
+    std::vector<std::string> names;
+    std::unique_ptr<detail::Kernel> kernel;   // the names' variables come first
+};
+
+Formula::Formula(std::string_view text) : impl_(std::make_unique<Impl>()) {
+    const Parsed parsed = Parser(text).parse();
+    for (const Input& input : parsed.inputs) impl_->names.push_back(input.label);
+    std::vector<double> numbers;
+    const std::function<std::string(int)> emit = [&](int index) -> std::string {
+        const Node& n = parsed.nodes[static_cast<std::size_t>(index)];
+        switch (n.kind) {
+        case Node::Number:   // a variable, not a literal: see Emitter
+            numbers.push_back(n.value);
+            return "v" + std::to_string(impl_->names.size() + numbers.size() - 1);
+        case Node::Constant:
+            return n.op;
+        case Node::Input:
+            if (!n.layer.empty()) throw MathError("a formula has numbers only, not images' layers", n.begin, n.end);
+            return "v" + std::to_string(n.input);
+        case Node::Header:
+            throw MathError("a formula has numbers only, not header values", n.begin, n.end);
+        case Node::Call:
+            if (n.reduction) throw MathError(n.op + " needs an image: a formula has numbers only", n.begin, n.end);
+            break;
+        case Node::Unary:
+        case Node::Binary:
+            break;
+        }
+        return operationText(n, emit);
+    };
+    const std::string kernel = emit(parsed.root);
+    impl_->kernel = std::make_unique<detail::Kernel>(kernel, impl_->names.size() + numbers.size());
+    for (std::size_t i = 0; i < numbers.size(); ++i) impl_->kernel->variable(impl_->names.size() + i) = numbers[i];
+}
+
+Formula::~Formula() = default;
+Formula::Formula(Formula&&) noexcept = default;
+Formula& Formula::operator=(Formula&&) noexcept = default;
+
+const std::vector<std::string>& Formula::names() const { return impl_->names; }
+
+double Formula::operator()(const double* values) {
+    for (std::size_t i = 0; i < impl_->names.size(); ++i) impl_->kernel->variable(i) = values[i];
+    return impl_->kernel->value();
 }
 
 } // namespace fv::math

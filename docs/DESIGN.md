@@ -4074,7 +4074,8 @@ For 1.0 (each is described in §12 unless another section is named):
 
 - *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*
   (written, 2026-12-28); several named fits on one histogram; splitting an image into its
-  outputs; fits of y against x, and the gain and photon transfer plugin;
+  outputs; fits of y against x by a model or a formula (one series at a
+  time), and the gain and photon transfer plugin;
   what is left of instrument profiles: the plugin parts and instrument
   plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
   mosaic definitions.
@@ -5009,8 +5010,63 @@ Steps:
     Python would get the same: showing arrays as plots, and reading back
     what is plotted; also choosing the targets a cut line or histogram is
     measured on. Suggested order of what is left: fits of y
-    against x with errors in both; then the gain plugin (above), with one
-    photon transfer curve per amplifier.
+    against x with errors in both (next item); then the gain plugin
+    (above), with one photon transfer curve per amplifier.
+  - **Fitting y against x (design agreed 2026-12-28; the core and Python
+    written, the Plot panel to do).** A
+    general fitter in the core that knows nothing of detectors, for any
+    series: table columns, cut lines, overscan profiles, photon transfer
+    curves.
+    - *The function comes from one of three places:* ready-made models
+      (line, polynomial, exponential, power law, Gaussian on a background),
+      which guess their start values; a formula typed in, such as
+      `a + b*x + c*exp(-x/d)`; or a model a plugin adds, with names, units
+      and derived results. All three are the same thing to the fitter, and
+      Python can fit any of them.
+    - *A formula* has the functions and spelling of Image Math (§7) and is
+      evaluated by the same library. A name that is neither `x`, a constant
+      nor a function is a parameter, with a start value, bounds and a
+      *fixed* box. The curve at the start values is drawn before fitting,
+      as a formula can seldom guess them. Formulas can be saved by name.
+    - *Errors:* on y, on x (through the model's slope at the point), or
+      none. Without any, the parameters' errors are scaled from the
+      scatter, and shown as such. A range, points left out (`excluded`,
+      which a series already has), and a loss that resists outliers if
+      asked.
+    - *Several models on one series* are kept side by side, with residuals
+      and χ²/ndf, to judge which is good enough.
+    - *Several series fitted together, sharing parameters:* later.
+      The fitter holds a series' points and formula apart from the
+      parameters (`Part`), so that several can share them.
+    - *Where:* a *Fit…* button in the Plot panel. The Histogram panel keeps
+      its own fits, as counts in bins need other statistics; the parameter
+      table and the results are shared code.
+    - *Photon transfer models, in the gain plugin:* linear; quadratic; and
+      the exponential form of Astier et al. 2019 (A&A 629, A36;
+      arXiv:1905.08677), which gives the gain, the read noise and one
+      brighter-fatter coefficient. The same paper's full model fits the
+      variance and the covariances of neighbouring pixels at once, so it
+      waits for fits of several series. A simpler correction does not:
+      adding the neighbours' covariances back to each variance, then
+      fitting a line.
+
+    As written (`fv/core/CurveFit.h`, `Formula.h`):
+    - Every model is a formula, the ready-made ones too, so there is one
+      way to evaluate them. A model may add bounds, start values to try and
+      derived results; that is all a plugin's model has to give.
+    - Derivatives are numerical (central differences, in steps of the
+      change in each parameter that matters to the curve). Typed formulas
+      need that anyway, and it is as good to nine digits or so.
+    - The parameters a formula is linear in are found by trying, and solved
+      for, so only the others need start values: `tau` in
+      `a*exp(-x/tau) + b`. Ready-made models suggest several, and the best
+      is used.
+    - Errors in x go through the slope at each point, in the function being
+      minimised, not only as weights: for a line this is York's method.
+    - What the points do not determine (`a` and `b` in `a*b*x`) is found
+      from the singular values of the Jacobian, and named.
+    - The requests `fit_curve` and `list_curve_models` need no target.
+      They run on the host's thread, so points are limited to 100 000.
   - **Splitting an image into its outputs (asked for 2026-12-26; design
     agreed, not started).** A layer is taken to be one output of the
     detector. A file whose one image holds several (the amplifiers of a

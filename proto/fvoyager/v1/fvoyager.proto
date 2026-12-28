@@ -727,6 +727,80 @@ message MathReply {
   string summary = 5;           // e.g. "2 layers, 2048 × 4096, float32"
 }
 
+// --- fitting curves --------------------------------------------------------
+
+// What is known of one parameter; unset: guessed, free, the model's bounds.
+message FitParameterSpec {
+  optional double value = 1;    // the start value (the result, when fixed)
+  bool fixed = 2;
+  optional double lower = 3;
+  optional double upper = 4;
+}
+
+// Reply: curve_fit. Fits y(x) to points by least squares; needs no target.
+message FitCurveRequest {
+  string model = 1;             // a ready-made model's id ("line"), else a formula ("a + b*exp(-x/tau)")
+  repeated double x = 2;
+  repeated double y = 3;        // points with a NaN are left out
+  repeated double y_error = 4;  // one standard deviation each; empty: not known
+  repeated double x_error = 5;  // likewise; only with y_error
+  optional double low = 6;      // the range of x fitted; unset: all
+  optional double high = 7;
+  map<string, FitParameterSpec> parameters = 8;
+  bool robust = 9;              // points far from the curve count for less
+}
+
+message CurveParameter {
+  string name = 1;
+  string label = 2;
+  string description = 3;
+  optional double lower = 4;    // the model's own bounds
+  optional double upper = 5;
+}
+
+message CurveModel {
+  string id = 1;                // "" for a formula typed in
+  string name = 2;
+  string description = 3;
+  string formula = 4;
+  repeated CurveParameter parameters = 5;
+}
+
+message CurveFitReply {
+  message Derived {
+    string name = 1;
+    double value = 2;
+    double error = 3;
+  }
+  CurveModel model = 1;
+  repeated double start = 2;    // these per parameter
+  repeated double values = 3;
+  repeated double errors = 4;   // 0: fixed; NaN: the points do not determine it
+  repeated bool fixed = 5;
+  repeated double covariance = 6;   // parameters², row by row
+  bool errors_known = 7;        // whether y_error was given; if not, `errors` come from the scatter
+  double chi_square = 8;        // NaN unless errors_known
+  double scatter = 9;
+  int32 ndf = 10;
+  uint64 points = 11;
+  double low = 12;              // x of the first and last point fitted
+  double high = 13;
+  int32 iterations = 14;
+  bool converged = 15;
+  string message = 16;
+  repeated Derived derived = 17;
+  repeated double fitted = 18;  // the curve at each x sent
+  repeated double curve_x = 19; // and drawn from low to high
+  repeated double curve_y = 20;
+}
+
+// Reply: curve_models.
+message ListCurveModelsRequest {}
+
+message CurveModelList {
+  repeated CurveModel models = 1;
+}
+
 message Request {
   string key = 1;               // auth key from the connection file
   uint64 id = 2;                // echoed in the reply
@@ -763,6 +837,8 @@ message Request {
     ViewsRequest views = 39;                            // reply: views
     OpenInWindowRequest open_in_window = 40;            // reply: ack (before the files are loaded)
     GetSpectralRequest get_spectral = 41;               // reply: spectral
+    FitCurveRequest fit_curve = 42;                     // reply: curve_fit
+    ListCurveModelsRequest list_curve_models = 43;      // reply: curve_models
   }
 }
 
@@ -875,6 +951,8 @@ message Reply {
     HeaderReply header = 29;
     ViewsReply views = 30;
     SpectralReply spectral = 31;
+    CurveFitReply curve_fit = 32;
+    CurveModelList curve_models = 33;
   }
 }
 

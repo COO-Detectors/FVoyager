@@ -40,6 +40,9 @@ On a fvoyager-server, pixels stay where they are and the server computes:
 from .arrays import Layer, translation
 from .client import (
     Autocorrelation,
+    CurveFit,
+    CurveModel,
+    CurveParameter,
     Event,
     FileEntry,
     FileList,
@@ -129,6 +132,9 @@ _enable_reports()
 __all__ = [
     "Autocorrelation",
     "ConnectionInfo",
+    "CurveFit",
+    "CurveModel",
+    "CurveParameter",
     "Event",
     "FileEntry",
     "FileList",

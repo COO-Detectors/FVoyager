@@ -1,5 +1,7 @@
 #include "ProtoConvert.h"
 
+#include "fv/core/ImageMath.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -865,6 +867,88 @@ SpectralEstimate decodeSpectral(const fvpb::SpectralReply& in, std::vector<zmq::
     e.values = decodePlane(in, frames, first);
     if (!e.values.IsForged()) throw RemoteError(RemoteError::Code::BadRequest, "the reply has no array");
     return e;
+}
+
+void toPb(const CurveModel& model, fvpb::CurveModel* out) {
+    out->set_id(model.id);
+    out->set_name(model.name);
+    out->set_description(model.description);
+    out->set_formula(model.formula);
+    for (const CurveParameter& p : model.parameters) {
+        fvpb::CurveParameter* o = out->add_parameters();
+        o->set_name(p.name);
+        o->set_label(p.label);
+        o->set_description(p.description);
+        if (p.lower) o->set_lower(*p.lower);
+        if (p.upper) o->set_upper(*p.upper);
+    }
+}
+
+void fitCurve(const fvpb::FitCurveRequest& in, fvpb::CurveFitReply* out) {
+    constexpr int kMostPoints = 100'000;   // the fit holds up the window
+    constexpr int kCurveSamples = 512;
+    if (in.x_size() != in.y_size() || (in.y_error_size() != 0 && in.y_error_size() != in.x_size()) ||
+        (in.x_error_size() != 0 && in.x_error_size() != in.x_size()))
+        throw RemoteError(RemoteError::Code::BadRequest, "fit: x, y and their errors differ in length");
+    if (in.x_size() > kMostPoints)
+        throw RemoteError(RemoteError::Code::BadRequest,
+                          "fit: " + std::to_string(in.x_size()) + " points; at most " + std::to_string(kMostPoints) + " can be fitted");
+    CurveModel model;
+    try {
+        model = curveModel(in.model());
+    } catch (const math::MathError& e) {
+        throw RemoteError(RemoteError::Code::BadRequest, e.marked(in.model()));
+    }
+    const auto values = [](const auto& field) { return std::vector<double>(field.begin(), field.end()); };
+    Series series;
+    series.position = Series::Points{values(in.x())};
+    series.values = values(in.y());
+    if (in.y_error_size() > 0) series.error = values(in.y_error());
+    if (in.x_error_size() > 0) series.xError = values(in.x_error());
+    CurveFitOptions options;
+    options.robust = in.robust();
+    if (in.has_low() || in.has_high()) {
+        options.low = in.has_low() ? in.low() : -std::numeric_limits<double>::max();
+        options.high = in.has_high() ? in.high() : std::numeric_limits<double>::max();
+        if (!(options.high > options.low)) throw RemoteError(RemoteError::Code::BadRequest, "fit: the range of x is empty");
+    }
+    for (const auto& [name, spec] : in.parameters()) {
+        FitParameterSpec& p = options.parameters[name];
+        if (spec.has_value()) p.value = spec.value();
+        p.fixed = spec.fixed();
+        if (spec.has_lower()) p.lower = spec.lower();
+        if (spec.has_upper()) p.upper = spec.upper();
+    }
+    const CurveFitResult fit = fv::fitCurve(series, model, options);
+
+    toPb(fit.model, out->mutable_model());
+    const auto fill = [](const std::vector<double>& from, auto* to) { to->Add(from.begin(), from.end()); };
+    fill(fit.start, out->mutable_start());
+    fill(fit.values, out->mutable_values());
+    fill(fit.errors, out->mutable_errors());
+    fill(fit.covariance, out->mutable_covariance());
+    for (const bool fixed : fit.fixed) out->add_fixed(fixed);
+    out->set_errors_known(fit.errorsKnown);
+    out->set_chi_square(fit.chiSquare);
+    out->set_scatter(fit.scatter);
+    out->set_ndf(fit.ndf);
+    out->set_points(fit.points);
+    out->set_low(fit.low);
+    out->set_high(fit.high);
+    out->set_iterations(fit.iterations);
+    out->set_converged(fit.converged);
+    out->set_message(fit.message);
+    for (const CurveFitResult::Derived& d : fit.derived) {
+        fvpb::CurveFitReply::Derived* o = out->add_derived();
+        o->set_name(d.name);
+        o->set_value(d.value);
+        o->set_error(d.error);
+    }
+    std::vector<double> x(kCurveSamples);
+    for (int i = 0; i < kCurveSamples; ++i) x[static_cast<std::size_t>(i)] = fit.low + (fit.high - fit.low) * i / (kCurveSamples - 1);
+    fill(curveValues(fit.model, fit.values, values(in.x())), out->mutable_fitted());
+    fill(x, out->mutable_curve_x());
+    fill(curveValues(fit.model, fit.values, x), out->mutable_curve_y());
 }
 
 zmq::message_t serialize(const google::protobuf::MessageLite& message) {

@@ -28,6 +28,8 @@ public:
     explicit MathError(const std::string& message, std::size_t begin = 0, std::size_t end = 0);
     std::size_t begin() const { return begin_; }
     std::size_t end() const { return end_; }
+    /// The message and, below it, the expression with ^^^ under the place.
+    std::string marked(const std::string& expression) const;
 
 private:
     std::size_t begin_;

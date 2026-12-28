@@ -1099,10 +1099,7 @@ math::Request mathRequest(const MathCommand& command) {
 
 /// A MathError as a request error, with a caret under where it is.
 RemoteError badExpression(const math::MathError& e, const std::string& expression) {
-    std::string message = e.what();
-    if (e.end() > e.begin() && e.end() <= expression.size())
-        message += "\n  " + expression + "\n  " + std::string(e.begin(), ' ') + std::string(e.end() - e.begin(), '^');
-    return badRequest(message);
+    return badRequest(e.marked(expression));
 }
 
 /// Resolves from frames taken earlier: safe on a worker.

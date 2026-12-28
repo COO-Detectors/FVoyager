@@ -627,6 +627,43 @@ def test_fit_models(viewer):
     assert (sigma.label, sigma.unit, sigma.lower, sigma.upper) == ("σ", "data", 0.0, None)
 
 
+def test_fit_curve(viewer):
+    x = np.linspace(0, 10, 40)
+    fit = viewer.fit_curve(x, 3 - 2 * x)
+    assert isinstance(fit, fv.CurveFit) and fit.model.id == "line" and fit.converged
+    assert fit["a"] == pytest.approx(3) and fit["b"] == pytest.approx(-2)
+    assert not fit.errors_known and np.isnan(fit.chi_square) and fit.ndf == 38
+    assert fit.covariance.shape == (2, 2) and (fit.x[0], fit.x[-1]) == (0, 10)
+    np.testing.assert_allclose(fit.fitted, 3 - 2 * x, atol=1e-9)
+
+    y = 5 * np.exp(-x / 4) + 1
+    y[3] = np.nan
+    fit = viewer.fit_curve(x, y, "a*exp(-x/t) + b", yerr=0.1, range=(None, 8),
+                           params={"t": 1, "b": {"value": 1, "fixed": True}})
+    assert fit["t"] == pytest.approx(4) and fit.fixed == {"a": False, "t": False, "b": True}
+    assert fit.errors_known and fit.high < 8 and fit.points == np.sum(x <= 8) - 1 and fit.errors["b"] == 0
+    np.testing.assert_allclose(fit.fitted, 5 * np.exp(-x / 4) + 1, rtol=1e-6)
+
+    fit = viewer.fit_curve(x, np.exp(-0.5 * ((x - 5) / 0.8) ** 2), "gauss")
+    assert fit.derived["FWHM"] == pytest.approx(2.35482 * 0.8, rel=1e-5)
+
+    with pytest.raises(fv.FVoyagerError, match=r"(?s)needs an image.*\^\^\^"):
+        viewer.fit_curve(x, y, "a + mean(x)")
+    with pytest.raises(fv.FVoyagerError, match="at least as many points"):
+        viewer.fit_curve([1, 2], [1, 2], "cubic")
+    with pytest.raises(ValueError, match="same length"):
+        viewer.fit_curve([1, 2], [1, 2, 3])
+    with pytest.raises(ValueError, match="maximum"):
+        viewer.fit_curve(x, y, params={"a": {"maximum": 3}})
+
+
+def test_curve_models(viewer):
+    models = {m.id: m for m in viewer.curve_models()}
+    assert models["line"].formula == "a + b*x"
+    sigma = models["gauss"].parameters[2]
+    assert isinstance(sigma, fv.CurveParameter) and sigma.label == "σ" and sigma.lower > 0 and sigma.upper is None
+
+
 def test_export_image(viewer, tmp_path):
     rgba = viewer.export_image(zoom=2, colorbar=True, axes=True, scale_bar=True)
     assert rgba.shape == (1, 2, 4) and rgba.dtype == np.uint8

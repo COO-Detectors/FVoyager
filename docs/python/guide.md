@@ -379,6 +379,52 @@ gives it for every pixel); and `level`, `rms` and Chebyshev `coefficients`.
 
 `v.show_overscan(...)` also shows the corrected image and the panel.
 
+### Fitting curves to points
+
+`v.fit_curve(x, y, model)` fits a function to any arrays, on a viewer or a server, and
+changes nothing there. Counts in a histogram's bins are better fitted with
+`v.histogram(fit=...)`.
+
+```python
+v.fit_curve(x, y).values                              # a straight line: {"a": ..., "b": ...}
+v.fit_curve(x, y, "gauss", yerr=0.1)["sigma"]
+f = v.fit_curve(x, y, "a + b*exp(-x/tau)", params={"tau": 5})
+plt.plot(x, y, "."); plt.plot(f.x, f.y)
+```
+
+**The model** is one of the ready-made ones, or a formula:
+
+| Model | Formula |
+|---|---|
+| `line`, `quadratic`, `cubic` | `a + b*x`, `+ c*x**2`, `+ d*x**3` |
+| `exponential` | `a*exp(-x/tau) + b`; `tau` below 0 is growth |
+| `power` | `a*x**n` |
+| `gauss` | `a*exp(-0.5*((x - mu)/sigma)**2) + b` |
+| `lorentz` | `a/(1 + ((x - x0)/gamma)**2) + b` |
+| `edge` | A step blurred by a Gaussian: `a*erf((x - mu)/(sqrt(2)*sigma))/2 + b` |
+
+`v.curve_models()` lists them with their parameters. A formula has the functions and
+spelling of [Image Math](../manual/image-math.md), and every name in it but `x` is a
+parameter. The parameters it is linear in, such as `a` and `b` above, need no start values.
+The others start at 1 unless `params` says otherwise, which may be too far off.
+
+| Setting | Values |
+|---|---|
+| `yerr`, `xerr` | Each point's standard deviation, or one for all; `xerr` needs `yerr` |
+| `range` | `(low, high)` of x; `None` for no limit |
+| `params` | `{name: start value}`, or `{name: {"value", "fixed", "min", "max"}}` |
+| `robust` | `True` lets points far from the curve count for less |
+
+**The result** is a `CurveFit`: `f["tau"]`, `.errors`, `.covariance`, `.derived` (such as the
+FWHM), `.converged`, `.message`, the curve `.x`, `.y`, and `.fitted` at your own x, so
+`y - f.fitted` are the residuals.
+
+- **With `yerr`,** the parameters' errors follow from it, and `.reduced` (χ² per degree of
+  freedom) should be near 1.
+- **Without it,** they come from the points' scatter about the curve (`.scatter`), which
+  takes the model to be right. `.chi_square` and `.reduced` are then NaN.
+- **An error of NaN** means the points do not determine that parameter; `.message` names it.
+
 ### Other panels
 
 - **Tables:** `v.table()`, `v.table_info()` and `v.show_table()`; see
