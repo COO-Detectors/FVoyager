@@ -59,6 +59,8 @@ struct CurveFitOptions {
     std::map<std::string, FitParameterSpec> parameters;
     /// Let points far from the curve count for less.
     bool robust = false;
+    /// 0: only finds the start values, which are then the result's values;
+    /// their errors are not known.
     int maxIterations = 200;
 };
 
@@ -99,6 +101,15 @@ struct FV_CORE_EXPORT CurveFitResult {
 /// does not converge still returns, saying so.
 FV_CORE_EXPORT CurveFitResult fitCurve(const Series& series, const CurveModel& model,
                                        const CurveFitOptions& options = {});
+
+/// How far the points a fit used are from its curve.
+struct FV_CORE_EXPORT CurveResiduals {
+    std::vector<std::size_t> point;    ///< which of the series' points
+    std::vector<double> model;         ///< the curve there
+    /// y − model, in units of the point's error if the fit knew them.
+    std::vector<double> residual;
+};
+FV_CORE_EXPORT CurveResiduals curveResiduals(const Series& series, const CurveFitResult& fit);
 
 /// The model at each x, for drawing.
 FV_CORE_EXPORT std::vector<double> curveValues(const CurveModel& model, const std::vector<double>& values,

@@ -12,7 +12,7 @@ menu items, canvas tools and methods for Python. These ship with FVoyager.
 | [CCD Regions](ccd-regions.md) | Where the prescans and overscans are |
 | [Archon Taps](archon.md) | Splitting Archon frames into their outputs |
 | [Table](table.md) (T) | FITS and HDF5 tables |
-| [Plot](plot.md) (P) | Curves from the other panels and from tables, together |
+| [Plot](plot.md) (P) | Curves from the other panels and from tables, together, and fits of functions to them |
 | [SpaceNavigator](spacenav.md) | Panning and zooming with a 6-DoF mouse |
 
 Help ▸ Plugins… lists the plugins found, their versions and

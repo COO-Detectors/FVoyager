@@ -180,7 +180,8 @@ if(FV_BUILD_VIEWER)
   add_executable(test_series_plot test_series_plot.cpp testing.h)
   target_link_libraries(test_series_plot PRIVATE fv::ui fv::core fv::warnings)
   add_executable(test_plot_panel test_plot_panel.cpp testing.h
-                 ${PROJECT_SOURCE_DIR}/plugins/plot/Plot.h ${PROJECT_SOURCE_DIR}/plugins/plot/Plot.cpp)
+                 ${PROJECT_SOURCE_DIR}/plugins/plot/Plot.h ${PROJECT_SOURCE_DIR}/plugins/plot/Plot.cpp
+                 ${PROJECT_SOURCE_DIR}/plugins/plot/FitDialog.h ${PROJECT_SOURCE_DIR}/plugins/plot/FitDialog.cpp)
   target_include_directories(test_plot_panel PRIVATE ${PROJECT_SOURCE_DIR}/plugins/plot)
   set(table_dir ${PROJECT_SOURCE_DIR}/plugins/table)
   add_executable(test_table_plot test_table_plot.cpp testing.h ${table_dir}/Table.h ${table_dir}/Table.cpp
@@ -235,7 +236,7 @@ if(FV_BUILD_VIEWER)
     set_tests_properties(plugins.${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   endfunction()
   fv_panel_test(cutline_panel cutline CutLine.h CutLine.cpp)
-  fv_panel_test(histogram_panel histogram Histogram.h Histogram.cpp FitDialog.h FitDialog.cpp FitRange.h FitRange.cpp
+  fv_panel_test(histogram_panel histogram Histogram.h Histogram.cpp FitDialog.h FitDialog.cpp
                 FitTable.h FitTable.cpp)
   fv_panel_test(overscan_panel overscan OverscanPlugin.h OverscanPlugin.cpp)
   fv_panel_test(fft_panel fft Fft.h Fft.cpp)

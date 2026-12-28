@@ -236,5 +236,34 @@ int main() {
         }
     });
 
+    fv::test::run("start values alone, and residuals", [] {
+        Series s = points({0, 1, 2, 3, 4}, [](double x) { return 1 + 2 * x; });
+        s.error = std::vector<double>(5, 0.5);
+        std::vector<double> y = s.values.vector();
+        y[2] += 1;
+        s.values = y;
+        CurveFitOptions o;
+        o.maxIterations = 0;
+        o.parameters["b"].value = 3;
+        const CurveFitResult start = fitCurve(s, curveModel("line"), o);
+        FV_CHECK(start.value("b") == 3 && start.values == start.start && std::isnan(start.error("a")));
+
+        CurveFitOptions all;
+        for (const char* name : {"a", "b"}) all.parameters[name].fixed = true;
+        all.parameters["a"].value = 1;
+        all.parameters["b"].value = 2;
+        all.low = 1;
+        all.high = 3;
+        s.xError = std::vector<double>(5, 0.25);
+        const CurveResiduals r = curveResiduals(s, fitCurve(s, curveModel("line"), all));
+        FV_CHECK(r.point == std::vector<std::size_t>({1, 2, 3}) && r.model == std::vector<double>({3, 5, 7}));
+        FV_CHECK_NEAR(r.residual[0], 0, 1e-12);
+        FV_CHECK_NEAR(r.residual[1], 1 / std::hypot(0.5, 2 * 0.25), 1e-6);
+        s.error = s.xError = std::vector<double>{};
+        s.excluded = {false, true, false, false, false};
+        const CurveResiduals plain = curveResiduals(s, fitCurve(s, curveModel("line"), all));
+        FV_CHECK(plain.point == std::vector<std::size_t>({2, 3}) && plain.residual == std::vector<double>({1, 0}));
+    });
+
     return fv::test::report();
 }

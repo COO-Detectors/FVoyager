@@ -519,7 +519,7 @@ void SeriesPlot::updateTitles() {
 QString SeriesPlot::text(QChar separator) const {
     std::vector<const PlotCurve*> shown;
     for (const PlotCurve& c : curves_)
-        if (c.visible) shown.push_back(&c);
+        if (c.visible && !c.alone) shown.push_back(&c);
     if (shown.empty()) return {};
     // The columns any of them needs.
     bool bins = false, xErrors = false, errors = false, excluded = false;
@@ -602,7 +602,7 @@ void SeriesPlot::hover(QPointF pos) {
     };
     for (std::size_t c = 0; c < curves_.size(); ++c) {
         const Series& s = curves_[c].series;
-        if (!curves_[c].visible || s.size() == 0) continue;
+        if (!curves_[c].visible || curves_[c].alone || s.size() == 0) continue;
         if (const auto* at = std::get_if<Series::Steps>(&s.position)) {
             const double i = std::round((x - at->start) / at->step);
             if (i >= 0.0 && i < static_cast<double>(s.size())) consider(c, static_cast<std::size_t>(i), true);

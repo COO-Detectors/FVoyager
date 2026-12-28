@@ -125,7 +125,7 @@ void FitTable::fill() {
         const std::size_t parameters = info ? info->parameters.size() : 0;
         for (std::size_t i = 0; i < parameters; ++i, ++column) {
             const double value = f.fit && i < f.fit->values.size() ? f.fit->values[i] : std::nan("");
-            QString text = f.fit ? formatFitValue(value, f.fit->errors[i]) : QStringLiteral("—");
+            QString text = f.fit ? fv::ui::fitValueText(value, f.fit->errors[i]) : QStringLiteral("—");
             if (f.fit && f.fit->fixed[i]) text += tr(" (fixed)");
             table_->setItem(row, column, new NumberItem(text, value));
         }
@@ -134,7 +134,7 @@ void FitTable::fill() {
             if (f.fit)
                 for (const auto& [n, v] : f.fit->derived)
                     if (n == wanted) value = v;
-            table_->setItem(row, column++, new NumberItem(formatFitValue(value, 0.0), value));
+            table_->setItem(row, column++, new NumberItem(fv::ui::fitValueText(value, 0.0), value));
         }
         const double ratio = f.fit ? perNdf(*f.fit) : std::nan("");
         table_->setItem(row, column++, new NumberItem(f.fit ? QString::number(ratio, 'f', 3) : QStringLiteral("—"), ratio));

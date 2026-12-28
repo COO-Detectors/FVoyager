@@ -1,7 +1,10 @@
 #include "Plot.h"
 
+#include "FitDialog.h"
+
 #include "fv/ui/CurveList.h"
 #include "fv/ui/PlotNavigator.h"
+#include "fv/ui/plugin/LatestTask.h"
 #include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
@@ -22,7 +25,11 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <tuple>
+#include <utility>
 #include <variant>
 
 namespace fv::plugins::plot {
@@ -35,6 +42,9 @@ namespace {
 
 constexpr int kReadDelayMs = 30;     // several changes at once (a line dragged) are read together
 constexpr int kEntryRole = Qt::UserRole;   // an item's index in entries_
+constexpr int kLineSamples = 400;    // of a fitted curve
+constexpr int kFitsListed = 5;       // below the plot
+const char* const kAutoRefitKey = "autoRefit";
 
 QString value(double v, double error) {
     QString out = QString::number(v, 'g', 8);
@@ -44,7 +54,38 @@ QString value(double v, double error) {
 
 } // namespace
 
-Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_(host) {
+std::string FitSettings::parametersKey() const {
+    const auto& models = fv::curveModels();
+    return std::any_of(models.begin(), models.end(), [this](const auto& m) { return m.id == model; }) ? model : std::string();
+}
+
+std::map<std::string, fv::FitParameterSpec> FitSettings::specs() const {
+    const auto it = parameters.find(parametersKey());
+    if (it == parameters.end()) return {};
+    std::map<std::string, fv::FitParameterSpec> out;   // a formula typed before may have had others
+    for (const fv::CurveParameter& p : fv::curveModel(model).parameters)
+        if (const auto spec = it->second.find(p.name); spec != it->second.end()) out.insert(*spec);
+    return out;
+}
+
+fv::Series modelLine(const fv::CurveModel& model, const std::vector<double>& values, double low, double high) {
+    std::vector<double> x;
+    for (int i = 0; i <= kLineSamples; ++i) {
+        const double part = static_cast<double>(i) / kLineSamples;
+        x.push_back(low + part * (high - low));
+        if (low > 0.0 && high > 0.0) x.push_back(low * std::pow(high / low, part));   // for a logarithmic axis
+    }
+    std::sort(x.begin(), x.end());
+    fv::Series line;
+    line.title = modelName(model.id.empty() ? model.formula : model.id).toStdString();
+    line.values = fv::curveValues(model, values, x);
+    line.position = fv::Series::Points{std::move(x)};
+    return line;
+}
+
+Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, QWidget* parent)
+    : QWidget(parent), host_(host), store_(std::move(store)) {
+    autoRefit_ = store_.value(kAutoRefitKey, false).toBool();
     plot_ = new fv::ui::SeriesPlot;
     plot_->setPointTracking(true);
 
@@ -57,6 +98,7 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     keep_ = button(tr("Keep Copy"), tr("Add the selected curves again as they are now, to compare them with later ones"));
     remove_ = button(tr("Remove"), tr("Remove the selected table plots and copies (Delete). What another panel plots "
                                       "can only be unticked"));
+    fit_ = button(tr("Fit…"), tr("Fit a function to the selected curve: a straight line, a peak, a formula of your own…"));
     color_ = button(tr("Colour…"), tr("The colour of the selected curves"));
     copy_ = button(tr("Copy"), tr("Copy the curves shown as tab-separated text"));
     export_ = button(tr("Export…"), tr("Save the curves shown as CSV"));
@@ -79,12 +121,17 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     auto* grey = new QToolButton;
     grey->setDefaultAction(plot_->greyOthersAction());
+    fits_ = new QLabel;
+    fits_->setTextFormat(Qt::PlainText);
+    fits_->setWordWrap(true);
+    fits_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    fits_->hide();
     info_ = new QLabel;
     info_->setTextFormat(Qt::PlainText);
     info_->setWordWrap(true);
 
     auto* controls = new QHBoxLayout;
-    for (QWidget* w : std::initializer_list<QWidget*>{keep_, remove_, color_, style_, grey, logX_, logY_}) controls->addWidget(w);
+    for (QWidget* w : std::initializer_list<QWidget*>{keep_, remove_, fit_, color_, style_, grey, logX_, logY_}) controls->addWidget(w);
     controls->addStretch(1);
     controls->addWidget(copy_);
     controls->addWidget(export_);
@@ -97,6 +144,7 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     layout->setContentsMargins(4, 4, 4, 4);
     layout->addLayout(controls);
     layout->addWidget(splitter, 1);
+    layout->addWidget(fits_);
     layout->addWidget(info_);
 
     timer_ = new QTimer(this);
@@ -105,6 +153,10 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     connect(timer_, &QTimer::timeout, this, &Panel::readStale);
     connect(&host_, &fv::ui::PluginHost::seriesListChanged, this, &Panel::refreshOffered);
     connect(&host_, &fv::ui::PluginHost::seriesChanged, this, &Panel::sourceChanged);
+    fitter_ = new fv::ui::LatestTask(this);
+    connect(fitter_, &fv::ui::LatestTask::busyChanged, this, &Panel::fitsChanged);
+    connect(this, &Panel::fitsChanged, this, &Panel::showFits);
+    connect(fit_, &QToolButton::clicked, this, &Panel::openFits);
     connect(keep_, &QToolButton::clicked, this, &Panel::keepCopy);
     connect(remove_, &QToolButton::clicked, this, &Panel::removeSelected);
     connect(list_, &CurveList::deleteRequested, this, &Panel::removeSelected);
@@ -116,6 +168,8 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     connect(list_, &QTreeWidget::itemSelectionChanged, this, [this] {
         plot_->setSelected(selected());
         updateControls();
+        showFits();
+        if (const auto rows = selected(); rows.size() == 1) emit curveSelected(entries_[rows.front()].key);
     });
     connect(list_, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) { collapsed_.insert(item->text(0)); });
     connect(list_, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) { collapsed_.erase(item->text(0)); });
@@ -129,7 +183,7 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     updateControls();
 }
 
-QString Panel::Entry::title() const {
+QString Entry::title() const {
     if (!name.isEmpty()) return name;
     return curve.series.title.empty() ? offered : QString::fromStdString(curve.series.title);
 }
@@ -229,6 +283,213 @@ void Panel::read(Entry& entry) {
         entry.problem = QString::fromStdString(e.what());
     }
     reading_.clear();
+    pointsChanged(entry);
+}
+
+// --- fits ----------------------------------------------------------------------------
+
+const Entry* Panel::entry(int key) const {
+    const auto it = std::find_if(entries_.begin(), entries_.end(), [key](const Entry& e) { return e.key == key; });
+    return it == entries_.end() ? nullptr : &*it;
+}
+
+const Fit* Panel::fit(int key, int fit) const {
+    const Entry* e = entry(key);
+    if (!e) return nullptr;
+    const auto it = std::find_if(e->fits.begin(), e->fits.end(), [fit](const Fit& f) { return f.key == fit; });
+    return it == e->fits.end() ? nullptr : &*it;
+}
+
+Entry* Panel::find(int key) { return const_cast<Entry*>(std::as_const(*this).entry(key)); }
+Fit* Panel::find(int key, int fit) { return const_cast<Fit*>(std::as_const(*this).fit(key, fit)); }
+
+int Panel::addFit(int key, int like) {
+    Entry* e = find(key);
+    if (!e) return -1;
+    Fit f;
+    if (const Fit* other = fit(key, like)) f.settings = other->settings;
+    f.key = nextFit_++;
+    std::vector<QColor> used;
+    for (const Fit& other : e->fits) used.push_back(other.color);
+    used.push_back(e->curve.color);
+    f.color = CurveList::freshColor(used);
+    e->fits.push_back(std::move(f));
+    emit fitsChanged();
+    return nextFit_ - 1;
+}
+
+void Panel::removeFit(int key, int fit) {
+    Entry* e = find(key);
+    if (!e || std::erase_if(e->fits, [fit](const Fit& f) { return f.key == fit; }) == 0) return;
+    updatePlot();
+    emit fitsChanged();
+}
+
+void Panel::setFitSettings(int key, int fit, FitSettings settings) {
+    Fit* f = find(key, fit);
+    if (!f || f->settings == settings) return;
+    f->settings = std::move(settings);
+    f->stale = true;
+    ++f->serial;
+    f->wanted = autoRefit_ && (f->wanted || f->result || !f->error.isEmpty());
+    startFits();
+    emit fitsChanged();
+}
+
+void Panel::setFitVisible(int key, int fit, bool visible) {
+    Fit* f = find(key, fit);
+    if (!f || f->visible == visible) return;
+    f->visible = visible;
+    updatePlot();
+    emit fitsChanged();
+}
+
+void Panel::setFitColor(int key, int fit, const QColor& color) {
+    Fit* f = find(key, fit);
+    if (!f || f->color == color) return;
+    f->color = color;
+    updatePlot();
+    emit fitsChanged();
+}
+
+void Panel::runFit(int key, int fit) {
+    Fit* f = find(key, fit);
+    if (!f) return;
+    f->wanted = true;
+    startFits();
+    emit fitsChanged();
+}
+
+bool Panel::fitting() const { return fitter_->busy(); }
+
+void Panel::setAutoRefit(bool on) {
+    if (on == autoRefit_) return;
+    autoRefit_ = on;
+    store_.setValue(kAutoRefitKey, on);
+    if (on)
+        for (Entry& e : entries_)
+            for (Fit& f : e.fits)
+                if (f.stale && (f.result || !f.error.isEmpty())) f.wanted = true;
+    startFits();
+    emit fitsChanged();
+}
+
+void Panel::pointsChanged(Entry& entry) {
+    for (Fit& f : entry.fits) {
+        f.stale = true;
+        ++f.serial;
+        f.wanted = autoRefit_ && (f.wanted || f.result || !f.error.isEmpty());
+    }
+    startFits();
+}
+
+void Panel::setExcluded(int key, std::size_t point, bool excluded) {
+    Entry* e = find(key);
+    if (!e || e->follows() || point >= e->curve.series.size()) return;
+    std::vector<bool>& out = e->curve.series.excluded;
+    if (out.empty()) out.assign(e->curve.series.size(), false);
+    if (out[point] == excluded) return;
+    out[point] = excluded;
+    if (std::find(out.begin(), out.end(), true) == out.end()) out.clear();
+    pointsChanged(*e);
+    updatePlot();
+    emit curvesChanged();
+}
+
+void Panel::includeAll(int key) {
+    Entry* e = find(key);
+    if (!e || e->follows() || e->curve.series.excluded.empty()) return;
+    e->curve.series.excluded.clear();
+    pointsChanged(*e);
+    updatePlot();
+    emit curvesChanged();
+}
+
+void Panel::startFits() {
+    struct Job {
+        int key, fit, serial;
+        fv::Series series;
+        FitSettings settings;
+        // What comes of it.
+        std::optional<fv::CurveFitResult> result;
+        fv::CurveResiduals residuals;
+        fv::Series line;
+        QString error;
+    };
+    auto jobs = std::make_shared<std::vector<Job>>();
+    for (const Entry& e : entries_)
+        for (const Fit& f : e.fits)
+            if (f.wanted && e.curve.series.size() > 0) {
+                Job job{e.key, f.key, f.serial, e.curve.series, f.settings, {}, {}, {}, {}};
+                job.series.details.clear();   // not needed, and may be large
+                jobs->push_back(std::move(job));
+            }
+    if (jobs->empty()) return;
+    fitter_->run([this, jobs]() -> std::function<void()> {
+        for (Job& job : *jobs) {
+            try {
+                fv::CurveFitOptions options;
+                if (job.settings.range) std::tie(options.low, options.high) = *job.settings.range;
+                options.robust = job.settings.robust;
+                options.parameters = job.settings.specs();
+                job.result = fv::fitCurve(job.series, fv::curveModel(job.settings.model), options);
+                job.residuals = fv::curveResiduals(job.series, *job.result);
+                job.line = modelLine(job.result->model, job.result->values, job.result->low, job.result->high);
+            } catch (const std::exception& e) {
+                job.result.reset();
+                job.error = QString::fromStdString(e.what());
+            }
+        }
+        return [this, jobs] {   // not run if the panel is gone
+            for (Job& job : *jobs) {
+                Fit* f = find(job.key, job.fit);
+                if (!f) continue;
+                f->result = std::move(job.result);
+                f->residuals = std::move(job.residuals);
+                f->line = std::move(job.line);
+                f->error = job.error;
+                f->stale = f->serial != job.serial;
+                f->wanted = f->stale && f->wanted;   // asked for again meanwhile
+            }
+            updatePlot();
+            emit fitsChanged();
+        };
+    });
+}
+
+void Panel::openFits() {
+    const Entry* chosen = nullptr;
+    for (std::size_t i : selected())
+        if (!chosen && entries_[i].shown()) chosen = &entries_[i];
+    for (const Entry& e : entries_)
+        if (!chosen && e.shown()) chosen = &e;
+    if (!chosen) return;
+    if (!dialog_) dialog_ = new FitDialog(*this, store_, this);
+    dialog_->showCurve(chosen->key);
+    dialog_->show();
+    dialog_->raise();
+    dialog_->activateWindow();
+}
+
+void Panel::showFits() {
+    const std::set<int> keys = selectedKeys();
+    // Those of the selected curves, else of every one shown.
+    const auto collect = [&](bool every) {
+        QStringList lines;
+        for (const Entry& e : entries_)
+            if (e.shown() && (every || keys.count(e.key) > 0))
+                for (const Fit& f : e.fits)
+                    if (f.visible && f.result) lines << tr("%1: %2").arg(e.title(), fitSummary(f));
+        return lines;
+    };
+    QStringList lines = collect(false);
+    if (lines.isEmpty()) lines = collect(true);
+    if (const qsizetype more = lines.size() - kFitsListed; more > 0) {
+        lines.resize(kFitsListed);
+        lines << tr("More fits: %1").arg(more);
+    }
+    fits_->setText(lines.join('\n'));
+    fits_->setVisible(!lines.isEmpty());
 }
 
 // --- the entries ---------------------------------------------------------------------
@@ -277,6 +538,7 @@ void Panel::keepCopy() {
         keys.insert(nextKey_);
         insert(std::move(c));
     }
+    startFits();   // those the copies wait for
     updatePlot();
     if (keys.empty()) syncList();
     else rebuildList(keys);
@@ -301,6 +563,16 @@ void Panel::updatePlot() {
         curves.back().series.title = e.title().toStdString();
         if (!e.curve.visible) curves.back().series = {};   // no time spent on it
     }
+    for (const Entry& e : entries_)
+        for (const Fit& f : e.fits)
+            if (e.shown() && f.visible && f.result) {
+                PlotCurve line{f.line, f.color, CurveStyle::Line};
+                line.width = 1.5;
+                line.smooth = true;
+                line.scalesAxes = false;   // a bad fit would squash the points
+                line.alone = true;
+                curves.push_back(std::move(line));
+            }
     plot_->setCurves(std::move(curves));
     plot_->setSelected(selected());
 }
@@ -337,6 +609,7 @@ void Panel::rebuildList(const std::set<int>& keys) {
     plot_->setSelected(selected());
     syncList();
     updateControls();
+    showFits();
 }
 
 void Panel::syncList() {
@@ -350,6 +623,8 @@ void Panel::syncList() {
             item->setIcon(0, CurveList::swatch(e.curve.color));
             item->setCheckState(0, e.curve.visible ? Qt::Checked : Qt::Unchecked);
         }
+    showFits();
+    emit curvesChanged();
 }
 
 void Panel::itemChanged(QTreeWidgetItem* item) {   // a tick or a name
@@ -393,6 +668,7 @@ void Panel::updateControls() {
     if (!rows.empty()) style_->setCurrentIndex(style_->findData(static_cast<int>(entries_[rows.front()].curve.style)));
     const bool shown = std::any_of(entries_.begin(), entries_.end(),
                                    [](const Entry& e) { return e.curve.visible && e.curve.series.size() > 0; });
+    fit_->setEnabled(shown);
     copy_->setEnabled(shown);
     export_->setEnabled(shown);
     showPoint(-1, -1);
@@ -439,7 +715,7 @@ void Panel::exportCsv() {
 // --- Plugin --------------------------------------------------------------------------
 
 void Plugin::initialize(fv::ui::PluginHost& host) {
-    panel_ = new Panel(host);
+    panel_ = new Panel(host, host.settings(*this));
     QDockWidget* dock = host.addDock(panel_, tr("Plot"), QStringLiteral("plotDock"));
     QAction* action = dock->toggleViewAction();
     action->setText(tr("&Plot"));
