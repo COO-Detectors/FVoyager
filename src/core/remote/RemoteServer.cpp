@@ -720,6 +720,17 @@ void RemoteServer::Impl::handleCommand() {
                 encodeSpectral(a->spectral(fromPb(g.query()), spectralSpec(g)), r.mutable_spectral(), buffers);
             });
             break;
+        case fvpb::Request::kFitCurve:
+            hostCall(env, id, [f = req.fit_curve()](fvpb::Reply& r, std::vector<zmq::message_t>&) {
+                fitCurve(f, r.mutable_curve_fit());
+            });
+            break;
+        case fvpb::Request::kListCurveModels:
+            hostCall(env, id, [](fvpb::Reply& r, std::vector<zmq::message_t>&) {
+                fvpb::CurveModelList* list = r.mutable_curve_models();
+                for (const CurveModel& m : curveModels()) toPb(m, list->add_models());
+            });
+            break;
         case fvpb::Request::kGetAreaStats:
             hostCall(env, id, [a, g = req.get_area_stats()](fvpb::Reply& r, std::vector<zmq::message_t>&) {
                 toPb(a->areaStats(fromPb(g.query()), fromPb(g.roi())), r.mutable_roi_stats());

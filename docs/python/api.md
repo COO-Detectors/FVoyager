@@ -68,6 +68,9 @@ fit together.
 .. autoclass:: fvoyager.Histogram
 .. autoclass:: fvoyager.HistogramFit
 .. autoclass:: fvoyager.ListedFit
+.. autoclass:: fvoyager.CurveFit
+.. autoclass:: fvoyager.CurveModel
+.. autoclass:: fvoyager.CurveParameter
 .. autoclass:: fvoyager.FitModel
 .. autoclass:: fvoyager.FitParameter
 .. autoclass:: fvoyager.Spectrum

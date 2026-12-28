@@ -4,6 +4,7 @@
 // (a second copy of the generated code in another binary would register the
 // descriptors twice).
 
+#include "fv/core/CurveFit.h"
 #include "fv/core/remote/ArrayCodec.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fvoyager/v1/fvoyager.pb.h"
@@ -90,6 +91,9 @@ FrameRaster decodeRaster(const fvpb::RasterReply& reply, std::vector<zmq::messag
 void toPb(const SpectralSpec& spec, fvpb::GetSpectralRequest* out);   // all but the query
 /// Throws RemoteError(BadRequest) for an unknown name.
 SpectralSpec spectralSpec(const fvpb::GetSpectralRequest& request);
+void toPb(const CurveModel& model, fvpb::CurveModel* out);
+/// Does the fit asked for. Throws RemoteError(BadRequest) if it cannot be tried.
+void fitCurve(const fvpb::FitCurveRequest& request, fvpb::CurveFitReply* out);
 void encodeSpectral(const SpectralEstimate& estimate, fvpb::SpectralReply* out, std::vector<zmq::message_t>& buffers);
 SpectralEstimate decodeSpectral(const fvpb::SpectralReply& reply, std::vector<zmq::message_t>& frames, std::size_t first);
 

@@ -17,6 +17,11 @@ add_executable(test_fit test_fit.cpp testing.h)
 target_link_libraries(test_fit PRIVATE fv::core fv::warnings)
 add_test(NAME core.fit COMMAND test_fit)
 
+# Fitting functions, ready-made and typed in, to measured points.
+add_executable(test_curve_fit test_curve_fit.cpp testing.h)
+target_link_libraries(test_curve_fit PRIVATE fv::core fv::warnings)
+add_test(NAME core.curve_fit COMMAND test_curve_fit)
+
 # Fourier transforms of frames and series.
 add_executable(test_fourier test_fourier.cpp testing.h)
 target_link_libraries(test_fourier PRIVATE fv::core fv::warnings)

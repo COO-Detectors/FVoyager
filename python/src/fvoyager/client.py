@@ -671,6 +671,87 @@ class FitModel:
 
 
 @dataclass
+class CurveParameter:
+    """One parameter of a CurveModel."""
+
+    name: str                # as in the formula and in params=
+    label: str               # e.g. "σ"
+    description: str
+    lower: Optional[float]   # the model's own bounds
+    upper: Optional[float]
+
+
+@dataclass
+class CurveModel:
+    """A function Viewer.fit_curve() can fit (Viewer.curve_models())."""
+
+    id: str                  # e.g. "line", as used in model=; "" for a formula typed in
+    name: str
+    description: str
+    formula: str             # in x and the parameters
+    parameters: List[CurveParameter]
+
+    @classmethod
+    def _from_pb(cls, m: "pb.CurveModel") -> "CurveModel":
+        return cls(m.id, m.name, m.description, m.formula, [
+            CurveParameter(p.name, p.label, p.description, p.lower if p.HasField("lower") else None,
+                           p.upper if p.HasField("upper") else None) for p in m.parameters])
+
+
+@dataclass
+class CurveFit:
+    """A function fitted to points (Viewer.fit_curve()). Values, errors
+    (1 sigma; 0 when fixed, NaN when the points do not determine it) and
+    start values are by parameter name; ``fit["b"]`` is the value."""
+
+    model: CurveModel
+    names: List[str]
+    values: Dict[str, float]
+    errors: Dict[str, float]
+    fixed: Dict[str, bool]
+    start: Dict[str, float]
+    covariance: np.ndarray           # in `names` order
+    derived: Dict[str, float]        # e.g. {"FWHM": 9.7}
+    derived_errors: Dict[str, float]
+    errors_known: bool       # yerr was given; if not, `errors` come from the scatter about the curve
+    chi_square: float        # NaN unless errors_known
+    scatter: float           # standard deviation of the points about the curve
+    ndf: int                 # points fitted minus free parameters
+    points: int              # fitted
+    low: float               # x of the first and last of them
+    high: float
+    iterations: int
+    converged: bool
+    message: str             # why it did not converge, or what the points do not determine
+    fitted: np.ndarray       # the curve at each x given, also those not fitted
+    x: np.ndarray            # the curve from low to high, for plotting
+    y: np.ndarray
+
+    def __getitem__(self, name: str) -> float:
+        return self.values[name]
+
+    @property
+    def reduced(self) -> float:
+        """Chi squared per degree of freedom (near 1 for a good fit, if the
+        errors are right); NaN without errors."""
+        return self.chi_square / self.ndf if self.ndf > 0 else float("nan")
+
+    @classmethod
+    def _from_pb(cls, r: "pb.CurveFitReply") -> "CurveFit":
+        model = CurveModel._from_pb(r.model)
+        names = [p.name for p in model.parameters]
+        array = lambda field: np.asarray(field, dtype=np.float64)  # noqa: E731
+        return cls(
+            model=model, names=names, values=dict(zip(names, r.values)), errors=dict(zip(names, r.errors)),
+            fixed=dict(zip(names, r.fixed)), start=dict(zip(names, r.start)),
+            covariance=array(r.covariance).reshape(len(names), len(names)),
+            derived={d.name: d.value for d in r.derived}, derived_errors={d.name: d.error for d in r.derived},
+            errors_known=r.errors_known, chi_square=r.chi_square, scatter=r.scatter, ndf=r.ndf, points=r.points,
+            low=r.low, high=r.high, iterations=r.iterations, converged=r.converged, message=r.message,
+            fitted=array(r.fitted), x=array(r.curve_x), y=array(r.curve_y))
+
+
+@dataclass
 class OverscanLayer:
     """One layer's overscan correction (see Viewer.overscan()). Pixel
     rectangles are (x0, x1, y0, y1), 0-based and inclusive, in the layer's
@@ -2198,6 +2279,68 @@ class Viewer:
             )
             for m in result.get("models", [])
         ]
+
+    def curve_models(self) -> List[CurveModel]:
+        """The ready-made models fit_curve() has, with their parameters."""
+        request = pb.Request()
+        request.list_curve_models.SetInParent()
+        reply, _ = self._call(request)
+        return [CurveModel._from_pb(m) for m in reply.curve_models.models]
+
+    def fit_curve(self, x: Any, y: Any, model: str = "line", *, yerr: Any = None, xerr: Any = None,
+                  range: Tuple[Optional[float], Optional[float]] = (None, None),
+                  params: Optional[Mapping[str, Any]] = None, robust: bool = False) -> CurveFit:
+        """Fits y(x) to points by least squares. Works on a viewer or a
+        server, and changes nothing there.
+
+            v.fit_curve(x, y).values                                # a line: a and b
+            v.fit_curve(x, y, "gauss", yerr=0.1)["sigma"]
+            v.fit_curve(x, y, "a + b*exp(-x/tau)", params={"tau": 5})
+
+        model    an id from curve_models(), or a formula in Image Math's
+                 functions and spelling: every name in it but `x` is a
+                 parameter
+        yerr     each point's standard deviation, or one for all. Without it
+                 the parameters' errors come from the points' scatter
+        xerr     likewise for x; needs yerr
+        range    (low, high) of x to fit; None: no limit
+        params   {name: start value}, or {name: {"value", "fixed", "min",
+                 "max"}}. A formula often needs start values for the
+                 parameters it is not linear in; the others are solved for
+        robust   let points far from the curve count for less
+
+        Points with a NaN are left out. Raises FVoyagerError if the fit
+        cannot be tried; one that does not converge is returned, with
+        `converged` False."""
+        xs, ys = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+        if xs.ndim != 1 or xs.shape != ys.shape:
+            raise ValueError("x and y must be 1-D and of the same length")
+        request = pb.Request()
+        r = request.fit_curve
+        r.model = model
+        r.x.extend(xs.tolist())
+        r.y.extend(ys.tolist())
+        for errors, sent in ((yerr, r.y_error), (xerr, r.x_error)):
+            if errors is not None:
+                sent.extend(np.broadcast_to(np.asarray(errors, dtype=np.float64), xs.shape).tolist())
+        low, high = range
+        if low is not None:
+            r.low = float(low)
+        if high is not None:
+            r.high = float(high)
+        for name, given in (params or {}).items():
+            settings = given if isinstance(given, Mapping) else {"value": given}
+            unknown = set(settings) - {"value", "fixed", "min", "max"}
+            if unknown:
+                raise ValueError(f"unknown setting {sorted(unknown)[0]!r} of parameter {name!r}")
+            spec = r.parameters[name]
+            spec.fixed = bool(settings.get("fixed", False))
+            for key, attribute in (("value", "value"), ("min", "lower"), ("max", "upper")):
+                if settings.get(key) is not None:
+                    setattr(spec, attribute, float(settings[key]))
+        r.robust = robust
+        reply, _ = self._call(request)
+        return CurveFit._from_pb(reply.curve_fit)
 
     def fft(self, **settings: Any) -> Spectrum:
         """The Fourier transform the viewer's FFT panel shows. Settings, if

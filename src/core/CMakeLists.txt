@@ -41,6 +41,8 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/World.h
   include/fv/core/Analysis.h
   include/fv/core/Fit.h
+  include/fv/core/CurveFit.h
+  include/fv/core/Formula.h
   include/fv/core/Fourier.h
   include/fv/core/FrameServer.h
   include/fv/core/Overscan.h
@@ -92,6 +94,7 @@ add_library(fvcore ${_fv_core_type}
   ViewRecord.cpp
   World.cpp
   Analysis.cpp
+  CurveFit.cpp
   Fit.cpp
   Fourier.cpp
   Series.cpp
