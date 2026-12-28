@@ -895,6 +895,18 @@ As written (step 5):
 As written (a profile's expression for the values, asked for 2026-12-26):
 the user wanted Archon's 32-bit HDR words in 16-bit units without the
 Archon plugin.
+- `[split]`, read by `ProfileSplit::of` (2026-12-28): images that hold
+  several outputs in an even grid. `loadFile` reads such an image whole,
+  then puts a layer for each output in its place (`splitLayer`, §7's Split
+  Image), so it is the same for entries, mosaics and files on a server. A
+  `[layout]` is tried on the outputs, by their `OUTNAME`, unless it already
+  placed the images whole; if it does not know them all, they stay where
+  they were in the image. `SourceRef::output` marks a layer as part of its
+  HDU, so it is never taken for the whole of it (*Add to Targets* does not
+  link it to the file) and Split Image does not split it again by itself.
+  Such files are not shown before they are read (`planMosaic`), and images
+  read in parts are left whole. Not yet: outputs of unequal size, which
+  would need each block listed.
 - `[values] expression = "x / 65536"`, read by `ProfileValues::of`, which
   compiles it, so a bad one is reported with where it is wrong.
 - `math::PixelExpression` (`ImageMath.h`): Image Math's parser and kernel
@@ -2513,7 +2525,11 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     axis (forward, backward, alternating); layers get a `ScanOrder` only if
     both are known, rather than a guessed corner. `outputHeader` drops what
     describes the whole image: `*SEC` sections, NAXIS1/2 and world
-    coordinates (which could be shifted for each output instead, if wanted).
+    coordinates. `outputWorld` gives those for the output's pixels: CRPIX
+    moved, and for a mirrored axis the column of CD or PC (else CDELT)
+    negated; none for lookup-table distortions, or for a mirrored output
+    with SIP or CROTA. `splitLayer` does all of it for a layer, for the
+    panel and for profiles (§3).
   - *The plugins' side* (`fv/ui/plugin/ImageSplitter.h`): what is split
     (the image shown; while the result is shown, the one it was made from),
     the target, the outlines and *Split again*.
@@ -4100,7 +4116,8 @@ For 1.0 (each is described in §12 unless another section is named):
 - *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*
   (written, 2026-12-28); several named fits on one
   histogram (written, 2026-12-28); splitting an image into its
-  outputs (by a grid: written, 2026-12-28; by a profile: next); fits of y against x by a model or a formula (one series at a
+  outputs (by a grid or a profile: written, 2026-12-28; not yet tried on
+  a real file); fits of y against x by a model or a formula (one series at a
   time; written, 2026-12-28);
   what is left of instrument profiles: the plugin parts and instrument
   plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
@@ -5130,7 +5147,8 @@ Steps:
     - *The plugins (written):* Split Image, and Archon on the same code,
       which keeps its own panel for the `.acf` and the tap list (decided),
       with its gains, offsets and HDR conversion.
-    - *Next:* profiles that split. Then CCD Regions handing the corners set by hand to the layers,
+    - *Profiles that split (written, 2026-12-28):* `[split]`, §3.
+    - *Next:* CCD Regions handing the corners set by hand to the layers,
       as profiles do, so that cut lines follow them.
     - Not at first: images on a server.
   - **Compositing several images (big, future):** layers from different

@@ -82,7 +82,11 @@ void ImageSplitter::recall() {
     if (last.isEmpty()) return;
     // After the window has finished showing the entry: splitting shows another image.
     QTimer::singleShot(0, this, [this, entry, last] {
-        if (memory_.entry() == entry) emit again(last);   // else moved on meanwhile
+        const std::vector<fv::Layer>& layers = host_.frame().layers();
+        const bool whole = std::all_of(layers.begin(), layers.end(),
+                                       [](const fv::Layer& l) { return l.source.output.empty(); });
+        // Else moved on meanwhile, or its profile has split it by now.
+        if (memory_.entry() == entry && whole) emit again(last);
     });
 }
 

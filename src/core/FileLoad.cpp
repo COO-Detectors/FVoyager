@@ -1,7 +1,9 @@
 #include "fv/core/FileLoad.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImageMath.h"
+#include "fv/core/ImageSplit.h"
 #include "fv/core/Layout.h"
 #include "fv/core/ProfileLayout.h"
 #include "fv/core/Trim.h"
@@ -16,6 +18,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <iterator>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -84,6 +87,69 @@ void labelLayers(Frame& frame, const Profile& profile, const std::vector<io::Ima
     }
 }
 
+/// The profile's `[split]`; nullopt also if it cannot be used, which is noted.
+std::optional<ProfileSplit> splitOf(const Profile& profile, Notes& notes) {
+    try {
+        return ProfileSplit::of(profile);
+    } catch (const std::exception& e) {
+        notes.push_back(std::string("not split into its outputs: ") + e.what());
+        return std::nullopt;
+    }
+}
+
+/// Puts a layer for each output in the place of the images the profile
+/// splits, where they were. Images it cannot split stay as they are, which
+/// is noted. Whether any was split.
+bool splitImages(Frame& frame, const ProfileSplit& split, const ProfileLayout* layout, Notes& notes) {
+    const bool several = frame.layers().size() > 1;
+    std::vector<Layer> out;
+    bool any = false;
+    std::string problem;
+    for (Layer& layer : frame.layers()) {
+        std::vector<Layer> pieces;
+        if (split.applies(layer.metadata()) &&
+            !(layout && layout->excluded({&layer.metadata(), layer.width(), layer.height(), nullptr}))) {
+            try {
+                if (!layer.document) throw Failure("it is too large to hold in memory");
+                pieces = splitLayer(layer, split.grid, several ? layer.name : std::string());
+            } catch (const std::exception& e) {
+                if (problem.empty()) problem = (several ? layer.name + " " : std::string()) + "not split into its outputs: " + e.what();
+            }
+        }
+        if (pieces.empty()) {
+            out.push_back(std::move(layer));
+            continue;
+        }
+        any = true;
+        std::move(pieces.begin(), pieces.end(), std::back_inserter(out));
+    }
+    frame.layers() = std::move(out);
+    if (!problem.empty()) notes.push_back(std::move(problem));
+    return any;
+}
+
+/// Places the frame's layers by the profile's layout, if it knows them all.
+void placeOutputs(Frame& frame, const ProfileLayout& layout, const std::vector<io::ImageFile*>& files) {
+    std::map<std::string, Metadata> primaries;
+    for (io::ImageFile* f : files)
+        if (auto header = primaryHeader(*f)) primaries[f->path()] = std::move(*header);
+    std::vector<LayoutInput> inputs;
+    for (const Layer& layer : frame.layers()) {
+        const auto p = primaries.find(layer.source.path);
+        inputs.push_back({&layer.metadata(), layer.width(), layer.height(), p != primaries.end() ? &p->second : nullptr});
+    }
+    const auto placed = layout.place(inputs);
+    if (!placed) return;
+    for (std::size_t i = 0; i < placed->size(); ++i) {
+        Layer& layer = frame.layers()[i];
+        layer.toFrame = (*placed)[i].toFrame;
+        layer.crop = (*placed)[i].crop;
+        layer.scan = (*placed)[i].scan;
+        layer.ccd = (*placed)[i].ccd;
+    }
+    frame.setLayoutName(layout.name());
+}
+
 struct LoadedMosaic {
     Frame frame;
     std::optional<ProfileWorld> world;
@@ -101,27 +167,29 @@ LoadedMosaic loadMosaic(const std::vector<io::ImageFile*>& files, const Profile*
     const std::vector<std::shared_ptr<ILayoutProvider>> fallback = {std::make_shared<DetsecLayout>(ignoredSections),
                                                                     std::make_shared<GridLayout>()};
     std::vector<std::shared_ptr<ILayoutProvider>> providers = fallback;
-    std::string profileLayout;
+    std::shared_ptr<ProfileLayout> layout;
     io::LeaveOut leaveOut;   // what the profile says is no image of the detector
     if (profile) {
         try {
             if (ProfileLayout::hasLayout(*profile)) {
-                auto layout = std::make_shared<ProfileLayout>(*profile);
+                layout = std::make_shared<ProfileLayout>(*profile);
                 layout->setTrimmed(!untrimmed);
-                profileLayout = layout->name();
                 providers.insert(providers.begin(), layout);
                 leaveOut = [layout](const LayoutInput& input) { return layout->excluded(input); };
             }
             out.world = profileWorld(*profile);
         } catch (const std::exception& e) {
             providers = fallback;
+            layout.reset();
             leaveOut = {};
             out.world.reset();
             notes.push_back("profile " + profile->name() + " not used: " + e.what());
             profile = nullptr;
         }
     }
-    bool inParts = false;   // a layer too large to hold
+    const std::optional<ProfileSplit> split = profile ? splitOf(*profile, notes) : std::nullopt;
+    plan = plan && !split;   // cut up once they are read
+    bool inParts = false;    // a layer too large to hold
     for (io::ImageFile* f : files)
         for (int hdu : io::mosaicHdus(*f)) inParts = inParts || io::readsInParts(*f, hdu);
     std::optional<Frame> planned;
@@ -134,8 +202,11 @@ LoadedMosaic loadMosaic(const std::vector<io::ImageFile*>& files, const Profile*
         if (!plan) readNow(*planned, files);
     }
     out.frame = planned ? std::move(*planned) : io::loadMosaic(files, providers, leaveOut);
-    if (profile && !profileLayout.empty()) {
-        if (out.frame.layoutName() != profileLayout) {
+    if (split && splitImages(out.frame, *split, layout.get(), notes) && layout &&
+        out.frame.layoutName() != layout->name())
+        placeOutputs(out.frame, *layout, files);
+    if (profile && layout) {
+        if (out.frame.layoutName() != layout->name()) {
             if (out.world && !out.world->fixed) out.world->map.reset();
             notes.push_back("profile " + profile->name() + " does not fit this file");
         } else if (untrimmed && out.world && out.world->map) {
@@ -184,6 +255,43 @@ Frame entryFrame(io::ImageFile& file, int hdu, const Profile* profile) {
         // A malformed profile, or an unreadable primary header: no readout.
     }
     return frame;
+}
+
+/// Splits one entry shown on its own into its outputs if the profile says
+/// so, placed by its layout if that knows them, and labels them. The focal
+/// plane they are then placed in, if any.
+std::optional<ProfileWorld> splitEntry(Frame& frame, io::ImageFile& file, const Profile& profile, bool untrimmed,
+                                       Notes& notes) {
+    const std::optional<ProfileSplit> split = splitOf(profile, notes);
+    if (!split) return std::nullopt;
+    std::optional<ProfileLayout> layout;
+    std::optional<ProfileWorld> world;
+    try {
+        if (ProfileLayout::hasLayout(profile)) {
+            layout.emplace(profile);
+            layout->setTrimmed(!untrimmed);
+        }
+        world = profileWorld(profile);
+    } catch (const std::exception& e) {
+        layout.reset();
+        notes.push_back("the profile's layout was not used: " + std::string(e.what()));
+    }
+    const bool known = frame.layers().front().scan.has_value();   // whole, it is one of the layout's outputs
+    if (!splitImages(frame, *split, layout ? &*layout : nullptr, notes)) return std::nullopt;
+    if (layout) placeOutputs(frame, *layout, {&file});
+    try {
+        labelLayers(frame, profile, {&file});
+    } catch (const std::exception& e) {
+        notes.push_back(std::string("layer labels not used: ") + e.what());
+    }
+    const bool placed = layout && frame.layoutName() == layout->name();
+    if (layout && !placed && !known) notes.push_back("profile " + profile.name() + " does not fit this file");
+    if (!placed || !world) return std::nullopt;   // shown as it would be whole: its header's coordinates
+    if (untrimmed && !world->fixed && world->map) {
+        world->map.reset();
+        notes.emplace_back("outputs shown whole and spread apart, so no focal-plane coordinates");
+    }
+    return world;
 }
 
 /// The profile's `[values]` expression put through `frame`'s pixels (those
@@ -304,6 +412,11 @@ LoadedFile loadFile(const LoadContext& context, const LoadRequest& request, std:
         // the Table panel show it.
         if (entry.hasImageData()) out.frame = entryFrame(file, *out.hdu, profile);
         out.file = file.path();
+        if (profile && !out.frame.empty()) {
+            Notes said;
+            world = splitEntry(out.frame, file, *profile, context.choicesFor(file.path()).untrimmed, said);
+            for (const std::string& note : said) notes.push_back(shownName(file) + ": " + note);
+        }
         if (io::mosaicHdus(file).size() > 1)
             out.name += "[" + (entry.extName.empty() ? std::to_string(*out.hdu) : entry.extName) + "]";
         ignoredSections = ignoredBy(profile, fileName, notes);

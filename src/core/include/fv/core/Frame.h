@@ -20,8 +20,10 @@ namespace fv {
 struct FV_CORE_EXPORT SourceRef {
     std::string path;
     int hdu = -1;
+    /// The layer holds this output of the image only (splitLayer()); empty: all of it.
+    std::string output = {};
 
-    /// e.g. "file.fits[3]"
+    /// e.g. "file.fits[3]", "file.fits[3] out2"
     std::string displayName() const;
     friend bool operator==(const SourceRef&, const SourceRef&) = default;
 };

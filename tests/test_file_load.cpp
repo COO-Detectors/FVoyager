@@ -267,6 +267,126 @@ void testSeveralFiles() {
     FV_CHECK(out.frame.layoutName() == "Two outputs" && out.frame.layers().size() == 2 && notes.empty());
 }
 
+// An image that holds several outputs: a layer for each.
+const char* const kSplitProfile = R"(
+version = 1
+id = "split"
+name = "Two in one"
+[match]
+header.INSTRUME = "TWOAMP"
+[split]
+columns = 2
+x_order = "alternate"
+y_order = "forward"
+names = "o{n}"
+images = ["AMP*"]
+[labels]
+layer = "{EXTNAME:AMP*}-{OUTNAME}"
+[values]
+expression = "x / 2"
+[defaults]
+hidden = ["*o2"]
+)";
+
+/// Its outputs placed on a detector, one pixel of prescan each.
+const char* const kSplitLayout = R"(
+[detector_types.t]
+size = [4, 3]
+pitch_um = 10
+outputs.o1 = { columns = [0, 1], serial_prescan = 1 }
+outputs.o2 = { columns = [2, 3], corner = "bottom-right", serial_prescan = 1 }
+[layout]
+detector = "{INSTRUME}"
+output = "{OUTNAME}"
+[layout.detectors]
+TWOAMP = { type = "t" }
+)";
+
+void testSplitEntry() {
+    io::FitsFile file = io::FitsFile::open(writeFile("one.fits", {{"AMPA", 100}}));
+    std::vector<std::string> notes;
+    LoadContext c = context({kSplitProfile});
+    const LoadedFile out = loadFile(c, {{&file}, {}, nullptr, true}, notes);
+    FV_CHECK(notes.empty() && out.hdu == 1 && out.name == "one" && out.profile.id == "split");
+    FV_CHECK(out.frame.layers().size() == 2);
+    if (out.frame.layers().size() != 2) return;
+    const Layer& a = out.frame.layers()[0];
+    const Layer& b = out.frame.layers()[1];
+    FV_CHECK(a.name == "o1" && b.name == "o2" && b.label == "A-o2");
+    FV_CHECK(b.source.output == "o2" && b.source.hdu == 1 && b.source.displayName() == "one.fits[1] o2");
+    FV_CHECK((a.scan == ScanOrder{}) && (b.scan == ScanOrder{}) && !a.ccd);
+    // Each starts with the pixel read first, and is where it was.
+    FV_CHECK_NEAR(pixel(a, 0, 1), 110.0 / 2, 1e-6);
+    FV_CHECK_NEAR(pixel(b, 0, 1), 115.0 / 2, 1e-6);
+    FV_CHECK(b.toFrame.apply(0, 1) == std::pair(5.0, 1.0) && b.toFrame.apply(2, 0) == std::pair(3.0, 0.0));
+    FV_CHECK(out.start.visible && out.start.visible->at("o1") && !out.start.visible->at("o2"));
+    FV_CHECK(!out.start.settings.world);
+
+    // No profile: whole.
+    c.choices[file.path()].profile = "";
+    FV_CHECK(loadFile(c, {{&file}, {}, nullptr, false}, notes).frame.layers().size() == 1 && notes.empty());
+}
+
+void testSplitMosaic() {
+    io::FitsFile file = io::FitsFile::open(writeFile("two.fits", kExposure));
+    std::vector<std::string> notes;
+    const LoadedFile out = loadFile(context({kSplitProfile}), {{&file}, {}, nullptr, true}, notes);
+    std::string names;
+    for (const Layer& l : out.frame.layers()) names += l.name + ",";
+    FV_CHECK(names == "AMPA o1,AMPA o2,AMPB o1,AMPB o2,RAW," && notes.empty() && !out.hdu);
+    const LoadedFile none = loadFile(context({"version = 1\nid = \"n\"\n"}), {{&file}, {}, nullptr, false}, notes);
+    const Bounds x = out.frame.bounds(), y = none.frame.bounds();
+    FV_CHECK(x.xMin == y.xMin && x.xMax == y.xMax && x.yMin == y.yMin && x.yMax == y.yMax);
+    // One of the images on its own is split too.
+    const LoadedFile entry = loadFile(context({kSplitProfile}), {{&file}, 2, nullptr, false}, notes);
+    FV_CHECK(entry.frame.layers().size() == 2 && entry.name == "two[AMPB]");
+    FV_CHECK(loadFile(context({kSplitProfile}), {{&file}, 3, nullptr, false}, notes).frame.layers().size() == 1);
+}
+
+void testSplitLayout() {
+    io::FitsFile file = io::FitsFile::open(writeFile("one.fits", {{"AMPA", 100}}));
+    std::vector<std::string> notes;
+    LoadContext c = context({std::string(kSplitProfile) + kSplitLayout});
+    const LoadedFile out = loadFile(c, {{&file}, {}, nullptr, false}, notes);
+    FV_CHECK(notes.empty() && out.frame.layoutName() == "Two in one" && out.frame.layers().size() == 2);
+    if (out.frame.layers().size() != 2) return;
+    const Layer& b = out.frame.layers()[1];
+    FV_CHECK((b.crop == PixelRect{1, 2, 0, 2}) && b.ccd && b.ccd->serialPrescan == 1);
+    FV_CHECK(b.toFrame.apply(1, 0) == std::pair(3.0, 0.0));
+    FV_CHECK(out.start.settings.world && out.start.settings.world->profile);
+    c.choices[file.path()].untrimmed = true;
+    const LoadedFile whole = loadFile(c, {{&file}, {}, nullptr, false}, notes);
+    FV_CHECK(!whole.frame.layers()[0].crop && !whole.start.settings.world && mentions(notes, "spread apart"));
+    notes.clear();
+
+    // A mosaic whose images are not all known: in place, and said.
+    io::FitsFile two = io::FitsFile::open(writeFile("two.fits", kExposure));
+    std::string odd = std::string(kSplitProfile) + kSplitLayout;
+    odd.replace(odd.find("outputs.o2"), 10, "outputs.o3");
+    const LoadedFile in = loadFile(context({odd}), {{&two}, {}, nullptr, false}, notes);
+    FV_CHECK(in.frame.layers().size() == 5 && mentions(notes, "does not fit this file") && !in.start.settings.world);
+    notes.clear();
+    const LoadedFile one = loadFile(context({odd}), {{&file}, {}, nullptr, false}, notes);
+    FV_CHECK(one.frame.layers().size() == 2 && mentions(notes, "does not fit this file") && !one.start.settings.world);
+}
+
+void testSplitProblems() {
+    io::FitsFile file = io::FitsFile::open(writeFile("one.fits", {{"AMPA", 100}}));
+    const auto loaded = [&](const std::string& from, const std::string& to, const std::string& note) {
+        std::string text = kSplitProfile;
+        text.replace(text.find(from), from.size(), to);
+        std::vector<std::string> notes;
+        const LoadedFile out = loadFile(context({text}), {{&file}, {}, nullptr, false}, notes);
+        return out.frame.layers().size() == 1 && notes.size() == 1 && mentions(notes, note);
+    };
+    FV_CHECK(loaded("columns = 2", "columns = 4", "do not divide into 4"));
+    FV_CHECK(loaded("columns = 2", "columns = 1", "needs columns or rows"));
+    FV_CHECK(loaded("columns = 2", "columns = 2.5", "whole number"));
+    FV_CHECK(loaded("columns = 2", "column = 2", "unknown setting \"column\""));
+    FV_CHECK(loaded("\"alternate\"", "\"sideways\"", "x_order must be"));
+    FV_CHECK(loaded("[\"AMP*\"]", "\"AMP*\"", "images must be a list"));
+}
+
 // Files opened on a server: by the profiles a viewer sends, or its own.
 void testOnServer() {
     using namespace fv::remote;
@@ -375,6 +495,14 @@ void testOnServer() {
     FV_CHECK(errorOf([&] { open(command); }));
     FV_CHECK(open({}).profile->id == "two");   // as it was
 
+    // Images split into their outputs, on the server.
+    command = {};
+    command.profiles = std::vector<std::string>{kSplitProfile};
+    s = open(command);
+    FV_CHECK(s.layers.size() == 5 && s.layers[1] == "AMPA o2");
+    FV_CHECK(client.geometry("two.fits")[1].scan == ScanOrder{});
+    for (const LayerData& d : client.data("two.fits", "AMPA o2")) FV_CHECK_NEAR(d.image.At(0, 1).As<double>(), 57.5, 1e-6);
+
     // A bad profile is said; the server's own are for those who send none.
     command = {};
     command.profiles = std::vector<std::string>{"nonsense"};
@@ -397,6 +525,10 @@ int main() {
     fv::test::run("what was chosen by hand", testChoices);
     fv::test::run("what could not be used", testProblems);
     fv::test::run("several files", testSeveralFiles);
+    fv::test::run("an image split into its outputs", testSplitEntry);
+    fv::test::run("a mosaic of images split", testSplitMosaic);
+    fv::test::run("split and placed by a layout", testSplitLayout);
+    fv::test::run("what could not be split", testSplitProblems);
     fv::test::run("on a server", testOnServer);
     std::error_code ec;
     fs::remove_all(tempDir(), ec);

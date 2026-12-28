@@ -187,6 +187,46 @@ pitch_um = 15                    # one frame pixel (default: the types' pitch)
   pixels, the profile doesn't apply and the DETSEC or grid layout is
   used instead; the status bar says so.
 
+### `[split]`: several outputs in one image
+
+Some files keep all of a detector's outputs in one image: the amplifiers of
+a CCD, or the channels of an infrared detector. `[split]` opens such an
+image with a layer for each, as the
+[Split Image panel](plugins/split.md) would, so histograms, fits, cut lines and
+Overscan work per output from the start. The outputs must divide the image evenly.
+
+```toml
+[split]
+columns = 32                     # outputs across
+rows = 1                         # and up; each is 1 if left out
+x_order = "alternate"            # the side each is read from: forward (left), backward (right),
+y_order = "forward"              #   alternate or alternate_backward; forward in y is from the bottom
+fast_axis = "x"                  # or "y": the way the lines run
+names = "out{n}"                 # {n} counts along the rows from the bottom left; or {column}, {row}
+images = ["SCI*"]                # EXTNAME globs of the images to split; default: every image
+```
+
+- Without `x_order` and `y_order` the outputs are split, but the corner
+  each is read from is not known.
+- The layers are named as `names` says, after the image's own name when
+  the file has several ("SCI1 out3"). They are drawn where they were in the image.
+- Each layer has a header of its own, with the output's name in `OUTNAME`,
+  which `[layout]` and `[labels]` can use. A `[layout]` places the outputs and
+  hides their prescans and overscans. The outputs are in readout order, so they need no
+  `columns_reversed` or `rows_reversed`:
+
+  ```toml
+  [layout]
+  detector = "{INSTRUME}"
+  output = "{OUTNAME}"           # out1, out2, ... in [detector_types.<name>]
+  ```
+
+- Images that `[layout]` leaves out with `exclude` are not split.
+- An image that does not divide evenly, or is too large to hold in memory,
+  is shown whole, and the status bar says so.
+- To see the image whole, choose *None* in Image ▸ Profile.
+- A large file is shown once it is read and split, not image by image.
+
 ### `[world]`: coordinates
 
 A profile that places detectors gives focal-plane coordinates in mm.

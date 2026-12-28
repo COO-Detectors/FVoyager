@@ -6,10 +6,13 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <set>
 #include <string_view>
 #include <type_traits>
 
@@ -191,6 +194,140 @@ Metadata outputHeader(const Metadata& header) {
         const bool section = r.key.ends_with("SEC") && r.value.find('[') != std::string::npos;
         if (section || r.key == "NAXIS1" || r.key == "NAXIS2" || isWorldKeyword(r.key)) continue;
         out.append(r);
+    }
+    return out;
+}
+
+namespace {
+
+/// A keyword for a pixel axis of a world coordinate system: CRPIX2A is
+/// {"CRPIX", 0, 2, "A"}, CD1_2 {"CD", 1, 2, ""}.
+struct AxisKey {
+    std::string_view name;
+    int world = 0, pixel = 0;
+    std::string alternate;
+};
+
+std::optional<AxisKey> axisKey(std::string_view key) {
+    static constexpr std::string_view kNames[] = {"CRPIX", "CDELT", "CROTA", "CD", "PC"};
+    for (std::string_view name : kNames) {
+        if (!key.starts_with(name)) continue;
+        const char* at = key.data() + name.size();
+        const char* const end = key.data() + key.size();
+        AxisKey out{name, 0, 0, {}};
+        const auto first = std::from_chars(at, end, out.pixel);
+        if (first.ec != std::errc{}) continue;
+        at = first.ptr;
+        if (name == "CD" || name == "PC") {
+            if (at == end || *at != '_') continue;
+            out.world = out.pixel;
+            const auto second = std::from_chars(at + 1, end, out.pixel);
+            if (second.ec != std::errc{}) continue;
+            at = second.ptr;
+        }
+        out.alternate.assign(at, end);
+        return out;
+    }
+    return std::nullopt;
+}
+
+std::string numberText(double v) {
+    std::array<char, 32> text{};
+    const auto end = std::to_chars(text.data(), text.data() + text.size(), v).ptr;
+    std::string out(text.data(), end);
+    for (char& c : out)
+        if (c == 'e') c = 'E';
+    return out;
+}
+
+} // namespace
+
+std::vector<MetadataRecord> outputWorld(const Metadata& header, const SplitOutput& o) {
+    const bool flipped = o.flipX || o.flipY;
+    std::vector<MetadataRecord> out;
+    std::set<std::string> alternates, withCd, withPc;   // the letter of each system
+    for (const MetadataRecord& r : header.records()) {
+        if (r.key.starts_with("CPDIS") || r.key.starts_with("D2IM")) return {};
+        if (flipped && (r.key == "A_ORDER" || r.key == "B_ORDER")) return {};
+        if (r.key.starts_with("LTV") || r.key.starts_with("LTM") || !isWorldKeyword(r.key)) continue;
+        out.push_back(r);
+        if (const auto k = axisKey(r.key)) {
+            if (flipped && k->name == "CROTA" && header.number(r.key).value_or(0.0) != 0.0) return {};
+            if (k->name == "CD") withCd.insert(k->alternate);
+            if (k->name == "PC") withPc.insert(k->alternate);
+        }
+        if (r.key.starts_with("CTYPE") || r.key.starts_with("CRVAL") || r.key.starts_with("CRPIX")) {
+            const std::size_t digits = r.key.find_first_not_of("0123456789", 5);
+            alternates.insert(digits == std::string::npos ? std::string() : r.key.substr(digits));
+        }
+    }
+    if (alternates.empty()) return {};
+
+    // Sets a keyword, or adds it where its default would no longer do.
+    const auto set = [&](const std::string& key, double value) {
+        const auto it = std::find_if(out.begin(), out.end(), [&](const MetadataRecord& r) { return r.key == key; });
+        if (it != out.end()) it->value = numberText(value);
+        else out.push_back({key, numberText(value), ""});
+    };
+    for (const std::string& a : alternates)
+        for (const int axis : {1, 2}) {
+            const std::string n = std::to_string(axis);
+            const bool flip = axis == 1 ? o.flipX : o.flipY;
+            const auto start = static_cast<double>(axis == 1 ? o.x0 : o.y0);
+            const auto size = static_cast<double>(axis == 1 ? o.width : o.height);
+            // Pixel p of the output (from 1) is start + p of the image, or start + size + 1 - p.
+            const double at = header.number("CRPIX" + n + a).value_or(0.0);
+            set("CRPIX" + n + a, flip ? start + size + 1.0 - at : at - start);
+            if (!flip) continue;
+            const bool matrix = withCd.contains(a) || withPc.contains(a);
+            if (!matrix) {
+                set("CDELT" + n + a, -header.number("CDELT" + n + a).value_or(1.0));
+                continue;
+            }
+            const std::string_view name = withCd.contains(a) ? "CD" : "PC";
+            const std::string diagonal = "PC" + n + "_" + n + a;
+            if (name == "PC" && !header.find(diagonal)) set(diagonal, 1.0);   // its default
+            for (MetadataRecord& r : out)
+                if (const auto k = axisKey(r.key); k && k->name == name && k->pixel == axis && k->alternate == a)
+                    r.value = numberText(-(header.number(r.key).value_or(r.key == diagonal ? 1.0 : 0.0)));
+        }
+    return out;
+}
+
+std::vector<Layer> splitLayer(const Layer& layer, const SplitGrid& grid, const std::string& prefix, bool readoutOrder) {
+    if (!layer.document) throw InvalidInput("the image's pixels are not here");
+    const Metadata header = outputHeader(layer.metadata());
+    std::vector<Layer> out;
+    for (const SplitOutput& o : splitGrid(grid, layer.width(), layer.height())) {
+        Layer piece;
+        if (layer.crop) {   // in the output's pixels
+            const PixelRect shown = layer.crop->intersected({o.x0, o.x0 + o.width - 1, o.y0, o.y0 + o.height - 1});
+            if (shown.empty()) continue;
+            const auto along = [](long long a, long long b, long long start, long long size, bool flip) {
+                return flip ? std::pair{start + size - 1 - b, start + size - 1 - a} : std::pair{a - start, b - start};
+            };
+            const auto [x0, x1] = along(shown.x0, shown.x1, o.x0, o.width, o.flipX);
+            const auto [y0, y1] = along(shown.y0, shown.y1, o.y0, o.height, o.flipY);
+            piece.crop = PixelRect{x0, x1, y0, y1};
+        }
+        piece.name = prefix.empty() ? o.name : prefix + " " + o.name;
+        piece.source = layer.source;
+        piece.source.output = o.name;
+        piece.toFrame = layer.toFrame * outputPlacement(o, readoutOrder);
+        piece.visible = layer.visible;
+        piece.ignoredSections = layer.ignoredSections;
+        piece.scan = grid.scan();
+        Metadata m = header;
+        for (MetadataRecord& r : outputWorld(layer.metadata(), o)) m.append(std::move(r));
+        m.append({"OUTNAME", o.name, "detector output"});
+        m.append({"OUTBLOCK", o.section(), "the output's pixels in the image it was split from"});
+        m.append({"OUTFLIPX", o.flipX ? "T" : "F", "read from the right of its block"});
+        m.append({"OUTFLIPY", o.flipY ? "T" : "F", "read from the top of its block"});
+        m.append({"OUTSRC", layer.document->displayName(), "the image the output was split from"});
+        Provenance from = layer.document->provenance();
+        from.hduName = piece.name;
+        piece.document = std::make_shared<ImageDocument>(cutOutput(*layer.document, o), std::move(m), std::move(from));
+        out.push_back(std::move(piece));
     }
     return out;
 }

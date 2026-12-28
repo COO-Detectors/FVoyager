@@ -1791,7 +1791,7 @@ void MainWindow::addLayersToTargets(const std::vector<std::size_t>& layers) {
         frame.layers() = {layer};   // placed where it was, so its ROIs still fit
         remote::FileTarget from;
         QString name;
-        if (!layer.source.path.empty() && layer.source.hdu >= 0) {
+        if (!layer.source.path.empty() && layer.source.hdu >= 0 && layer.source.output.empty()) {
             // A file's HDU: linked to it, as Duplicate Target on that HDU would be.
             from.file = layer.source.path;
             from.hdu = layer.source.hdu;
@@ -3191,7 +3191,8 @@ void MainWindow::reloadProfiles(bool relayout) {
 
     if (!relayout) return;
     if (const remote::Target* t = shownFileTarget()) {
-        if (!t->fileHdu) relayoutShown(/*forgetView=*/false);
+        // An entry too: the profile may split it into its outputs, or no longer.
+        if (!t->fileHdu || !t->profile.id.empty()) relayoutShown(/*forgetView=*/false);
     } else if (const Mirror* m = displayedFileMirror(); m && !m->hdu) {   // its server has the old ones
         reopenMirror(QString::fromStdString(remote_->displayedTarget()->name), std::nullopt);
     }
