@@ -1,7 +1,8 @@
 #pragma once
-// The fit range drawn on a histogram plot: a shaded band between two
-// draggable edges, and Pick Range (two clicks, either side of a peak).
-// Used on the Histogram panel's plot and the Fit dialog's.
+// A range of x drawn on a plot, as fits use: a shaded band between two
+// draggable edges, and picking it with two clicks, either side of a peak.
+
+#include "fv/ui/export.h"
 
 #include <QObject>
 
@@ -12,11 +13,11 @@ class QwtPlot;
 class QwtPlotMarker;
 class QwtPlotZoneItem;
 
-namespace fv::plugins::histogram {
+namespace fv::ui {
 
-using FitRangeValue = std::pair<double, double>;   ///< low, high
+using PlotRange = std::pair<double, double>;   ///< low, high
 
-class RangeOverlay : public QObject {
+class FV_UI_EXPORT RangeOverlay : public QObject {
     Q_OBJECT
 
 public:
@@ -26,7 +27,7 @@ public:
     explicit RangeOverlay(QwtPlot* plot);
 
     /// The range shown; none hides it. Does not replot.
-    void setRange(const std::optional<FitRangeValue>& range);
+    void setRange(const std::optional<PlotRange>& range);
     bool picking() const { return picking_; }
 
 public slots:
@@ -54,10 +55,10 @@ private:
     QwtPlotZoneItem* zone_;
     QwtPlotMarker* edges_[2];
     QwtPlotMarker* first_;   ///< the first click of a pick
-    std::optional<FitRangeValue> range_;
+    std::optional<PlotRange> range_;
     bool picking_ = false;
     std::optional<double> firstClick_;
     int dragging_ = -1;
 };
 
-} // namespace fv::plugins::histogram
+} // namespace fv::ui

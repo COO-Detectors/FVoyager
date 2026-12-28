@@ -7,12 +7,13 @@
 // results to copy or export. The panel keeps the settings and the result.
 
 #include "fv/core/Fit.h"
+#include "fv/ui/FitWidgets.h"
+#include "fv/ui/PlotRange.h"
 #include "fv/ui/SeriesPlot.h"
 
 #include <QColor>
 #include <QDialog>
 #include <QString>
-#include <qwt_scale_map.h>
 
 #include <vector>
 
@@ -21,16 +22,12 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
-class QTableWidget;
 class QToolButton;
 
 namespace fv::plugins::histogram {
 
 class Panel;
-class RangeOverlay;
 
-/// "4.123 ± 0.031": the value to the error's second significant figure.
-QString formatFitValue(double value, double error);
 /// "D/ndf" (Poisson) or "χ²/ndf".
 QString fitStatisticLabel(fv::FitStatistic statistic);
 /// One line: the free parameters with errors, then the statistic per ndf.
@@ -53,19 +50,11 @@ class FitDialog : public QDialog {
 public:
     explicit FitDialog(Panel& panel, QWidget* parent = nullptr);
 
-protected:
-    /// The residual plot's own navigation: vertical only (x follows the plot above).
-    bool eventFilter(QObject* watched, QEvent* event) override;
-
 private:
-    enum Column { Name, Start, Fixed, Lower, Upper, Value, Error, Columns };
-
     void syncControls();      ///< from the panel's fit settings
     void readControls();      ///< into the panel's fit settings
-    void fillTable();         ///< rows for the model's parameters
     void updateResults();     ///< result columns, text and curves
     void updatePlot();        ///< bins, start curve, fit, residuals
-    void setResidualRange(double low, double high);   ///< zoomed by the user
     void guess();
     void useResults();
     void clearParameters();
@@ -85,20 +74,13 @@ private:
     QLineEdit* low_ = nullptr;
     QLineEdit* high_ = nullptr;
     QToolButton* pick_ = nullptr;
-    QTableWidget* table_ = nullptr;
+    fv::ui::FitParameterTable* table_ = nullptr;
     QPlainTextEdit* results_ = nullptr;
     QLabel* status_ = nullptr;
 
     fv::ui::SeriesPlot* plot_ = nullptr;
-    fv::ui::SeriesPlot* residualPlot_ = nullptr;
-    RangeOverlay* overlay_ = nullptr;
-
-    // The residual plot's vertical zoom; unzoomed it is symmetric and automatic.
-    bool residualZoomed_ = false;
-    Qt::MouseButton residualButton_ = Qt::NoButton;   ///< dragging with it
-    double residualPress_ = 0.0;                      ///< pixel y where the drag began
-    double residualLow_ = 0.0, residualHigh_ = 0.0;   ///< the range when it began
-    QwtScaleMap residualMap_;                         ///< the y map when it began
+    fv::ui::ResidualPlot* residualPlot_ = nullptr;
+    fv::ui::RangeOverlay* overlay_ = nullptr;
 };
 
 } // namespace fv::plugins::histogram

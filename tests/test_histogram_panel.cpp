@@ -554,7 +554,7 @@ int main(int argc, char** argv) {
         FV_CHECK(fit["low"].toDouble() >= 89.0 && fit["high"].toDouble() <= 111.0);
         f.view->setLevels({95.0, 105.0});
         f.json({{"fit_range", "levels"}});
-        FV_CHECK(f.panel->fitSettings().range == FitRangeValue(95.0, 105.0));
+        FV_CHECK(f.panel->fitSettings().range == ui::PlotRange(95.0, 105.0));
 
         // Picked on the plot, in either order.
         f.panel->setPicking(true);
@@ -564,7 +564,7 @@ int main(int argc, char** argv) {
             fv::test::mouse(f.plot()->canvas(), QEvent::MouseButtonRelease, at);
         }
         FV_CHECK(f.panel->fitSettings().range.has_value());
-        const FitRangeValue picked = f.panel->fitSettings().range.value_or(FitRangeValue{});
+        const ui::PlotRange picked = f.panel->fitSettings().range.value_or(ui::PlotRange{});
         FV_CHECK_NEAR(picked.first, 92, 0.5);
         FV_CHECK_NEAR(picked.second, 108, 0.5);
         f.json({{"fit_range", QJsonValue()}, {"params", QJsonValue()}, {"fit", false}});
@@ -577,7 +577,7 @@ int main(int argc, char** argv) {
         s.statistic = FitStatistic::LeastSquares;
         s.integrate = true;
         s.autoRefit = false;
-        s.range = FitRangeValue{1.5, 2.5};
+        s.range = ui::PlotRange{1.5, 2.5};
         s.parameters["gauss"]["mu"].value = 2.0;
         s.parameters["gauss"]["mu"].fixed = true;
         const FitSettings back = FitSettings::fromJson(s.toJson(), {});
@@ -593,7 +593,7 @@ int main(int argc, char** argv) {
             f.json({{"fit_range", QJsonArray{2, 6}}});
             f.entry = "hdu:1";
             f.host->notifyShownEntryChanged();
-            FV_CHECK(f.panel->fitSettings().range == FitRangeValue(1.0, 5.0));
+            FV_CHECK(f.panel->fitSettings().range == ui::PlotRange(1.0, 5.0));
         }
         Fixture again;
         FV_CHECK(again.panel->fitSettings().statistic == FitStatistic::LeastSquares);

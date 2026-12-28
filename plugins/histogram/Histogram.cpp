@@ -284,7 +284,7 @@ FitSettings FitSettings::fromJson(const QJsonObject& json, FitSettings f) {
     f.range.reset();
     if (const QJsonArray r = json.value("range").toArray(); r.size() == 2) {
         const std::optional<double> lo = numberOrNone(r[0]), hi = numberOrNone(r[1]);
-        if (lo && hi && *lo < *hi) f.range = FitRangeValue{*lo, *hi};
+        if (lo && hi && *lo < *hi) f.range = fv::ui::PlotRange{*lo, *hi};
     }
     f.parameters.clear();
     const QJsonObject models = json.value("parameters").toObject();
@@ -447,15 +447,15 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     auto* grey = new QToolButton;
     grey->setDefaultAction(plot_->greyOthersAction());
     connect(plot_, &fv::ui::SeriesPlot::greyOthersChanged, this, &Panel::greyRois);
-    rangeOverlay_ = new RangeOverlay(plot_);   // after the navigator: picks and edge drags come first
-    connect(rangeOverlay_, &RangeOverlay::rangeChosen, this, [this](double lo, double hi) {
+    rangeOverlay_ = new fv::ui::RangeOverlay(plot_);   // after the navigator: picks and edge drags come first
+    connect(rangeOverlay_, &fv::ui::RangeOverlay::rangeChosen, this, [this](double lo, double hi) {
         setPicking(false);
         FitSettings f = fit_;
-        f.range = FitRangeValue{lo, hi};
+        f.range = fv::ui::PlotRange{lo, hi};
         setFitSettings(f);
     });
-    connect(rangeOverlay_, &RangeOverlay::pickCancelled, this, [this] { setPicking(false); });
-    connect(this, &Panel::pickingChanged, rangeOverlay_, &RangeOverlay::setPicking);
+    connect(rangeOverlay_, &fv::ui::RangeOverlay::pickCancelled, this, [this] { setPicking(false); });
+    connect(this, &Panel::pickingChanged, rangeOverlay_, &fv::ui::RangeOverlay::setPicking);
 
     auto* controls = new QHBoxLayout;
     controls->addWidget(binRule_);
@@ -1474,7 +1474,7 @@ std::vector<double> Panel::guessFit(const Result& r) const {
     return fv::guessFit(fit_.model, h.edges, h.counts, lo, hi);
 }
 
-FitRangeValue Panel::displayLevels() const {
+fv::ui::PlotRange Panel::displayLevels() const {
     const fv::Levels levels = host_.imageView()->displaySettings().levels;
     return {std::min(levels.low, levels.high), std::max(levels.low, levels.high)};
 }
@@ -1817,7 +1817,7 @@ void Panel::applyJson(const QJsonObject& p) {
             const std::optional<double> lo = a.size() == 2 ? numberOrNone(a[0]) : std::nullopt;
             const std::optional<double> hi = a.size() == 2 ? numberOrNone(a[1]) : std::nullopt;
             if (!lo || !hi || !(*lo < *hi)) throw bad("'fit_range' must be (low, high) with low < high, \"levels\" or null");
-            f.range = FitRangeValue{*lo, *hi};
+            f.range = fv::ui::PlotRange{*lo, *hi};
         }
     }
     if (p.contains("statistic")) {

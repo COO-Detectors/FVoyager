@@ -1,9 +1,6 @@
 #include "FitDialog.h"
 
-#include "FitRange.h"
 #include "Histogram.h"
-
-#include "fv/ui/PlotNavigator.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -11,24 +8,15 @@
 #include <QComboBox>
 #include <QDoubleValidator>
 #include <QHBoxLayout>
-#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMouseEvent>
-#include <QWheelEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSplitter>
-#include <QTableWidget>
 #include <QTextStream>
 #include <QToolButton>
 #include <QVBoxLayout>
-#include <qwt_plot_canvas.h>
-#include <qwt_plot_marker.h>
-#include <qwt_scale_div.h>
-#include <qwt_scale_draw.h>
-#include <qwt_scale_widget.h>
 
 #include <algorithm>
 #include <cmath>
@@ -37,56 +25,15 @@
 
 namespace fv::plugins::histogram {
 
+using fv::ui::fitNumberText;
+using fv::ui::parseFitNumber;
+
 namespace {
 
 constexpr int kCurveSamples = 400;
 const QColor kStartColour(170, 170, 170);
 
-QString number(double v) { return std::isfinite(v) ? QString::number(v, 'g', 8) : QString(); }
-
-std::optional<double> parse(const QString& text) {
-    if (text.trimmed().isEmpty()) return std::nullopt;
-    bool ok = false;
-    const double v = QLocale::c().toDouble(text.trimmed(), &ok);
-    if (!ok || !std::isfinite(v)) return std::nullopt;
-    return v;
-}
-
-QString boundText(const std::optional<double>& bound) { return bound ? number(*bound) : QString(); }
-
-/// Gives two plots' left axes the same width, so their canvases line up.
-void alignLeftAxes(QwtPlot* a, QwtPlot* b) {
-    double extent = 0.0;
-    for (QwtPlot* p : {a, b}) {
-        p->updateAxes();
-        QwtScaleWidget* w = p->axisWidget(QwtAxis::YLeft);
-        w->scaleDraw()->setMinimumExtent(0.0);
-        extent = std::max(extent, w->scaleDraw()->extent(w->font()));
-    }
-    for (QwtPlot* p : {a, b}) p->axisWidget(QwtAxis::YLeft)->scaleDraw()->setMinimumExtent(extent);
-}
-
-QTableWidgetItem* readOnly(const QString& text) {
-    auto* item = new QTableWidgetItem(text);
-    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
-    return item;
-}
-
 } // namespace
-
-QString formatFitValue(double value, double error) {
-    if (!std::isfinite(value)) return QStringLiteral("—");
-    if (!(std::isfinite(error) && error > 0.0)) return QString::number(value, 'g', 6);
-    const int decimals = 1 - static_cast<int>(std::floor(std::log10(error)));   // two significant figures
-    const double magnitude = std::abs(value);
-    if (decimals > 9 || (magnitude != 0.0 && (magnitude < 1e-3 || magnitude >= 1e8)))
-        return QString::number(value, 'g', 6) + QStringLiteral(" ± ") + QString::number(error, 'g', 2);
-    if (decimals >= 0)
-        return QString::number(value, 'f', decimals) + QStringLiteral(" ± ") + QString::number(error, 'f', decimals);
-    const double scale = std::pow(10.0, -decimals);   // e.g. 41230 ± 310 -> 41200 ± 300
-    return QString::number(std::round(value / scale) * scale, 'f', 0) + QStringLiteral(" ± ") +
-           QString::number(std::round(error / scale) * scale, 'f', 0);
-}
 
 QString fitStatisticLabel(fv::FitStatistic statistic) {
     return statistic == fv::FitStatistic::Poisson ? QStringLiteral("D/ndf") : QStringLiteral("χ²/ndf");
@@ -102,7 +49,7 @@ QString fitSummary(const fv::FitResult& result) {
         if (result.fixed[i])
             parts << QStringLiteral("%1 = %2 (fixed)").arg(label, QString::number(result.values[i], 'g', 6));
         else
-            parts << QStringLiteral("%1 = %2").arg(label, formatFitValue(result.values[i], result.errors[i]));
+            parts << QStringLiteral("%1 = %2").arg(label, fv::ui::fitValueText(result.values[i], result.errors[i]));
     }
     QString text = info ? QString::fromStdString(info->name) + QStringLiteral(": ") : QString();
     text += parts.join(QStringLiteral(", "));
@@ -199,39 +146,24 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
     plot_->setAxisTitle(QwtAxis::XBottom, tr("value"));
     plot_->setAxisTitle(QwtAxis::YLeft, tr("count"));
     plot_->setMinimumHeight(200);
-    overlay_ = new RangeOverlay(plot_);   // after the plot's navigator
+    overlay_ = new fv::ui::RangeOverlay(plot_);   // after the plot's navigator
 
-    residualPlot_ = new fv::ui::SeriesPlot(nullptr, /*navigation=*/false);
-    residualPlot_->setTitlesFromCurves(false);
-    residualPlot_->detachItems(QwtPlotItem::Rtti_PlotGrid);   // its own lines are below
-    residualPlot_->enableAxis(QwtAxis::XBottom, false);   // the same x as the plot above
-    residualPlot_->setAxisTitle(QwtAxis::YLeft, tr("residual"));
-    residualPlot_->setMinimumHeight(70);
+    residualPlot_ = new fv::ui::ResidualPlot(plot_);
     residualPlot_->setToolTip(tr("Residuals: (n − m)/√m, each bin's count n against the model's m in units of its\n"
                                  "Poisson error. A good fit scatters about 0, mostly within the dotted lines at ±2.\n"
                                  "Right-drag up/down or the wheel zooms vertically, left-drag scrolls, a double-click\n"
                                  "resets. Horizontally it follows the plot above."));
-    residualPlot_->canvas()->installEventFilter(this);
-    residualPlot_->canvas()->setContextMenuPolicy(Qt::PreventContextMenu);
-    for (double y : {0.0, -2.0, 2.0}) {
-        auto* line = new QwtPlotMarker;
-        line->setLineStyle(QwtPlotMarker::HLine);
-        line->setLinePen(QColor(120, 120, 120), 1.0, y == 0.0 ? Qt::SolidLine : Qt::DotLine);
-        line->setYValue(y);
-        line->attach(residualPlot_);
-    }
 
-    table_ = new QTableWidget(0, Columns);
-    table_->setHorizontalHeaderLabels(
-        {tr("Parameter"), tr("Start"), tr("Fixed"), tr("Lower"), tr("Upper"), tr("Result"), tr("Error")});
-    table_->horizontalHeaderItem(Start)->setToolTip(tr("Where the fit starts; empty: guessed from the data"));
-    table_->horizontalHeaderItem(Fixed)->setToolTip(tr("Hold the parameter at its start value"));
-    table_->horizontalHeaderItem(Lower)->setToolTip(tr("Bounds; empty: the model's own (e.g. σ > 0)"));
-    table_->horizontalHeaderItem(Upper)->setToolTip(table_->horizontalHeaderItem(Lower)->toolTip());
-    table_->verticalHeader()->setVisible(false);
-    table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    table_->horizontalHeader()->setSectionResizeMode(Fixed, QHeaderView::ResizeToContents);
-    table_->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+    table_ = new fv::ui::FitParameterTable;
+    table_->valueToFix = [this](std::size_t row) {   // the result, else the guess
+        const auto& r = panel_.fitResult();
+        if (r && r->model == panel_.fitSettings().model && row < r->values.size()) return r->values[row];
+        try {
+            return panel_.guessFit().at(row);
+        } catch (const std::exception&) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+    };
     auto* guessButton = new QToolButton;
     guessButton->setText(tr("Guess"));
     guessButton->setToolTip(tr("Fill the start values (except fixed ones) from the data in the range"));
@@ -314,28 +246,7 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
     connect(autoRefit_, &QCheckBox::toggled, this, &FitDialog::readControls);
     connect(low_, &QLineEdit::editingFinished, this, &FitDialog::readControls);
     connect(high_, &QLineEdit::editingFinished, this, &FitDialog::readControls);
-    connect(table_, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
-        if (syncing_) return;
-        // Fixing a parameter with no start value holds it at the result, else the guess.
-        if (item->column() == Fixed && item->checkState() == Qt::Checked &&
-            !parse(table_->item(item->row(), Start)->text())) {
-            double v = std::numeric_limits<double>::quiet_NaN();
-            const auto& r = panel_.fitResult();
-            const std::size_t row = static_cast<std::size_t>(item->row());
-            if (r && r->model == panel_.fitSettings().model && row < r->values.size()) {
-                v = r->values[row];
-            } else {
-                try {
-                    v = panel_.guessFit().at(row);
-                } catch (const std::exception&) {
-                }
-            }
-            const QSignalBlocker blocker(table_);
-            if (std::isfinite(v)) table_->item(item->row(), Start)->setText(number(v));
-            else item->setCheckState(Qt::Unchecked);
-        }
-        readControls();
-    });
+    connect(table_, &fv::ui::FitParameterTable::edited, this, &FitDialog::readControls);
     connect(log_, &QCheckBox::toggled, this, &FitDialog::updatePlot);
     connect(pick_, &QToolButton::toggled, &panel_, &Panel::setPicking);
     connect(levels, &QToolButton::clicked, this, &FitDialog::rangeFromLevels);
@@ -353,14 +264,14 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
     connect(exportButton, &QPushButton::clicked, this, &FitDialog::exportCsv);
     connect(closeButton, &QPushButton::clicked, this, &QDialog::close);
 
-    connect(overlay_, &RangeOverlay::rangeChosen, this, [this](double lo, double hi) {
+    connect(overlay_, &fv::ui::RangeOverlay::rangeChosen, this, [this](double lo, double hi) {
         panel_.setPicking(false);
         FitSettings f = panel_.fitSettings();
-        f.range = FitRangeValue{lo, hi};
+        f.range = fv::ui::PlotRange{lo, hi};
         panel_.setFitSettings(f);
     });
-    connect(overlay_, &RangeOverlay::pickCancelled, &panel_, [this] { panel_.setPicking(false); });
-    connect(&panel_, &Panel::pickingChanged, overlay_, &RangeOverlay::setPicking);
+    connect(overlay_, &fv::ui::RangeOverlay::pickCancelled, &panel_, [this] { panel_.setPicking(false); });
+    connect(&panel_, &Panel::pickingChanged, overlay_, &fv::ui::RangeOverlay::setPicking);
     connect(&panel_, &Panel::pickingChanged, this, [this](bool picking) {
         const QSignalBlocker blocker(pick_);
         pick_->setChecked(picking);
@@ -374,43 +285,6 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
         updateResults();
         updatePlot();
     });
-    connect(plot_->navigator(), &fv::ui::PlotNavigator::rangeChanged, this, [this] {
-        const QwtScaleDiv& x = plot_->axisScaleDiv(QwtAxis::XBottom);
-        residualPlot_->setAxisScale(QwtAxis::XBottom, x.lowerBound(), x.upperBound());
-        alignLeftAxes(plot_, residualPlot_);
-        plot_->replot();
-        residualPlot_->replot();
-    });
-}
-
-void FitDialog::fillTable() {
-    const fv::FitModelInfo* info = fv::findFitModel(panel_.fitSettings().model);
-    const QSignalBlocker blocker(table_);
-    table_->setRowCount(info ? static_cast<int>(info->parameters.size()) : 0);
-    for (int row = 0; info && row < table_->rowCount(); ++row) {
-        const fv::FitParameterInfo& p = info->parameters[static_cast<std::size_t>(row)];
-        auto* name = readOnly(QString::fromStdString(p.label));
-        QString tip = QString::fromStdString(p.name + ": " + p.description);
-        if (p.lower || p.upper)
-            tip += tr("\nModel bounds: %1 to %2")
-                       .arg(p.lower ? number(*p.lower) : QStringLiteral("−∞"),
-                            p.upper ? number(*p.upper) : QStringLiteral("∞"));
-        name->setToolTip(tip);
-        table_->setItem(row, Name, name);
-        table_->setItem(row, Start, new QTableWidgetItem);
-        auto* fixed = new QTableWidgetItem;
-        fixed->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
-        fixed->setCheckState(Qt::Unchecked);
-        table_->setItem(row, Fixed, fixed);
-        auto* lower = new QTableWidgetItem;
-        lower->setToolTip(p.lower ? tr("empty: %1 (the model's bound)").arg(number(*p.lower)) : tr("empty: none"));
-        table_->setItem(row, Lower, lower);
-        auto* upper = new QTableWidgetItem;
-        upper->setToolTip(p.upper ? tr("empty: %1 (the model's bound)").arg(number(*p.upper)) : tr("empty: none"));
-        table_->setItem(row, Upper, upper);
-        table_->setItem(row, Value, readOnly({}));
-        table_->setItem(row, Error, readOnly({}));
-    }
 }
 
 void FitDialog::syncControls() {
@@ -422,27 +296,16 @@ void FitDialog::syncControls() {
         statistic_->setCurrentIndex(statistic_->findData(static_cast<int>(f.statistic)));
         integrate_->setChecked(f.integrate);
         autoRefit_->setChecked(f.autoRefit);
-        low_->setText(f.range ? number(f.range->first) : QString());
-        high_->setText(f.range ? number(f.range->second) : QString());
+        low_->setText(f.range ? fitNumberText(f.range->first) : QString());
+        high_->setText(f.range ? fitNumberText(f.range->second) : QString());
     }
     const fv::FitModelInfo* info = fv::findFitModel(f.model);
-    bool sameRows = info && table_->rowCount() == static_cast<int>(info->parameters.size());
-    for (int row = 0; sameRows && row < table_->rowCount(); ++row)
-        sameRows = table_->item(row, Name)->text() ==
-                   QString::fromStdString(info->parameters[static_cast<std::size_t>(row)].label);
-    if (!sameRows) fillTable();
-    {
-        const QSignalBlocker blocker(table_);
-        const auto& specs = f.specs();
-        for (int row = 0; info && row < table_->rowCount(); ++row) {
-            const auto it = specs.find(info->parameters[static_cast<std::size_t>(row)].name);
-            const fv::FitParameterSpec spec = it == specs.end() ? fv::FitParameterSpec{} : it->second;
-            table_->item(row, Start)->setText(boundText(spec.value));
-            table_->item(row, Fixed)->setCheckState(spec.fixed ? Qt::Checked : Qt::Unchecked);
-            table_->item(row, Lower)->setText(boundText(spec.lower));
-            table_->item(row, Upper)->setText(boundText(spec.upper));
-        }
-    }
+    std::vector<fv::ui::FitParameterTable::Parameter> parameters;
+    if (info)
+        for (const fv::FitParameterInfo& p : info->parameters)
+            parameters.push_back({p.name, p.label, p.description, p.lower, p.upper});
+    table_->setParameters(std::move(parameters));
+    table_->setSpecs(f.specs());
     syncing_ = false;
     updateResults();
 }
@@ -456,20 +319,11 @@ void FitDialog::readControls() {
     f.statistic = static_cast<fv::FitStatistic>(statistic_->currentData().toInt());
     f.integrate = integrate_->isChecked();
     f.autoRefit = autoRefit_->isChecked();
-    const std::optional<double> lo = parse(low_->text()), hi = parse(high_->text());
-    if (lo && hi && *lo < *hi) f.range = FitRangeValue{*lo, *hi};
+    const std::optional<double> lo = parseFitNumber(low_->text()), hi = parseFitNumber(high_->text());
+    if (lo && hi && *lo < *hi) f.range = fv::ui::PlotRange{*lo, *hi};
     else if (low_->text().trimmed().isEmpty() && high_->text().trimmed().isEmpty()) f.range.reset();
     if (!modelChanged) {   // the table shows the old model's parameters until it is refilled
-        const fv::FitModelInfo* info = fv::findFitModel(model);
-        std::map<std::string, fv::FitParameterSpec> specs;
-        for (int row = 0; info && row < table_->rowCount(); ++row) {
-            fv::FitParameterSpec spec;
-            spec.value = parse(table_->item(row, Start)->text());
-            spec.fixed = table_->item(row, Fixed)->checkState() == Qt::Checked && spec.value;
-            spec.lower = parse(table_->item(row, Lower)->text());
-            spec.upper = parse(table_->item(row, Upper)->text());
-            if (!(spec == fv::FitParameterSpec{})) specs[info->parameters[static_cast<std::size_t>(row)].name] = spec;
-        }
+        const auto specs = table_->specs();
         if (specs.empty()) f.parameters.erase(model);
         else f.parameters[model] = specs;
     }
@@ -484,12 +338,7 @@ void FitDialog::guess() {
         status_->setText(tr("Cannot guess: %1").arg(QString::fromStdString(e.what())));
         return;
     }
-    {
-        const QSignalBlocker blocker(table_);
-        for (int row = 0; row < table_->rowCount() && static_cast<std::size_t>(row) < values.size(); ++row)
-            if (table_->item(row, Fixed)->checkState() != Qt::Checked)
-                table_->item(row, Start)->setText(number(values[static_cast<std::size_t>(row)]));
-    }
+    table_->setStarts(values, /*fixedToo=*/false);
     readControls();
 }
 
@@ -499,11 +348,7 @@ void FitDialog::useResults() {
         status_->setText(tr("No result of this model to use"));
         return;
     }
-    {
-        const QSignalBlocker blocker(table_);
-        for (int row = 0; row < table_->rowCount() && static_cast<std::size_t>(row) < r->values.size(); ++row)
-            table_->item(row, Start)->setText(number(r->values[static_cast<std::size_t>(row)]));
-    }
+    table_->setStarts(r->values, /*fixedToo=*/true);
     readControls();
 }
 
@@ -514,7 +359,7 @@ void FitDialog::clearParameters() {
 }
 
 void FitDialog::rangeFromLevels() {
-    const FitRangeValue levels = panel_.displayLevels();
+    const fv::ui::PlotRange levels = panel_.displayLevels();
     if (!(levels.second > levels.first)) return;
     FitSettings f = panel_.fitSettings();
     f.range = levels;
@@ -524,18 +369,8 @@ void FitDialog::rangeFromLevels() {
 void FitDialog::updateResults() {
     const auto& r = panel_.fitResult();
     const bool same = r && r->model == panel_.fitSettings().model;
-    {
-        const QSignalBlocker blocker(table_);
-        for (int row = 0; row < table_->rowCount(); ++row) {
-            const std::size_t i = static_cast<std::size_t>(row);
-            const bool has = same && i < r->values.size();
-            table_->item(row, Value)->setText(has ? QString::number(r->values[i], 'g', 7) : QString());
-            QString error;
-            if (has) error = r->fixed[i] ? tr("fixed") : std::isfinite(r->errors[i]) ? QString::number(r->errors[i], 'g', 3)
-                                                                                    : tr("unknown");
-            table_->item(row, Error)->setText(error);
-        }
-    }
+    if (same) table_->setResults(r->values, r->errors, r->fixed);
+    else table_->setResults({}, {}, {});
 
     if (!panel_.fitError().isEmpty()) {
         results_->clear();
@@ -639,88 +474,18 @@ void FitDialog::updatePlot() {
             residuals.push_back((h.counts[i] - m) / std::sqrt(m));
         }
     }
-    // Symmetric about 0, at least ±3, so the scale does not jump with each fit.
-    double largest = 0.0;
-    for (double v : residuals) largest = std::max(largest, std::abs(v));
-    const double limit = std::max(3.0, std::ceil(1.1 * largest));
-    if (!residualZoomed_) residualPlot_->setAxisScale(QwtAxis::YLeft, -limit, limit);
-
     fv::ui::PlotCurve sticks{{}, kFitColour, fv::ui::CurveStyle::Sticks};
     sticks.series.position = fv::Series::Points{std::move(centres)};
     sticks.series.values = std::move(residuals);
-    residualPlot_->setCurves({std::move(sticks)});
 
     plot_->setLogarithmic(false, log_->isChecked());
     overlay_->setRange(f.range);
     plot_->setCurves(std::move(curves));
-    const QwtScaleDiv& x = plot_->axisScaleDiv(QwtAxis::XBottom);
-    residualPlot_->setAxisScale(QwtAxis::XBottom, x.lowerBound(), x.upperBound());
-    alignLeftAxes(plot_, residualPlot_);
-    plot_->replot();
-    residualPlot_->replot();
+    residualPlot_->setResiduals({std::move(sticks)}, 3.0, true);   // at least ±3, so the scale does not jump with each fit
 
     if (!usable && panel_.fitError().isEmpty())
         status_->setText(h.cumulative ? tr("A cumulative histogram cannot be fitted: untick Cumulative in the panel.")
                                       : tr("No histogram to fit."));
-}
-
-void FitDialog::setResidualRange(double low, double high) {
-    if (!(high > low) || !std::isfinite(low) || !std::isfinite(high)) return;
-    residualZoomed_ = true;
-    residualPlot_->setAxisScale(QwtAxis::YLeft, low, high);
-    residualPlot_->replot();
-}
-
-bool FitDialog::eventFilter(QObject* watched, QEvent* event) {
-    if (watched != residualPlot_->canvas()) return QDialog::eventFilter(watched, event);
-    switch (event->type()) {
-    case QEvent::MouseButtonPress: {
-        auto* e = static_cast<QMouseEvent*>(event);
-        if (e->button() != Qt::LeftButton && e->button() != Qt::RightButton) return false;
-        residualButton_ = e->button();
-        residualPress_ = e->position().y();
-        const QwtScaleDiv& y = residualPlot_->axisScaleDiv(QwtAxis::YLeft);
-        residualLow_ = y.lowerBound();
-        residualHigh_ = y.upperBound();
-        residualMap_ = residualPlot_->canvasMap(QwtAxis::YLeft);
-        return true;
-    }
-    case QEvent::MouseMove: {
-        if (residualButton_ == Qt::NoButton) return false;
-        const double now = static_cast<QMouseEvent*>(event)->position().y();
-        if (residualButton_ == Qt::LeftButton) {   // scroll: the value pressed follows the pointer
-            const double shift = residualMap_.invTransform(residualPress_) - residualMap_.invTransform(now);
-            setResidualRange(residualLow_ + shift, residualHigh_ + shift);
-        } else {   // zoom about the value pressed: up zooms in
-            const double factor = std::exp((residualPress_ - now) / 100.0);
-            const double anchor = residualMap_.invTransform(residualPress_);
-            setResidualRange(anchor - (anchor - residualLow_) / factor, anchor + (residualHigh_ - anchor) / factor);
-        }
-        return true;
-    }
-    case QEvent::MouseButtonRelease:
-        if (residualButton_ == Qt::NoButton) return false;
-        residualButton_ = Qt::NoButton;
-        return true;
-    case QEvent::MouseButtonDblClick:
-        residualZoomed_ = false;
-        residualButton_ = Qt::NoButton;
-        updatePlot();
-        return true;
-    case QEvent::Wheel: {
-        auto* e = static_cast<QWheelEvent*>(event);
-        const double steps = e->angleDelta().y() / 120.0;
-        if (steps == 0.0) return true;
-        const QwtScaleMap map = residualPlot_->canvasMap(QwtAxis::YLeft);
-        const QwtScaleDiv& y = residualPlot_->axisScaleDiv(QwtAxis::YLeft);
-        const double anchor = map.invTransform(e->position().y());
-        const double factor = std::pow(1.25, steps);
-        setResidualRange(anchor - (anchor - y.lowerBound()) / factor, anchor + (y.upperBound() - anchor) / factor);
-        return true;
-    }
-    default:
-        return QDialog::eventFilter(watched, event);
-    }
 }
 
 QString FitDialog::text(QChar separator, bool withBins) const {

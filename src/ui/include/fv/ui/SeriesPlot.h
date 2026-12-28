@@ -41,7 +41,7 @@ struct PlotCurve {
     double pointSize = 5.0;          ///< in pixels; long curves get smaller ones
     bool scalesAxes = true;          ///< false: drawn as far as it is in view
     bool selected = false;           ///< stands out from the others (setGreyOthers)
-    bool alone = false;              ///< goes with no other (a fit): neither thickened nor greyed
+    bool alone = false;              ///< goes with no other (a fit): neither thickened nor greyed, nor in text(), nor hovered
 };
 
 /// Lines and points are thinned to what the screen can show, keeping the

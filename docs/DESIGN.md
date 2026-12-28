@@ -2611,7 +2611,7 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     marks the fit out of date.
   - `FitDialog` (non-modal, one per panel, hidden on close) edits those
     settings through the panel and redraws on its signals, so the two
-    plots and the dialog stay in step. `RangeOverlay` (`FitRange.h`) draws
+    plots and the dialog stay in step. `RangeOverlay` (`fv/ui/PlotRange.h`) draws
     the range on either plot and handles Pick Range and edge drags; it is
     an event filter installed after the plot's `PlotNavigator`, so it sees
     clicks first and passes the rest on. The panel shows the range only
@@ -4075,7 +4075,7 @@ For 1.0 (each is described in §12 unless another section is named):
 - *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*
   (written, 2026-12-28); several named fits on one histogram; splitting an image into its
   outputs; fits of y against x by a model or a formula (one series at a
-  time), and the gain and photon transfer plugin;
+  time; written, 2026-12-28), and the gain and photon transfer plugin;
   what is left of instrument profiles: the plugin parts and instrument
   plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
   mosaic definitions.
@@ -5012,8 +5012,8 @@ Steps:
     measured on. Suggested order of what is left: fits of y
     against x with errors in both (next item); then the gain plugin
     (above), with one photon transfer curve per amplifier.
-  - **Fitting y against x (design agreed 2026-12-28; the core and Python
-    written, the Plot panel to do).** A
+  - **Fitting y against x (design agreed 2026-12-28; written; the
+    photon transfer models come with the gain plugin).** A
     general fitter in the core that knows nothing of detectors, for any
     series: table columns, cut lines, overscan profiles, photon transfer
     curves.
@@ -5067,6 +5067,18 @@ Steps:
       from the singular values of the Jacobian, and named.
     - The requests `fit_curve` and `list_curve_models` need no target.
       They run on the host's thread, so points are limited to 100 000.
+    - The Plot panel keeps the fits with the curve they are of (`Entry`,
+      `Fit` in `Plot.h`), so they follow it, are copied with it and go with
+      it; the window (`FitDialog`) only shows and changes them. Fits and the
+      curve at the start values are computed off the GUI thread
+      (`LatestTask`), so there is no limit on points there.
+    - Points can be left out only of curves that follow no other: of one that
+      is read again, "point 12" may be another point.
+    - Shared with the Histogram panel (`fv/ui/FitWidgets.h`, `PlotRange.h`):
+      the parameter table, the residual plot, the range handles and how a
+      value with its error is written.
+    - A curve marked `alone` (a fit) is not in a plot's exported text, nor
+      picked by the mouse.
   - **Splitting an image into its outputs (asked for 2026-12-26; design
     agreed, not started).** A layer is taken to be one output of the
     detector. A file whose one image holds several (the amplifiers of a

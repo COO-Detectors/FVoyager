@@ -5,13 +5,13 @@
 // model fits of one (FitDialog) or all of them (FitTable), and the plotted
 // data available to Python (viewer.histogram()).
 
-#include "FitRange.h"
 
 #include "fv/core/Analysis.h"
 #include "fv/core/Fit.h"
 #include "fv/core/Series.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/CanvasView.h"
+#include "fv/ui/PlotRange.h"
 #include "fv/ui/plugin/LatestTask.h"
 #include "fv/ui/plugin/Plugin.h"
 #include "fv/ui/plugin/PluginSettings.h"
@@ -106,7 +106,7 @@ struct FitSettings {
     fv::FitStatistic statistic = fv::FitStatistic::Poisson;
     bool integrate = false;   ///< integrate the model over each bin
     bool autoRefit = true;    ///< refit a shown fit when the histogram changes
-    std::optional<FitRangeValue> range;   ///< none: every bin
+    std::optional<fv::ui::PlotRange> range;   ///< none: every bin
     /// What the user set for each parameter, by model then parameter name.
     std::map<std::string, std::map<std::string, fv::FitParameterSpec>> parameters;
 
@@ -166,7 +166,7 @@ public:
     /// Throws std::invalid_argument.
     std::vector<double> guessFit() const;
     /// The display levels, low ≤ high: a fit range to start from.
-    FitRangeValue displayLevels() const;
+    fv::ui::PlotRange displayLevels() const;
     void openFitDialog();
 
     /// Fits every histogram plotted (the main one if none is) with the fit
@@ -322,7 +322,7 @@ private:
     QLabel* info_ = nullptr;
     QLabel* fitInfo_ = nullptr;
     fv::ui::SeriesPlot* plot_ = nullptr;
-    RangeOverlay* rangeOverlay_ = nullptr;
+    fv::ui::RangeOverlay* rangeOverlay_ = nullptr;
     QwtPlotMarker* lowMarker_ = nullptr;
     QwtPlotMarker* highMarker_ = nullptr;
 };

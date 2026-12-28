@@ -368,6 +368,29 @@ std::vector<double> curveValues(const CurveModel& model, const std::vector<doubl
     return valuesOf(part, values);
 }
 
+CurveResiduals curveResiduals(const Series& series, const CurveFitResult& fit) {
+    Part part(fit.model);
+    CurveResiduals out;
+    const bool knownX = fit.errorsKnown && !series.xError.empty();
+    for (std::size_t i = 0; i < series.size(); ++i) {
+        const double x = series.at(i), y = series.values[i];
+        if (!std::isfinite(x) || !std::isfinite(y) || x < fit.low || x > fit.high) continue;
+        if (!series.excluded.empty() && series.excluded[i]) continue;
+        out.point.push_back(i);
+        part.x.push_back(x);
+        part.y.push_back(y);
+        part.sigmaY.push_back(fit.errorsKnown ? series.error[i] : 1.0);
+        if (knownX) part.sigmaX.push_back(series.xError[i]);
+    }
+    part.step = 1e-5 * (part.x.empty() ? 1.0 : extent(part.x).span());
+    for (std::size_t i = 0; i < part.x.size(); ++i) {
+        const double here = part.value(fit.values.data(), part.x[i]);
+        out.model.push_back(here);
+        out.residual.push_back((part.y[i] - here) / part.error(fit.values.data(), i, here));
+    }
+    return out;
+}
+
 CurveFitResult fitCurve(const Series& series, const CurveModel& model, const CurveFitOptions& options) {
     series.check();
     const std::size_t np = model.parameters.size();
@@ -472,6 +495,14 @@ CurveFitResult fitCurve(const Series& series, const CurveModel& model, const Cur
         throw InvalidInput("fit: the function has no finite value at some of the points for the start values; "
                            "give others, or a range of x where it is defined");
 
+    if (options.maxIterations <= 0) {
+        result.values = result.start;
+        result.errors.assign(np, kNaN);
+        result.covariance.assign(np * np, kNaN);
+        result.chiSquare = result.scatter = kNaN;
+        return result;
+    }
+
     std::vector<double> scale(np), q(np);
     for (std::size_t j = 0; j < np; ++j) {
         scale[j] = naturalScale(part, result.start, j, range);
@@ -497,7 +528,7 @@ CurveFitResult fitCurve(const Series& series, const CurveModel& model, const Cur
         }
         ceres::Solver::Options o;
         o.linear_solver_type = ceres::DENSE_QR;
-        o.max_num_iterations = std::max(1, options.maxIterations);
+        o.max_num_iterations = options.maxIterations;
         o.function_tolerance = 1e-12;
         o.parameter_tolerance = 1e-11;
         o.gradient_tolerance = 1e-14;

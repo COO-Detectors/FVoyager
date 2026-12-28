@@ -19,7 +19,9 @@ add_library(fvui SHARED
   include/fv/ui/RegionStyleMenu.h
   include/fv/ui/RoiPanel.h
   include/fv/ui/CurveList.h
+  include/fv/ui/FitWidgets.h
   include/fv/ui/PlotNavigator.h
+  include/fv/ui/PlotRange.h
   include/fv/ui/SeriesPlot.h
   include/fv/ui/TargetPicker.h
   include/fv/ui/plugin/CanvasTool.h
@@ -44,7 +46,9 @@ add_library(fvui SHARED
   RegionStyleMenu.cpp
   RoiPanel.cpp
   CurveList.cpp
+  FitWidgets.cpp
   PlotNavigator.cpp
+  PlotRange.cpp
   SeriesPlot.cpp
   TargetPicker.cpp
   plugin/CanvasTool.cpp

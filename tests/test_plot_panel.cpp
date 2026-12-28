@@ -3,8 +3,12 @@
 
 #include "testing.h"
 
+#include "FitDialog.h"
 #include "Plot.h"
 
+#include "fv/ui/CurveList.h"
+#include "fv/ui/ExpressionEdit.h"
+#include "fv/ui/FitWidgets.h"
 #include "fv/ui/ImageView.h"
 #include "fv/ui/plugin/PluginHost.h"
 
@@ -14,11 +18,20 @@
 #include <QComboBox>
 #include <QDockWidget>
 #include <QLabel>
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMainWindow>
+#include <QMouseEvent>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSettings>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QToolButton>
 #include <QElapsedTimer>
 #include <QTreeWidget>
 
+#include <cmath>
 #include <stdexcept>
 
 using namespace fv;
@@ -54,6 +67,7 @@ struct Fixture {
         window.resize(900, 700);
         window.show();
         FV_CHECK(!host->plotSeries(series("early", {1}), "Tables"));   // no plugin yet
+        host->registerPlugin(plugin, "plot");
         plugin.initialize(*host);
         panel = dock->findChild<Panel*>();
     }
@@ -84,7 +98,7 @@ struct Fixture {
             if (b->text() == text) return b;
         throw std::runtime_error("no such button");
     }
-    QString info() const { return panel->findChildren<QLabel*>().last()->text(); }
+    QString info() const { return panel->findChildren<QLabel*>(Qt::FindDirectChildrenOnly).last()->text(); }
     const std::vector<ui::PlotCurve>& curves() const { return panel->plot()->curves(); }
 };
 
@@ -95,10 +109,76 @@ void settle(int ms = 80) {
     while (t.elapsed() < ms);
 }
 
+/// The Fit window of a panel with a curve y = 1 + 2x (x 0 to 9), errors 0.5.
+struct FitFixture : Fixture {
+    plugins::plot::FitDialog* dialog = nullptr;
+
+    explicit FitFixture(bool errors = true) {
+        std::vector<double> y;
+        for (int i = 0; i < 10; ++i) y.push_back(1 + 2 * i + (i % 2 ? 0.1 : -0.1));
+        Series s = series("points", y);
+        s.position = Series::Points{{{0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0}}};
+        if (errors) s.error = std::vector<double>(10, 0.5);
+        host->plotSeries(s, "Tables");
+        button("Fit…")->click();
+        dialog = panel->findChild<plugins::plot::FitDialog*>();
+        wait();
+    }
+    /// Until the fits and the start values are done.
+    void wait() const {
+        QElapsedTimer t;
+        t.start();
+        do settle(30);
+        while (panel->fitting() && t.elapsed() < 20000);
+    }
+    const plugins::plot::Fit& fit() const { return *panel->fit(dialog->curve(), dialog->fit()); }
+    template <class Button>
+    Button* press(const QString& text) const {
+        for (auto* b : dialog->findChildren<Button*>())
+            if (b->text() == text) return b;
+        throw std::runtime_error("no such button");
+    }
+    void run() const {
+        press<QPushButton>("Fit")->click();
+        wait();
+    }
+    void choose(const QString& function) const {
+        for (auto* box : dialog->findChildren<QComboBox*>())
+            if (const int i = box->findText(function); i >= 0) {
+                box->setCurrentIndex(i);
+                emit box->activated(i);
+                return wait();
+            }
+        throw std::runtime_error("no such function");
+    }
+    void type(const QString& formula) const {
+        dialog->findChild<ui::ExpressionEdit*>()->setPlainText(formula);
+        wait();
+    }
+    QTreeWidget* fits() const { return dialog->findChild<ui::CurveList*>(); }
+    ui::FitParameterTable* table() const { return dialog->findChild<ui::FitParameterTable*>(); }
+    ui::SeriesPlot* plot() const {
+        for (auto* p : dialog->findChildren<ui::SeriesPlot*>())
+            if (!qobject_cast<ui::ResidualPlot*>(p)) return p;
+        throw std::runtime_error("no plot");
+    }
+    ui::ResidualPlot* residuals() const { return dialog->findChild<ui::ResidualPlot*>(); }
+    bool says(const QString& text) const {
+        for (auto* l : dialog->findChildren<QLabel*>())
+            if (l->text().contains(text)) return true;
+        return dialog->findChildren<QPlainTextEdit*>().last()->toPlainText().contains(text);
+    }
+};
+
 } // namespace
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    const QTemporaryDir settings;   // not the user's
+    QCoreApplication::setOrganizationName("FVoyagerTest");
+    QCoreApplication::setApplicationName("test_plot_panel");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
 
     fv::test::run("curves are added and shown", [] {
         Fixture f;
@@ -311,6 +391,201 @@ int main(int argc, char** argv) {
         FV_CHECK(f.list()->topLevelItem(0)->isExpanded() && !f.list()->topLevelItem(1)->isExpanded());
         f.host->plotSeries(series("two", {1, 2}), "Tables");
         FV_CHECK(f.list()->topLevelItem(1)->isExpanded());
+    });
+
+    fv::test::run("a fit, from its start to the panel", [] {
+        FitFixture f;
+        FV_CHECK(f.dialog->isVisible() && f.fits()->topLevelItemCount() == 1 && f.table()->rowCount() == 2);
+        FV_CHECK(f.plot()->curves().size() == 2);   // the points and the start
+        FV_CHECK(!f.fit().result && f.curves().size() == 1);
+        f.run();
+        const auto& r = f.fit().result;
+        FV_CHECK(r && r->converged && r->errorsKnown);
+        FV_CHECK_NEAR(r->value("b"), 2.0, 0.02);
+        FV_CHECK(f.plot()->curves().size() == 3 && f.residuals()->curves().size() == 1 && f.says("χ²/ndf"));
+        FV_CHECK(f.curves().size() == 2 && f.curves()[1].alone && f.curves()[1].color == f.fit().color);
+        FV_CHECK(!f.table()->item(0, ui::FitParameterTable::Value)->text().isEmpty());
+        bool summary = false;
+        for (auto* l : f.panel->findChildren<QLabel*>(Qt::FindDirectChildrenOnly))
+            summary = summary || l->text().startsWith("points: Straight line: a = ");
+        FV_CHECK(summary);
+
+        f.button("Copy")->click();   // the points alone
+        FV_CHECK(QApplication::clipboard()->text().count('\n') == 11);
+        f.press<QPushButton>("Copy")->click();
+        const QString copied = QApplication::clipboard()->text();
+        FV_CHECK(copied.startsWith("fit\tparameter\tvalue") && copied.contains("1\tb\t2.0") && copied.contains("1\tchi2\t"));
+
+        f.tick(0, false);   // a hidden curve hides its fits
+        FV_CHECK(f.curves().size() == 1);
+        FV_CHECK(f.says("Nothing to fit"));
+        f.tick(0);
+        settle();
+        FV_CHECK(f.curves().size() == 2 && f.fits()->topLevelItemCount() == 1);
+    });
+
+    fv::test::run("several models side by side", [] {
+        FitFixture f;
+        f.run();
+        f.press<QToolButton>("Add")->click();
+        f.wait();
+        FV_CHECK(f.fits()->topLevelItemCount() == 2 && !f.fit().result && f.fit().settings.model == "line");
+        f.choose("Quadratic");
+        FV_CHECK(f.table()->rowCount() == 3);
+        f.run();
+        FV_CHECK(f.residuals()->curves().size() == 2 && f.curves().size() == 3);
+        FV_CHECK(f.curves()[1].color != f.curves()[2].color && f.curves()[1].color != f.curves()[0].color);
+        const int second = f.dialog->fit();
+        f.fits()->setCurrentItem(f.fits()->topLevelItem(0));
+        settle();
+        FV_CHECK(f.dialog->fit() != second && f.fit().settings.model == "line" && f.table()->rowCount() == 2);
+        f.fits()->topLevelItem(1)->setCheckState(0, Qt::Unchecked);
+        settle();
+        FV_CHECK(f.curves().size() == 2 && f.residuals()->curves().size() == 1);
+        f.press<QToolButton>("Remove")->click();
+        settle();
+        FV_CHECK(f.fits()->topLevelItemCount() == 1 && f.dialog->fit() == second && f.curves().size() == 1);
+        f.press<QToolButton>("Remove")->click();
+        settle();
+        FV_CHECK(f.fits()->topLevelItemCount() == 0 && f.says("Add a fit") && !f.press<QPushButton>("Fit")->isEnabled());
+    });
+
+    fv::test::run("a formula typed in, and saved", [] {
+        {
+            FitFixture f;
+            f.choose("Formula");
+            FV_CHECK(f.fit().settings.model == "a + b*x");
+            f.type("p*x + q*");   // not finished: the last good one stays
+            FV_CHECK(f.fit().settings.model == "a + b*x" && !f.press<QPushButton>("Fit")->isEnabled());
+            f.type("p*x + q");
+            FV_CHECK(f.fit().settings.model == "p*x + q" && f.table()->item(0, 0)->text() == "p");
+            f.table()->item(1, ui::FitParameterTable::Start)->setText("1");
+            f.table()->item(1, ui::FitParameterTable::Fixed)->setCheckState(Qt::Checked);
+            f.type("p*x");    // q goes, and comes back as it was
+            f.run();
+            FV_CHECK(f.fit().result && f.fit().result->values.size() == 1);
+            f.type("p*x + q");
+            f.run();
+            FV_CHECK(f.fit().result && f.fit().result->fixed == std::vector<bool>({false, true}) && f.fit().result->values[1] == 1.0);
+            f.type("line");   // a parameter, not the ready-made model
+            FV_CHECK(!f.press<QPushButton>("Fit")->isEnabled() && f.says("nothing to fit"));
+            f.type("p*x + q");
+            QTimer::singleShot(0, [] {
+                auto* ask = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+                ask->setTextValue("mine");
+                ask->accept();
+            });
+            f.press<QToolButton>("Save…")->click();
+        }
+        FitFixture f;   // another run
+        f.choose("mine");
+        FV_CHECK(f.fit().settings.model == "p*x + q" && f.press<QToolButton>("Forget")->isEnabled());
+        f.press<QToolButton>("Forget")->click();
+        FV_CHECK(!f.press<QToolButton>("Forget")->isEnabled() && f.fit().settings.model == "p*x + q");
+        FV_CHECK_THROWS(f.choose("mine"), std::runtime_error);
+    });
+
+    fv::test::run("residuals are drawn right below their points", [] {
+        FitFixture f;
+        Series s = series("far", {1, 3, 2, 4});
+        s.position = Series::Points{{{2500.0, 20000.0, 40000.0, 60000.0}}};   // wide labels at the ends of the axis
+        f.host->plotSeries(s, "Tables");
+        f.dialog->showCurve(f.panel->entries().back().key);
+        f.wait();
+        f.run();
+        settle(100);
+        auto* below = f.dialog->findChild<ui::ResidualPlot*>();
+        ui::SeriesPlot* above = nullptr;
+        for (auto* plot : f.dialog->findChildren<ui::SeriesPlot*>())
+            if (plot != below) above = plot;
+        FV_CHECK(above && below);
+        for (const double x : {2500.0, 60000.0}) {
+            const auto at = [x](ui::SeriesPlot* p) {
+                return p->canvas()->mapToGlobal(QPointF(p->canvasMap(QwtAxis::XBottom).transform(x), 0)).x();
+            };
+            FV_CHECK(std::abs(at(above) - at(below)) < 1.0);
+        }
+    });
+
+    fv::test::run("a parameter the points cannot tell is said to be unknown", [] {
+        FitFixture f;
+        f.choose("Formula");
+        f.type("a*b*x");
+        f.run();
+        FV_CHECK(f.fit().result && !f.fit().result->message.empty());
+        FV_CHECK(plugins::plot::fitSummary(f.fit()).contains("(error unknown)"));
+    });
+
+    fv::test::run("range, points left out, and refitting", [] {
+        FitFixture f(false);
+        f.run();
+        FV_CHECK(f.fit().result && !f.fit().result->errorsKnown && f.says("no errors"));
+        auto low = f.dialog->findChildren<QLineEdit*>();
+        low[0]->setText("2.5");   // one end alone
+        emit low[0]->editingFinished();
+        settle();
+        FV_CHECK(f.fit().settings.range == ui::PlotRange(2.5, 9.0) && f.fit().stale && f.says("Fit again"));
+        FV_CHECK(f.fit().result->points == 10);
+        f.press<QCheckBox>("Auto refit")->setChecked(true);
+        f.wait();
+        FV_CHECK(f.fit().result->points == 7 && !f.fit().stale);
+
+        f.panel->setExcluded(f.dialog->curve(), 9, true);
+        f.wait();
+        FV_CHECK(f.fit().result->points == 6 && f.curves()[0].series.excluded[9]);
+        // Ctrl+click on the point under the mouse, as the plot says.
+        emit f.plot()->pointHovered(0, 8);
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(5, 5), QPointF(5, 5), Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+        QApplication::sendEvent(f.plot()->canvas(), &press);
+        f.wait();
+        FV_CHECK(f.fit().result->points == 5);
+        f.press<QToolButton>("Include All")->click();
+        f.wait();
+        FV_CHECK(f.fit().result->points == 7 && f.curves()[0].series.excluded.empty());
+        f.press<QCheckBox>("Auto refit")->setChecked(false);
+    });
+
+    fv::test::run("a fit that cannot be done says why", [] {
+        FitFixture f;
+        f.choose("Formula");
+        f.type("a*log(x - 5) + b");
+        f.run();
+        FV_CHECK(!f.fit().result && !f.fit().error.isEmpty() && f.says(f.fit().error) && f.curves().size() == 1);
+    });
+
+    fv::test::run("a curve that follows its panel is fitted again as it changes", [] {
+        FitFixture f;
+        double slope = 1.0;
+        f.host->addSeries("cut", "Cut", "Cut lines", [&] { return series("Cut", {0, slope, 2 * slope, 3 * slope}); });
+        f.tick(0);
+        const int cut = f.panel->entries().front().key;
+        f.dialog->showCurve(cut);
+        f.press<QCheckBox>("Auto refit")->setChecked(true);
+        f.run();
+        FV_CHECK(f.dialog->curve() == cut && f.fit().result);
+        FV_CHECK_NEAR(f.fit().result->value("b"), 1.0, 1e-9);
+        slope = 4.0;
+        f.host->notifySeriesChanged("cut");
+        settle();
+        f.wait();
+        FV_CHECK_NEAR(f.fit().result->value("b"), 4.0, 1e-9);
+        f.panel->setExcluded(cut, 1, true);   // its points come and go
+        FV_CHECK(f.curves()[0].series.excluded.empty());
+
+        // A copy keeps the fit as it is.
+        f.list()->clearSelection();
+        f.item(0)->setSelected(true);
+        f.button("Keep Copy")->click();
+        slope = 7.0;
+        f.host->notifySeriesChanged("cut");
+        settle();
+        f.wait();
+        FV_CHECK_NEAR(f.panel->entries()[0].fits[0].result->value("b"), 7.0, 1e-9);
+        FV_CHECK_NEAR(f.panel->entries()[1].fits[0].result->value("b"), 4.0, 1e-9);
+        f.host->removeSeries("cut");   // the window goes on to another curve
+        settle();
+        FV_CHECK(f.dialog->curve() != cut && f.panel->entry(f.dialog->curve()));
+        f.press<QCheckBox>("Auto refit")->setChecked(false);
     });
 
     return fv::test::report();

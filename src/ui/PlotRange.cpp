@@ -1,4 +1,4 @@
-#include "FitRange.h"
+#include "fv/ui/PlotRange.h"
 
 #include <QColor>
 #include <QKeyEvent>
@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace fv::plugins::histogram {
+namespace fv::ui {
 
 namespace {
 constexpr int kGrabPixels = 5;   // how near an edge a press grabs it
@@ -42,7 +42,7 @@ RangeOverlay::RangeOverlay(QwtPlot* plot) : QObject(plot), plot_(plot), canvas_(
     update();
 }
 
-void RangeOverlay::setRange(const std::optional<FitRangeValue>& range) {
+void RangeOverlay::setRange(const std::optional<PlotRange>& range) {
     range_ = range;
     update();
 }
@@ -115,7 +115,7 @@ bool RangeOverlay::eventFilter(QObject* watched, QEvent* event) {
             const double a = *firstClick_;
             setPicking(false);
             if (a != x) {
-                range_ = FitRangeValue{std::min(a, x), std::max(a, x)};
+                range_ = PlotRange{std::min(a, x), std::max(a, x)};
                 update();
                 plot_->replot();
                 emit rangeChosen(range_->first, range_->second);
@@ -166,4 +166,4 @@ bool RangeOverlay::eventFilter(QObject* watched, QEvent* event) {
     }
 }
 
-} // namespace fv::plugins::histogram
+} // namespace fv::ui
