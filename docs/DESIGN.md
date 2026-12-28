@@ -2573,8 +2573,8 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     histograms with known answers, fixed parameters and bounds; 2. the
     dialog with range picking and the parameter table, the panel's curve
     and summary; 3. the other models; 4. Python and the remote API;
-    5. later, typed-in functions; 6. later, several named fits on one
-    histogram (see the open items).
+    5. later, typed-in functions; 6. several named fits on one
+    histogram (written; see the open items).
 
   As written (step 1):
   - Build: `find_package(Ceres CONFIG)` (`Ceres::ceres`, as `fv::ceres`),
@@ -4073,7 +4073,8 @@ clean-up, bug fixes and packaging do not count, and can be made at any time.
 For 1.0 (each is described in §12 unless another section is named):
 
 - *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*
-  (written, 2026-12-28); several named fits on one histogram; splitting an image into its
+  (written, 2026-12-28); several named fits on one
+  histogram (written, 2026-12-28); splitting an image into its
   outputs; fits of y against x by a model or a formula (one series at a
   time; written, 2026-12-28), and the gain and photon transfer plugin;
   what is left of instrument profiles: the plugin parts and instrument
@@ -4691,23 +4692,25 @@ Steps:
     toggle clears the mark, so a panel asked for opens unfolded).
   - **Fitting in the Histogram plugin:** written (§7, "Histogram
     fitting"): Ceres Solver, a model registry in the core, a
-    Fit dialog opened from the panel, Python. Left: typed-in functions
-    and several named fits.
-  - **Several named fits on one histogram (future):** for Fe-55 and
-    similar analyses, where one histogram holds several peaks (Kα, Kβ,
-    the escape peaks, the noise peak at zero) each fitted on its own
-    range, possibly with a different model. Each fit gets a name ("Kα",
-    "noise"), its own model, range, statistic and parameter specs; the
-    Fit dialog lists them (add, rename, duplicate, remove, fit one or
-    all) and edits the one chosen; the panel draws every fit in its own
-    colour with its range shaded and labelled, and the summary line lists
-    them. Results can be combined, e.g. the gain from the Kα centre
-    (1620 e⁻ for Fe-55 in silicon) or the ratio of two centres, perhaps as
-    derived values written as expressions over named results (with the
-    typed-in functions' ExprTk). Saved per file as a list of named
-    `FitSettings`; Python: `histogram(fits={"Ka": {...}, "noise":
-    {...}})` returning results by name. A later step could fit peaks
-    jointly, sharing parameters (one gain and offset across all lines).
+    Fit dialog opened from the panel, Python. Left: typed-in functions.
+  - **Several named fits on one histogram:** written 2026-12-28, for
+    Fe-55 and similar analyses, where one histogram holds several peaks
+    (Kα, Kβ, the escape peaks, the noise peak at zero).
+    - The panel keeps a list of `Fit`s (name, colour, `FitSettings`,
+      result), never empty, with one chosen: the dialog's controls, the
+      shaded range and Python's `fit=` are about that one. The list is
+      remembered per file (`fits`), and carries over to a file without one.
+    - Every fit shown is drawn in its colour with its name, in the panel
+      and the dialog; names only when there are several. The summary has a
+      line for each.
+    - *Fit All* makes every fit of every histogram plotted: a row for each,
+      with the columns of all their models.
+    - Remote: `fits` is a list, so that the order is kept; Python takes a
+      mapping by name. It does not mix with the single fit's settings.
+    - Left for later: results combined, e.g. the gain from the Kα centre
+      (1620 e⁻ for Fe-55 in silicon) or the ratio of two centres, as
+      expressions over named results; and peaks fitted jointly, sharing
+      parameters (one gain and offset across all lines).
   - **ROI statistics:** done. `fv::RoiStats` gains `madStd` (mad ×
     1.4826, shown as σ MAD in the panel instead of the MAD), `skewness`
     and `kurtosis` (population, excess; NaN for constant data). The

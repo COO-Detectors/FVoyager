@@ -137,6 +137,7 @@ example a Gaussian to a bias frame, whose σ is the read noise in ADU (or
   wheel) zooms them vertically, left-drag scrolls, and a double-click goes
   back to the automatic scale, symmetric about 0. Drag the divider to
   give them more room.
+- **Several fits:** see [below](#several-fits-on-one-histogram).
 - **Results:** each parameter's value and 1σ error, the statistic per
   degree of freedom (D/ndf for the Poisson likelihood, χ²/ndf, both near 1
   for a good fit), the iterations and derived values such as the FWHM.
@@ -144,13 +145,39 @@ example a Gaussian to a bias frame, whose σ is the read noise in ADU (or
   saves a CSV that adds each bin's count, model and residual.
 
 The fit is drawn in red on the panel's plot, with its range shaded, and
-summarised below it, until *Clear Fit*. For all the histograms plotted at once,
+summarised below it, until *Clear Fits*. For all the histograms plotted at once,
 see [Fit All](#fit-all). From Python,
 `viewer.histogram(fit="gauss", fit_range=(lo, hi), params=...)` fits and
 returns the result, and `viewer.fit_models()` lists the models (see the
 Python guide). The model, statistic and options
 are kept as preferences; the range and parameters are also remembered with
 each file.
+
+### Several fits on one histogram
+
+A histogram with several peaks, such as the Kα and Kβ lines of an Fe-55
+exposure, can have a fit for each. They are listed at the top right of the Fit
+dialog, each with its own model, statistic, range and parameters:
+
+1. Set up the first fit, with its range around one peak, and click *Fit*.
+2. Click *Add*. The new fit starts with the settings of the first: move its
+   range to the next peak and click *Fit* again.
+3. Double-click a name to change it, for example to "Kα".
+
+- **Click a fit** to see its results and change its settings. *Fit*, *Guess* and
+  the other controls are about that one.
+- **Tick a fit** to fit and draw it; untick it to take it off the plots.
+- *Remove* and *Colour…* are about the fit chosen. The last one cannot be
+  removed.
+- **Both plots** show every ticked fit in its colour, with its name; the
+  residuals too. Only the range of the fit chosen is shaded. A line for each fit
+  is below the panel's plot.
+- *Copy* and *Export…* include every ticked fit.
+- The list is remembered with each file. A file without one starts with the
+  list last used.
+
+Each fit is made by itself: peaks that overlap are better fitted by one model
+with both, such as *Two Gaussians*.
 
 ## Fit All
 
@@ -170,7 +197,10 @@ each. For the read noise of every amplifier from one bias frame:
   statistic per degree of freedom (D/ndf or χ²/ndf) is then well above 1. Set a
   range close around the peak, or choose *Least squares*: a few pixels far
   from the peak pull the Poisson likelihood much more.
-- **Click a heading** to sort by it, and a row to select its histogram.
+- **With several fits** in the Fit dialog, each histogram has a row for each of
+  them, such as Kα and Kβ of every amplifier. All are made, ticked or not.
+- **Click a heading** to sort by it, and a row to select its histogram
+  and fit.
 - **Auto refit** keeps the table up to date while it is open: with the image,
   and with what is ticked. Otherwise click *Fit Again*.
 - The fits are drawn over the histograms until the table is closed.

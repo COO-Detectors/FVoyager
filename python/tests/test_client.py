@@ -616,6 +616,32 @@ def test_fit_histograms(viewer, monkeypatch):
     assert bad.fit is None and bad.name == "image" and bad.error == "no valid pixels"
 
 
+def test_histogram_named_fits(viewer, monkeypatch):
+    asked = {}
+    head = {"source": "image", "target": "a", "plane": 0, "low": 0, "high": 9, "cumulative": False, "below": 0,
+            "above": 0, "total": 9}
+    fit = {"model": "gauss", "names": ["mu"], "values": {"mu": 3.0}, "errors": {"mu": 0.5}}
+
+    def call(plugin, method, **settings):
+        asked.update(settings)
+        rows = [{"name": "noise", "error": "no bins"}, {"name": "Kα", "error": "", "fit": fit}]
+        if method == "fit_all":
+            rows = [{**row, "source": "image", "target": "a", "total": 9} for row in rows]
+        return {**head, "fits": rows}, {"fit_covariance:1": np.array([0.25]), "fit_x:1": np.arange(2.0),
+                                        "fit_y:1": np.ones(2)}
+
+    monkeypatch.setattr(viewer, "call_plugin", call)
+    fits = {"noise": "poisson", "Kα": {"model": "gauss", "range": (1, 5)}}
+    h = viewer.histogram(fits=fits)
+    assert asked["fits"] == [{"model": "poisson", "name": "noise"}, {"model": "gauss", "range": (1, 5), "name": "Kα"}]
+    assert list(h.fits) == ["Kα"] and h.fits["Kα"]["mu"] == 3.0 and h.fits["Kα"].covariance.shape == (1, 1)
+    np.testing.assert_array_equal(h.fits["Kα"].x, [0.0, 1.0])
+    assert h.fit_errors == {"noise": "no bins"} and h.fit is None
+    assert [f.fit_name for f in viewer.fit_histograms(fits=fits)] == ["noise", "Kα"]
+    viewer.histogram(fits=None)
+    assert asked["fits"] is None
+
+
 def test_fit_models(viewer):
     models = viewer.fit_models()
     assert [m.id for m in models] == ["gauss"]

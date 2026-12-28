@@ -5,6 +5,7 @@
 #include "testing.h"
 #include "panel_fixture.h"
 #include "Histogram.h"
+#include "FitDialog.h"
 #include "FitTable.h"
 
 #include "fv/core/remote/RemoteServer.h"
@@ -50,6 +51,22 @@ std::shared_ptr<ImageDocument> noise(double mean, double sigma) {
         const double r = std::sqrt(-2.0 * std::log(uniform()));
         return mean + sigma * r * std::cos(2.0 * std::numbers::pi * uniform());
     });
+}
+
+/// Two peaks, as of Fe-55: four pixels in five about 100, the others about 120.
+std::shared_ptr<ImageDocument> peaks(double shift = 0) {
+    std::mt19937 random(11);
+    const auto uniform = [&] { return (double(random()) + 1.0) / 4294967297.0; };
+    return fv::test::makeImage(200, 200, [&](int, int y) {
+        const double r = std::sqrt(-2.0 * std::log(uniform()));
+        return shift + (y % 5 ? 100.0 : 120.0) + 2.0 * r * std::cos(2.0 * std::numbers::pi * uniform());
+    });
+}
+
+/// Both peaks, for "fits".
+QJsonArray bothPeaks() {
+    return {QJsonObject{{"name", QStringLiteral("Kα")}, {"model", "gauss"}, {"range", QJsonArray{92, 108}}},
+            QJsonObject{{"name", QStringLiteral("Kβ")}, {"model", "gauss_const"}, {"range", QJsonArray{113, 127}}}};
 }
 
 struct Fixture : fv::test::PanelFixture<Plugin, Panel> {
@@ -816,7 +833,7 @@ int main(int argc, char** argv) {
         for (auto* b : dialog->findChildren<QPushButton*>())
             if (b->text() == "Copy") b->click();
         const QStringList rows = QApplication::clipboard()->text().split('\n', Qt::SkipEmptyParts);
-        FV_CHECK(rows.size() == 4 && rows[1].startsWith("source\ttarget\ttotal\tarea\tarea_error\tmu"));
+        FV_CHECK(rows.size() == 4 && rows[1].startsWith("source\ttarget\ttotal\tfit\tarea\tarea_error\tmu"));
         FV_CHECK(rows[2].count('\t') == rows[1].count('\t') && rows[3].count('\t') == rows[1].count('\t'));
         dialog->close();
         settle();
@@ -830,6 +847,142 @@ int main(int argc, char** argv) {
         FV_CHECK(array(r, "fit_covariance:0").size() == 9 && !dialog->isVisible());
         FV_CHECK_THROWS(f.json({{"model", "none"}}), RemoteError);
         FV_CHECK_THROWS(f.json({{"per_layer", 1}}), RemoteError);
+    });
+
+    fv::test::run("several named fits", [] {
+        Fixture f(peaks());
+        const auto r = f.call({{"bins", "integer"}, {"fits", bothPeaks()}});
+        const QJsonArray fits = f.json()["fits"].toArray();
+        FV_CHECK(fits.size() == 2 && fits[0].toObject()["name"] == QStringLiteral("Kα"));
+        const auto mean = [&](int i) { return fits[i].toObject()["fit"].toObject()["values"].toObject()["mu"].toDouble(); };
+        FV_CHECK_NEAR(mean(0), 100, 0.1);
+        FV_CHECK_NEAR(mean(1), 120, 0.1);
+        FV_CHECK(!array(r, "fit_x:0").empty() && array(r, "fit_covariance:1").size() == 16 && !array(r, "fit_x").empty());
+        FV_CHECK(f.labelHas(QStringLiteral("Kα")) && f.labelHas(QStringLiteral("Kβ")));
+        // Each in its own colour.
+        std::vector<QColor> colors;
+        for (const ui::PlotCurve& c : f.curves())
+            if (c.style != ui::CurveStyle::Steps && c.visible) colors.push_back(c.color);
+        FV_CHECK(colors.size() == 2 && colors[0] != colors[1]);
+
+        // Both follow the image; one is taken off alone.
+        f.view->setDocument(peaks(3));
+        settle();
+        const int alpha = f.panel->namedFits()[0].key, beta = f.panel->namedFits()[1].key;
+        FV_CHECK(f.panel->namedFits()[1].result.has_value());
+        FV_CHECK_NEAR(f.panel->namedFits()[1].result->values[1], 123, 0.2);
+        f.panel->setFitShown(alpha, false);
+        FV_CHECK(f.json()["fits"].toArray().size() == 1 && !f.json().contains("fit"));
+
+        // A new one copies the settings of the one chosen; names stay apart.
+        f.panel->chooseFit(beta);
+        f.panel->addFit();
+        FV_CHECK(f.panel->namedFits().size() == 3 && f.panel->chosenFit().settings.model == "gauss_const");
+        FV_CHECK(f.panel->chosenFit().name == "Fit 1" && !f.panel->chosenFit().shown);
+        f.panel->renameFit(f.panel->chosenFit().key, QStringLiteral("Kα"));
+        FV_CHECK(f.panel->chosenFit().name == QStringLiteral("Kα 2"));
+        f.panel->removeFit(f.panel->chosenFit().key);
+        f.panel->removeFit(alpha);
+        f.panel->removeFit(beta);   // the last one stays
+        FV_CHECK(f.panel->namedFits().size() == 1 && f.panel->chosenFit().key == beta);
+
+        const auto refused = [&](const QJsonObject& p) { FV_CHECK_THROWS(f.json(p), RemoteError); };
+        refused({{"fits", bothPeaks()}, {"model", "gauss"}});
+        refused({{"fits", "gauss"}});
+        refused({{"fits", QJsonArray{QJsonObject{{"model", "gauss"}}}}});
+        refused({{"fits", QJsonArray{QJsonObject{{"name", "a"}, {"model", "none"}}}}});
+        refused({{"fits", QJsonArray{QJsonObject{{"name", "a"}, {"fit_range", 1}}}}});
+        refused({{"fits", QJsonArray{QJsonObject{{"name", "a"}}, QJsonObject{{"name", "a"}}}}});
+        FV_CHECK(f.panel->namedFits().size() == 1 && f.panel->chosenFit().name == QStringLiteral("Kβ"));
+        const QJsonObject one = f.json({{"fits", QJsonValue()}});
+        FV_CHECK(!one.contains("fits") && f.panel->chosenFit().name == "Fit 1");
+    });
+
+    fv::test::run("named fits are kept with the image", [] {
+        Fixture f(peaks());
+        f.entry = "hdu:1";
+        f.json({{"fits", bothPeaks()}});
+        f.panel->chooseFit(f.panel->namedFits()[1].key);
+        const QColor color = f.panel->chosenFit().color;
+        f.entry = "hdu:2";
+        f.host->notifyShownEntryChanged();
+        f.json({{"fits", QJsonValue()}});
+        FV_CHECK(f.panel->namedFits().size() == 1);
+        f.entry = "hdu:1";
+        f.host->notifyShownEntryChanged();
+        FV_CHECK(f.panel->namedFits().size() == 2 && f.panel->chosenFit().name == QStringLiteral("Kβ"));
+        FV_CHECK(f.panel->chosenFit().color == color && f.panel->chosenFit().settings.range == ui::PlotRange(113.0, 127.0));
+    });
+
+    fv::test::run("the Fit window's list of fits", [] {
+        Fixture f(peaks());
+        f.json({{"bins", "integer"}, {"fits", bothPeaks()}});
+        f.button(QStringLiteral("Fit…"))->click();
+        settle();
+        auto* dialog = f.panel->findChild<FitDialog*>();
+        FV_CHECK(dialog && dialog->isVisible());
+        auto* list = dialog->findChild<QTreeWidget*>();
+        FV_CHECK(list->topLevelItemCount() == 2 && list->currentItem() == list->topLevelItem(0));
+        FV_CHECK(list->topLevelItem(1)->text(0) == QStringLiteral("Kβ") && list->topLevelItem(1)->text(2).startsWith("12"));
+        list->setCurrentItem(list->topLevelItem(1));
+        settle();
+        FV_CHECK(f.panel->chosenFit().name == QStringLiteral("Kβ"));
+        list->topLevelItem(0)->setCheckState(0, Qt::Unchecked);
+        settle();
+        FV_CHECK(!f.panel->namedFits()[0].shown && f.panel->namedFits()[1].shown);
+        list->topLevelItem(0)->setCheckState(0, Qt::Checked);
+        settle();
+        FV_CHECK(f.panel->namedFits()[0].result.has_value());
+        list->topLevelItem(0)->setText(0, "main");
+        settle();
+        FV_CHECK(f.panel->namedFits()[0].name == "main" && f.panel->namedFits()[0].shown);
+        const auto press = [&](const QString& text) {
+            for (auto* b : dialog->findChildren<QAbstractButton*>())
+                if (b->text() == text) return b->click();
+            FV_CHECK(!"no such button");
+        };
+        press("Copy");
+        const QStringList rows = QApplication::clipboard()->text().split('\n', Qt::SkipEmptyParts);
+        FV_CHECK(rows.filter("main\tmu\t").size() == 1 && rows.filter(QStringLiteral("Kβ\tmu\t")).size() == 1);
+        press("Add");
+        settle();
+        FV_CHECK(list->topLevelItemCount() == 3);
+        press("Remove");
+        settle();
+        FV_CHECK(list->topLevelItemCount() == 2);
+        press("Clear Fits");
+        settle();
+        FV_CHECK(!f.json().contains("fits") && list->topLevelItem(0)->checkState(0) == Qt::Unchecked);
+    });
+
+    fv::test::run("Fit All with named fits", [] {
+        Fixture f;
+        f.view->setFrame(mosaic({{"A", peaks()}, {"B", peaks(5)}}));
+        settle();
+        const QJsonObject p{{"per_layer", true}, {"bins", "integer"}, {"fits", bothPeaks()}};
+        f.json(p);
+        settle();
+        f.tick("Whole image", false);
+        f.button("Fit All")->click();
+        settle();
+        auto* dialog = f.panel->findChild<FitTable*>();
+        auto* table = dialog->findChild<QTableWidget*>();
+        FV_CHECK(f.panel->fits().size() == 4 && table->rowCount() == 4 && table->horizontalHeaderItem(2)->text() == "Fit");
+        FV_CHECK(table->item(3, 2)->text() == QStringLiteral("Kβ") && f.panel->fits()[3].fit);
+        FV_CHECK_NEAR(f.panel->fits()[3].fit->values[1], 125, 0.5);
+        table->selectRow(3);
+        settle();
+        FV_CHECK(f.json()["source"] == "layer:B" && f.panel->chosenFit().name == QStringLiteral("Kβ"));
+        FV_CHECK(table->currentRow() == 3);
+        for (auto* b : dialog->findChildren<QPushButton*>())
+            if (b->text() == "Copy") b->click();
+        const QStringList rows = QApplication::clipboard()->text().split('\n', Qt::SkipEmptyParts);
+        FV_CHECK(rows.size() == 7);   // two fits, the heading, four results
+        for (int i = 3; i < rows.size(); ++i) FV_CHECK(rows[i].count('\t') == rows[2].count('\t'));
+        dialog->close();
+        const auto r = f.host->callRemote("histogram", "fit_all", "{}");
+        const QJsonArray all = QJsonDocument::fromJson(QByteArray::fromStdString(r.json)).object()["fits"].toArray();
+        FV_CHECK(all.size() == 4 && all[1].toObject()["name"] == QStringLiteral("Kβ"));
     });
 
     return fv::test::report();

@@ -183,6 +183,16 @@ const char* unitName(fv::FitUnit unit) {
     }
 }
 
+RemoteError bad(const std::string& text) { return RemoteError(RemoteError::Code::BadRequest, "histogram: " + text); }
+
+std::string fitModelId(const QJsonValue& v) {
+    const std::string id = v.toString().toStdString();
+    if (fv::findFitModel(id)) return id;
+    std::string ids;
+    for (const fv::FitModelInfo& m : fv::fitModels()) ids += (ids.empty() ? "" : ", ") + m.id;
+    throw bad("no fit model \"" + id + "\" (models: " + ids + ")");
+}
+
 /// Every model and its parameters, for viewer.fit_models().
 QJsonObject modelsJson() {
     QJsonArray models;
@@ -309,12 +319,15 @@ FitSettings FitSettings::fromJson(const QJsonObject& json, FitSettings f) {
 Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::PluginMemory memory, QWidget* parent)
     : QWidget(parent), host_(host), store_(std::move(store)), memory_(std::move(memory)) {
     // The last fit choices; the range and parameters come with each file.
+    Fit first{nextFit_++, tr("Fit %1").arg(1), kFitColour};
     if (const std::string id = store_.value("fit/model").toString().toStdString(); fv::findFitModel(id))
-        fit_.model = id;
+        first.settings.model = id;
     if (auto s = fv::fitStatisticFromName(store_.value("fit/statistic").toString().toStdString()))
-        fit_.statistic = *s;
-    fit_.integrate = store_.value("fit/integrate", false).toBool();
-    fit_.autoRefit = store_.value("fit/autoRefit", true).toBool();
+        first.settings.statistic = *s;
+    first.settings.integrate = store_.value("fit/integrate", false).toBool();
+    first.settings.autoRefit = store_.value("fit/autoRefit", true).toBool();
+    chosen_ = first.key;
+    named_.push_back(std::move(first));
 
     task_ = new fv::ui::LatestTask(this);
     timer_ = new QTimer(this);
@@ -450,7 +463,7 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     rangeOverlay_ = new fv::ui::RangeOverlay(plot_);   // after the navigator: picks and edge drags come first
     connect(rangeOverlay_, &fv::ui::RangeOverlay::rangeChosen, this, [this](double lo, double hi) {
         setPicking(false);
-        FitSettings f = fit_;
+        FitSettings f = fitSettings();
         f.range = fv::ui::PlotRange{lo, hi};
         setFitSettings(f);
     });
@@ -1328,14 +1341,16 @@ void Panel::mainChanged() {
     updatePlot();
     host_.notifySeriesChanged(QStringLiteral("histogram"));
     emit histogramChanged();
-    if (!fitShown_) return;
-    if (fit_.autoRefit) {
-        runFit();
-    } else {
-        fitStale_ = true;
-        updateFitPlot();
-        emit fitChanged();
+    bool any = false;
+    for (Fit& f : named_) {
+        if (!f.shown) continue;
+        any = true;
+        if (f.settings.autoRefit) fit(f);
+        else f.stale = true;
     }
+    if (!any) return;
+    updateFitPlot();
+    emit fitChanged();
 }
 
 void Panel::publishSeries() {
@@ -1393,7 +1408,8 @@ std::vector<QString> Panel::fittedKeys() const {
 void Panel::updatePlot() {
     if (fitTable_ && fitTable_->isVisible()) {   // others are plotted now
         std::vector<QString> fitted;
-        for (const ListedFit& f : fits_) fitted.push_back(f.key);
+        for (const ListedFit& f : fits_)   // a row for each named fit
+            if (fitted.empty() || fitted.back() != f.key) fitted.push_back(f.key);
         if (fitted != fittedKeys()) updateFits();
     }
     const fv::ValueHistogram& h = result_.histogram;
@@ -1438,40 +1454,192 @@ void Panel::updateLevelMarkers() {
     plot_->replot();
 }
 
-void Panel::setFitSettings(const FitSettings& fit) {
-    fit_ = fit;
-    store_.setValue(QStringLiteral("fit/model"), QString::fromStdString(fit_.model));
-    store_.setValue(QStringLiteral("fit/statistic"), QString::fromLatin1(fv::fitStatisticName(fit_.statistic)));
-    store_.setValue(QStringLiteral("fit/integrate"), fit_.integrate);
-    store_.setValue(QStringLiteral("fit/autoRefit"), fit_.autoRefit);
-    if (memory_.available()) memory_.setValue(QStringLiteral("fit"), fit_.toJson());
-    emit fitSettingsChanged();
-    for (ListedFit& f : fits_) f.revision = 0;
-    updateFits();
-    if (fitShown_ && fit_.autoRefit) {
-        runFit();
-    } else {
-        updateFitPlot();
+// --- the fits ------------------------------------------------------------------------
+
+const Fit& Panel::chosenFit() const {
+    for (const Fit& f : named_)
+        if (f.key == chosen_) return f;
+    return named_.front();
+}
+
+Fit* Panel::namedFit(int key) {
+    for (Fit& f : named_)
+        if (f.key == key) return &f;
+    return nullptr;
+}
+
+QString Panel::freeName(const QString& wanted, int except) const {
+    const auto taken = [&](const QString& name) {
+        return std::any_of(named_.begin(), named_.end(), [&](const Fit& f) { return f.key != except && f.name == name; });
+    };
+    const QString base = wanted.simplified();
+    if (!base.isEmpty() && !taken(base)) return base;
+    for (int n = base.isEmpty() ? 1 : 2;; ++n) {
+        const QString name = base.isEmpty() ? tr("Fit %1").arg(n) : QStringLiteral("%1 %2").arg(base).arg(n);
+        if (!taken(name)) return name;
     }
 }
 
-void Panel::recallFit() {
-    if (!memory_.available()) return;
-    const QJsonValue saved = memory_.value(QStringLiteral("fit"));
-    if (!saved.isObject()) return;
-    fit_ = FitSettings::fromJson(saved.toObject(), fit_);
+void Panel::chooseFit(int key) {
+    if (key == chosenFit().key || !namedFit(key)) return;
+    chosen_ = key;
+    rememberFits();
+    emit fitSettingsChanged();
+    updateFitPlot();   // its range
+}
+
+void Panel::addFit() {
+    std::vector<QColor> used{kCountColour};
+    for (const Fit& f : named_) used.push_back(f.color);
+    const Fit& from = chosenFit();
+    Fit f{nextFit_++, freeName({}), fv::ui::CurveList::freshColor(used), from.settings};
+    const auto at = std::find_if(named_.begin(), named_.end(), [&](const Fit& o) { return o.key == from.key; });
+    chosen_ = f.key;
+    named_.insert(at + 1, std::move(f));
+    rememberFits();
+    emit fitSettingsChanged();
+    updateFits();
+    updateFitPlot();
+}
+
+void Panel::removeFit(int key) {
+    const auto at = std::find_if(named_.begin(), named_.end(), [key](const Fit& f) { return f.key == key; });
+    if (at == named_.end() || named_.size() < 2) return;
+    const std::size_t next = static_cast<std::size_t>(at - named_.begin());
+    named_.erase(at);
+    if (key == chosen_) chosen_ = named_[std::min(next, named_.size() - 1)].key;
+    rememberFits();
+    emit fitSettingsChanged();
+    updateFits();
+    updateFitPlot();
+}
+
+void Panel::renameFit(int key, const QString& name) {
+    Fit* f = namedFit(key);
+    if (!f) return;
+    if (!name.simplified().isEmpty()) f->name = freeName(name, key);
+    for (ListedFit& l : fits_)
+        if (l.fitKey == key) l.name = f->name;
+    rememberFits();
+    emit fitSettingsChanged();
+    emit fitsChanged();
+    updateFitPlot();
+}
+
+void Panel::setFitColor(int key, const QColor& color) {
+    Fit* f = namedFit(key);
+    if (!f) return;
+    f->color = color;
+    rememberFits();
     emit fitSettingsChanged();
     updateFitPlot();
 }
 
-std::vector<double> Panel::guessFit() const { return guessFit(result_); }
+void Panel::setFitShown(int key, bool on) {
+    Fit* f = namedFit(key);
+    if (!f) return;
+    if (on) {
+        fit(*f);
+    } else {
+        f->shown = f->stale = false;
+        f->result.reset();
+        f->error.clear();
+    }
+    updateFitPlot();
+    emit fitChanged();
+}
 
-std::vector<double> Panel::guessFit(const Result& r) const {
+void Panel::clearFits() {
+    for (Fit& f : named_) {
+        f.shown = f.stale = false;
+        f.result.reset();
+        f.error.clear();
+    }
+    updateFitPlot();
+    emit fitChanged();
+}
+
+void Panel::setFitSettings(const FitSettings& settings) {
+    Fit& f = *namedFit(chosenFit().key);
+    f.settings = settings;
+    for (Fit& other : named_) other.settings.autoRefit = settings.autoRefit;
+    store_.setValue(QStringLiteral("fit/model"), QString::fromStdString(settings.model));
+    store_.setValue(QStringLiteral("fit/statistic"), QString::fromLatin1(fv::fitStatisticName(settings.statistic)));
+    store_.setValue(QStringLiteral("fit/integrate"), settings.integrate);
+    store_.setValue(QStringLiteral("fit/autoRefit"), settings.autoRefit);
+    rememberFits();
+    emit fitSettingsChanged();
+    for (ListedFit& l : fits_)
+        if (l.fitKey == f.key) l.revision = 0;
+    updateFits();
+    if (!f.shown || !f.settings.autoRefit) {
+        updateFitPlot();
+        return;
+    }
+    fit(f);
+    updateFitPlot();
+    emit fitChanged();
+}
+
+void Panel::rememberFits() {
+    if (!memory_.available()) return;
+    QJsonArray list;
+    for (const Fit& f : named_) {
+        QJsonObject o = f.settings.toJson();
+        o["name"] = f.name;
+        o["color"] = f.color.name();
+        list.append(o);
+    }
+    memory_.setValue(QStringLiteral("fits"), QJsonObject{{"list", list}, {"chosen", chosenFit().name}});
+}
+
+void Panel::setNamedFits(std::vector<Fit> fits) {
+    const std::vector<Fit> before = std::move(named_);
+    named_.clear();
+    const bool anyShown = std::any_of(before.begin(), before.end(), [](const Fit& f) { return f.shown; });
+    for (Fit& f : fits) {
+        f.key = nextFit_++;
+        f.name = freeName(f.name);
+        const auto old = std::find_if(before.begin(), before.end(), [&](const Fit& o) { return o.name == f.name; });
+        f.shown = old != before.end() ? old->shown : anyShown;
+        named_.push_back(std::move(f));
+    }
+    chosen_ = named_.front().key;
+}
+
+void Panel::recallFit() {
+    if (!memory_.available()) return;
+    const QJsonObject saved = memory_.value(QStringLiteral("fits")).toObject();
+    std::vector<Fit> fits;
+    for (const QJsonValue& v : saved.value("list").toArray()) {
+        const QJsonObject o = v.toObject();
+        Fit f;
+        f.name = o.value("name").toString();
+        f.color = QColor(o.value("color").toString());
+        if (!f.color.isValid()) f.color = kFitColour;
+        f.settings = FitSettings::fromJson(o, fitSettings());
+        fits.push_back(std::move(f));
+    }
+    if (fits.empty()) return;
+    setNamedFits(std::move(fits));
+    for (const Fit& f : named_)
+        if (f.name == saved.value("chosen").toString()) chosen_ = f.key;
+    for (Fit& f : named_)
+        if (f.shown) fit(f);   // again once the entry's own histogram is made
+    emit fitSettingsChanged();
+    updateFits();
+    updateFitPlot();
+    emit fitChanged();
+}
+
+std::vector<double> Panel::guessFit() const { return guessFit(result_, fitSettings()); }
+
+std::vector<double> Panel::guessFit(const Result& r, const FitSettings& settings) const {
     const fv::ValueHistogram& h = r.histogram;
     if (h.counts.empty() || h.cumulative) throw fv::InvalidInput("fit: no histogram to fit");
-    const double lo = fit_.range ? fit_.range->first : 0.0;
-    const double hi = fit_.range ? fit_.range->second : 0.0;
-    return fv::guessFit(fit_.model, h.edges, h.counts, lo, hi);
+    const double lo = settings.range ? settings.range->first : 0.0;
+    const double hi = settings.range ? settings.range->second : 0.0;
+    return fv::guessFit(settings.model, h.edges, h.counts, lo, hi);
 }
 
 fv::ui::PlotRange Panel::displayLevels() const {
@@ -1479,30 +1647,31 @@ fv::ui::PlotRange Panel::displayLevels() const {
     return {std::min(levels.low, levels.high), std::max(levels.low, levels.high)};
 }
 
-std::pair<std::optional<fv::FitResult>, QString> Panel::fitOf(const Result& r, bool ownStarts) const {
+std::pair<std::optional<fv::FitResult>, QString> Panel::fitOf(const Result& r, const FitSettings& settings,
+                                                              bool ownStarts) const {
     const fv::ValueHistogram& h = r.histogram;
     if (h.counts.empty()) return {std::nullopt, r.error.isEmpty() ? tr("no histogram to fit") : r.error};
     if (h.cumulative) return {std::nullopt, tr("a cumulative histogram cannot be fitted: untick Cumulative")};
     try {
         fv::FitOptions options;
-        options.model = fit_.model;
-        options.statistic = fit_.statistic;
-        options.integrate = fit_.integrate;
-        if (fit_.range) {
-            options.low = fit_.range->first;
-            options.high = fit_.range->second;
+        options.model = settings.model;
+        options.statistic = settings.statistic;
+        options.integrate = settings.integrate;
+        if (settings.range) {
+            options.low = settings.range->first;
+            options.high = settings.range->second;
         }
-        options.parameters = fit_.specs();
+        options.parameters = settings.specs();
         if (ownStarts)
             for (auto& [name, spec] : options.parameters)
                 if (!spec.fixed) spec.value.reset();
         // A parameter fixed without a value is held at its guess.
         std::optional<std::vector<double>> guess;
-        const fv::FitModelInfo* info = fv::findFitModel(fit_.model);
+        const fv::FitModelInfo* info = fv::findFitModel(settings.model);
         for (std::size_t i = 0; info && i < info->parameters.size(); ++i) {
             auto it = options.parameters.find(info->parameters[i].name);
             if (it == options.parameters.end() || !it->second.fixed || it->second.value) continue;
-            if (!guess) guess = guessFit(r);
+            if (!guess) guess = guessFit(r, settings);
             it->second.value = (*guess)[i];
         }
         return {fv::fitHistogram(h.edges, h.counts, options), QString()};
@@ -1511,10 +1680,15 @@ std::pair<std::optional<fv::FitResult>, QString> Panel::fitOf(const Result& r, b
     }
 }
 
+void Panel::fit(Fit& f) {
+    f.shown = true;
+    f.stale = false;
+    std::tie(f.result, f.error) = fitOf(result_, f.settings, false);
+}
+
 void Panel::runFit() {
-    fitShown_ = true;
-    fitStale_ = false;
-    std::tie(fitResult_, fitError_) = fitOf(result_, false);
+    for (Fit& f : named_)
+        if (f.key == chosenFit().key || (f.shown && f.stale)) fit(f);
     updateFitPlot();
     emit fitChanged();
 }
@@ -1530,34 +1704,39 @@ void Panel::fitAll(bool wait) {
             if (due(key)) late.push_back(key);
         if (!late.empty()) compute(std::move(late), true);
     }
-    std::map<QString, ListedFit> before;
-    for (ListedFit& f : fits_) before[f.key] = std::move(f);
+    std::map<std::pair<QString, int>, ListedFit> before;
+    for (ListedFit& f : fits_) before[{f.key, f.fitKey}] = std::move(f);
     fits_.clear();
     fitsStale_ = false;
     for (const QString& key : keys) {
         const auto it = results_.find(key);
         const std::uint64_t revision = it == results_.end() ? 0 : it->second.revision;
-        ListedFit f;
-        if (const auto old = before.find(key); old != before.end() && revision != 0 && old->second.revision == revision)
-            f = std::move(old->second);
-        else if (revision != 0) std::tie(f.fit, f.error) = fitOf(it->second.result, true);
-        else f.error = tr("being computed");
-        f.key = key;
-        f.source = sourceOf(key).first;
-        f.area = areaName(key);
-        if (revision != 0) {
-            f.target = it->second.result.target;
-            f.total = it->second.result.histogram.total;
+        for (const Fit& named : named_) {
+            ListedFit f;
+            if (const auto old = before.find({key, named.key});
+                old != before.end() && revision != 0 && old->second.revision == revision)
+                f = std::move(old->second);
+            else if (revision != 0) std::tie(f.fit, f.error) = fitOf(it->second.result, named.settings, true);
+            else f.error = tr("being computed");
+            f.key = key;
+            f.fitKey = named.key;
+            f.name = named.name;
+            f.source = sourceOf(key).first;
+            f.area = areaName(key);
+            if (revision != 0) {
+                f.target = it->second.result.target;
+                f.total = it->second.result.histogram.total;
+            }
+            f.revision = revision;
+            fits_.push_back(std::move(f));
         }
-        f.revision = revision;
-        fits_.push_back(std::move(f));
     }
     emit fitsChanged();
 }
 
 void Panel::updateFits() {
     if (!fitTable_ || !fitTable_->isVisible()) return;
-    if (fit_.autoRefit) {
+    if (fitSettings().autoRefit) {
         fitAll();
         return;
     }
@@ -1587,12 +1766,13 @@ void Panel::select(const QString& key) {
 }
 
 fv::remote::PluginResult Panel::fitAllRemote(const QJsonObject& params) {
-    applyJson(params);
+    applyJson(params, /*run=*/false);
     fitAll(true);
     fv::remote::PluginResult result;
     QJsonArray rows;
     for (const ListedFit& f : fits_) {
         QJsonObject row{{"source", f.source},
+                        {"name", f.name},
                         {"target", f.target},
                         {"total", static_cast<qint64>(f.total)},
                         {"error", f.error}};
@@ -1604,15 +1784,6 @@ fv::remote::PluginResult Panel::fitAllRemote(const QJsonObject& params) {
     }
     result.json = QJsonDocument(QJsonObject{{"fits", rows}}).toJson(QJsonDocument::Compact).toStdString();
     return result;
-}
-
-void Panel::clearFit() {
-    fitShown_ = false;
-    fitStale_ = false;
-    fitResult_.reset();
-    fitError_.clear();
-    updateFitPlot();
-    emit fitChanged();
 }
 
 void Panel::setPicking(bool picking) {
@@ -1635,46 +1806,58 @@ void Panel::openFitDialog() {
 }
 
 void Panel::updateFitPlot() {
-    const fv::ValueHistogram& h = result_.histogram;
     const bool dialogOpen = fitDialog_ && fitDialog_->isVisible();
     const bool plotted = plotted_.count(settings_.source) > 0;   // the one fitted
-    rangeOverlay_->setRange(plotted && (fitShown_ || dialogOpen || rangeOverlay_->picking()) ? fit_.range : std::nullopt);
+    const bool anyShown = std::any_of(named_.begin(), named_.end(), [](const Fit& f) { return f.shown; });
+    rangeOverlay_->setRange(plotted && (fitShown() || dialogOpen || rangeOverlay_->picking()) ? fitSettings().range
+                                                                                             : std::nullopt);
     const std::vector<QString> selected = picked();
     std::vector<fv::ui::PlotCurve> curves;
     for (const Result* r : plottedResults()) {
         curves.push_back({countSeries(*r, settings_.density), colors_[r->key], fv::ui::CurveStyle::Steps});
         curves.back().selected = std::find(selected.begin(), selected.end(), r->key) != selected.end();
     }
-    if (plotted && fitShown_ && fitResult_ && !h.cumulative && !h.counts.empty()) {
+    std::vector<FitLabel> labels;
+    const auto draw = [&](const fv::ValueHistogram& h, const fv::FitResult& result, const Fit& named) {
+        if (h.cumulative || h.counts.empty()) return;
         const double width = (h.edges.back() - h.edges.front()) / static_cast<double>(h.counts.size());
-        const double scale = settings_.density ? densityScale(h) : 1.0;
-        curves.push_back(fitCurve(
-            fitSeries(*fitResult_, fitResult_->values, fitResult_->low, fitResult_->high, width * scale), kFitColour));
+        curves.push_back(fitCurve(fitSeries(result, result.values, result.low, result.high,
+                                            width * (settings_.density ? densityScale(h) : 1.0)),
+                                  named.color));
         curves.back().alone = true;
-    }
+        labels.push_back(fitLabel(curves.back(), named.name));
+    };
+    for (const Fit& f : named_)
+        if (plotted && f.shown && f.result) draw(result_.histogram, *f.result, f);
     if (fitTable_ && fitTable_->isVisible())   // every other fit too
         for (const ListedFit& f : fits_) {
             const auto it = results_.find(f.key);
-            if (!f.fit || it == results_.end() || plotted_.count(f.key) == 0 || (fitShown_ && f.key == settings_.source)) continue;
-            const fv::ValueHistogram& counted = it->second.result.histogram;
-            if (counted.counts.empty() || counted.cumulative) continue;
-            const double width = (counted.edges.back() - counted.edges.front()) / static_cast<double>(counted.counts.size());
-            curves.push_back(fitCurve(fitSeries(*f.fit, f.fit->values, f.fit->low, f.fit->high,
-                                                width * (settings_.density ? densityScale(counted) : 1.0)),
-                                      kFitColour));
-            curves.back().alone = true;
+            const Fit* named = namedFit(f.fitKey);
+            if (!f.fit || !named || it == results_.end() || plotted_.count(f.key) == 0 ||
+                (named->shown && f.key == settings_.source))
+                continue;
+            draw(it->second.result.histogram, *f.fit, *named);
         }
+    if (named_.size() < 2) labels.clear();
+    setFitLabels(*plot_, fitLabels_, labels);
     plot_->setCurves(std::move(curves));
     greyRois();
-    fitInfo_->setVisible(fitShown_);
-    if (!fitShown_) return;
-    if (!fitError_.isEmpty() || !fitResult_) {
-        fitInfo_->setText(tr("Fit: %1").arg(fitError_));
-        return;
+    fitInfo_->setVisible(anyShown);
+    if (!anyShown) return;
+    QStringList lines;
+    for (const Fit& f : named_) {
+        if (!f.shown) continue;
+        const QString name = named_.size() > 1 ? f.name : tr("Fit");
+        if (!f.error.isEmpty() || !f.result) {
+            lines << tr("%1: %2").arg(name, f.error);
+            continue;
+        }
+        QString text = fitSummary(*f.result);
+        if (named_.size() > 1) text = tr("%1: %2").arg(name, text);
+        if (f.stale) text += tr(" (out of date: the histogram changed)");
+        lines << text;
     }
-    QString text = fitSummary(*fitResult_);
-    if (fitStale_) text += tr(" (out of date: the histogram changed)");
-    fitInfo_->setText(text);
+    fitInfo_->setText(lines.join('\n'));
 }
 
 QString Panel::csv(QChar separator) const {
@@ -1712,13 +1895,88 @@ void Panel::exportCsv() {
 
 void Panel::copy() { QApplication::clipboard()->setText(csv('\t')); }
 
-void Panel::applyJson(const QJsonObject& p) {
+void Panel::readFitJson(const QJsonObject& p, const char* rangeKey, FitSettings& f) const {
+    if (p.contains("model")) f.model = fitModelId(p.value("model"));
+    if (p.contains(rangeKey)) {
+        const QJsonValue v = p.value(rangeKey);
+        if (v.isNull()) {
+            f.range.reset();
+        } else if (v.isString() && v.toString() == "levels") {
+            f.range = displayLevels();
+        } else {
+            const QJsonArray a = v.toArray();
+            const std::optional<double> lo = a.size() == 2 ? numberOrNone(a[0]) : std::nullopt;
+            const std::optional<double> hi = a.size() == 2 ? numberOrNone(a[1]) : std::nullopt;
+            if (!lo || !hi || !(*lo < *hi)) throw bad(std::string("'") + rangeKey + "' must be (low, high) with low < high, \"levels\" or null");
+            f.range = fv::ui::PlotRange{*lo, *hi};
+        }
+    }
+    if (p.contains("statistic")) {
+        const auto st = fv::fitStatisticFromName(p.value("statistic").toString().toStdString());
+        if (!st) throw bad("'statistic' must be \"poisson\" or \"least_squares\" (\"chi2\")");
+        f.statistic = *st;
+    }
+    if (p.contains("integrate")) {
+        if (!p.value("integrate").isBool()) throw bad("'integrate' must be true or false");
+        f.integrate = p.value("integrate").toBool();
+    }
+    if (p.contains("params")) {   // replaces what was set for the model
+        const QJsonValue v = p.value("params");
+        if (!v.isObject() && !v.isNull()) throw bad("'params' must be a dict of parameter name to settings");
+        const fv::FitModelInfo* info = fv::findFitModel(f.model);
+        std::map<std::string, fv::FitParameterSpec> specs;
+        const QJsonObject params = v.toObject();
+        for (auto it = params.begin(); it != params.end(); ++it) {
+            const std::string name = it.key().toStdString();
+            const bool known = std::any_of(info->parameters.begin(), info->parameters.end(),
+                                           [&](const fv::FitParameterInfo& q) { return q.name == name; });
+            if (!known) {
+                std::string names;
+                for (const fv::FitParameterInfo& q : info->parameters) names += (names.empty() ? "" : ", ") + q.name;
+                throw bad("the " + info->id + " model has no parameter \"" + name + "\" (it has " + names + ")");
+            }
+            fv::FitParameterSpec spec;
+            if (it.value().isDouble()) {   // a number alone: the start value
+                spec.value = numberOrNone(it.value());
+            } else if (it.value().isObject()) {
+                const QJsonObject o = it.value().toObject();
+                for (auto k = o.begin(); k != o.end(); ++k) {
+                    const QString& field = k.key();
+                    if (field == "fixed") {
+                        if (!k.value().isBool()) throw bad("'fixed' of " + name + " must be true or false");
+                        spec.fixed = k.value().toBool();
+                        continue;
+                    }
+                    std::optional<double> number;
+                    if (!k.value().isNull()) {
+                        number = numberOrNone(k.value());
+                        if (!number) throw bad("'" + field.toStdString() + "' of " + name + " must be a number");
+                    }
+                    if (field == "value") spec.value = number;
+                    else if (field == "lower" || field == "min") spec.lower = number;
+                    else if (field == "upper" || field == "max") spec.upper = number;
+                    else throw bad("unknown setting '" + field.toStdString() + "' of " + name +
+                                   " (value, fixed, lower/min, upper/max)");
+                }
+            } else {
+                throw bad("the settings of " + name + " must be a number (the start) or a dict");
+            }
+            if (spec.lower && spec.upper && !(*spec.lower <= *spec.upper))
+                throw bad("the bounds of " + name + " are empty");
+            specs[name] = spec;
+        }
+        if (specs.empty()) f.parameters.erase(f.model);
+        else f.parameters[f.model] = specs;
+    }
+}
+
+void Panel::applyJson(const QJsonObject& p, bool run) {
     Settings s = settings_;
     for (auto it = p.begin(); it != p.end(); ++it) {
         const QString& key = it.key();
         const QJsonValue v = it.value();
         if (key == "fit" || key == "fit_range" || key == "params" || key == "statistic" || key == "integrate" ||
-            key == "auto_refit" || key == "model" || key == "per_layer") {
+            key == "auto_refit" || key == "model" || key == "per_layer" || key == "fits") {
             continue;   // below, once the histogram's settings are applied
         } else if (key == "source") {
             if (!v.isString()) throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'source' must be a string");
@@ -1779,24 +2037,13 @@ void Panel::applyJson(const QJsonObject& p) {
     }
 
     // The fit: checked in full before anything changes.
-    const auto bad = [](const std::string& text) { return RemoteError(RemoteError::Code::BadRequest, "histogram: " + text); };
-    FitSettings f = fit_;
+    FitSettings f = fitSettings();
     enum class FitAction { Keep, Run, Clear } action = FitAction::Keep;
-    const auto setModel = [&](const QJsonValue& v) {
-        const std::string id = v.toString().toStdString();
-        if (!fv::findFitModel(id)) {
-            std::string ids;
-            for (const fv::FitModelInfo& m : fv::fitModels()) ids += (ids.empty() ? "" : ", ") + m.id;
-            throw bad("no fit model \"" + id + "\" (models: " + ids + ")");
-        }
-        f.model = id;
-    };
     if (p.contains("per_layer") && !p.value("per_layer").isBool()) throw bad("'per_layer' must be true or false");
-    if (p.contains("model")) setModel(p.value("model"));   // for fits to come
     if (p.contains("fit")) {
         const QJsonValue v = p.value("fit");
         if (v.isString()) {
-            setModel(v);
+            f.model = fitModelId(v);
             action = FitAction::Run;
         } else if (v.isBool()) {
             action = v.toBool() ? FitAction::Run : FitAction::Clear;
@@ -1806,77 +2053,36 @@ void Panel::applyJson(const QJsonObject& p) {
             throw bad("'fit' must be a model name, true, false or null");
         }
     }
-    if (p.contains("fit_range")) {
-        const QJsonValue v = p.value("fit_range");
-        if (v.isNull()) {
-            f.range.reset();
-        } else if (v.isString() && v.toString() == "levels") {
-            f.range = displayLevels();
-        } else {
-            const QJsonArray a = v.toArray();
-            const std::optional<double> lo = a.size() == 2 ? numberOrNone(a[0]) : std::nullopt;
-            const std::optional<double> hi = a.size() == 2 ? numberOrNone(a[1]) : std::nullopt;
-            if (!lo || !hi || !(*lo < *hi)) throw bad("'fit_range' must be (low, high) with low < high, \"levels\" or null");
-            f.range = fv::ui::PlotRange{*lo, *hi};
+    if (p.contains("auto_refit")) {
+        if (!p.value("auto_refit").isBool()) throw bad("'auto_refit' must be true or false");
+        f.autoRefit = p.value("auto_refit").toBool();
+    }
+    std::vector<Fit> named;
+    if (p.contains("fits")) {   // replaces the list
+        for (const char* key : {"fit", "model", "fit_range", "params", "statistic", "integrate"})
+            if (p.contains(key)) throw bad(std::string("'") + key + "' does not go with 'fits': give it for each fit");
+        const QJsonValue v = p.value("fits");
+        if (!v.isArray() && !v.isNull()) throw bad("'fits' must be a list of fits, each with a name");
+        std::vector<QColor> used{kCountColour};
+        for (const QJsonValue& entry : v.toArray()) {
+            const QJsonObject o = entry.toObject();
+            for (const QString& key : o.keys())
+                if (!QStringList{"name", "model", "range", "params", "statistic", "integrate"}.contains(key))
+                    throw bad("unknown setting '" + key.toStdString() +
+                              "' of a fit (model, range, params, statistic, integrate)");
+            Fit n;
+            n.name = o.value("name").toString().simplified();
+            if (n.name.isEmpty()) throw bad("every one of 'fits' needs a name");
+            if (std::any_of(named.begin(), named.end(), [&](const Fit& other) { return other.name == n.name; }))
+                throw bad("two of 'fits' are named \"" + n.name.toStdString() + "\"");
+            n.settings.autoRefit = f.autoRefit;
+            readFitJson(o, "range", n.settings);
+            n.color = named.empty() ? kFitColour : fv::ui::CurveList::freshColor(used);
+            used.push_back(n.color);
+            named.push_back(std::move(n));
         }
-    }
-    if (p.contains("statistic")) {
-        const auto st = fv::fitStatisticFromName(p.value("statistic").toString().toStdString());
-        if (!st) throw bad("'statistic' must be \"poisson\" or \"least_squares\" (\"chi2\")");
-        f.statistic = *st;
-    }
-    for (const char* key : {"integrate", "auto_refit"}) {
-        if (!p.contains(key)) continue;
-        if (!p.value(key).isBool()) throw bad(std::string("'") + key + "' must be true or false");
-        (std::strcmp(key, "integrate") == 0 ? f.integrate : f.autoRefit) = p.value(key).toBool();
-    }
-    if (p.contains("params")) {   // replaces what was set for the model
-        const QJsonValue v = p.value("params");
-        if (!v.isObject() && !v.isNull()) throw bad("'params' must be a dict of parameter name to settings");
-        const fv::FitModelInfo* info = fv::findFitModel(f.model);
-        std::map<std::string, fv::FitParameterSpec> specs;
-        const QJsonObject params = v.toObject();
-        for (auto it = params.begin(); it != params.end(); ++it) {
-            const std::string name = it.key().toStdString();
-            const bool known = std::any_of(info->parameters.begin(), info->parameters.end(),
-                                           [&](const fv::FitParameterInfo& q) { return q.name == name; });
-            if (!known) {
-                std::string names;
-                for (const fv::FitParameterInfo& q : info->parameters) names += (names.empty() ? "" : ", ") + q.name;
-                throw bad("the " + info->id + " model has no parameter \"" + name + "\" (it has " + names + ")");
-            }
-            fv::FitParameterSpec spec;
-            if (it.value().isDouble()) {   // a number alone: the start value
-                spec.value = numberOrNone(it.value());
-            } else if (it.value().isObject()) {
-                const QJsonObject o = it.value().toObject();
-                for (auto k = o.begin(); k != o.end(); ++k) {
-                    const QString& field = k.key();
-                    if (field == "fixed") {
-                        if (!k.value().isBool()) throw bad("'fixed' of " + name + " must be true or false");
-                        spec.fixed = k.value().toBool();
-                        continue;
-                    }
-                    std::optional<double> number;
-                    if (!k.value().isNull()) {
-                        number = numberOrNone(k.value());
-                        if (!number) throw bad("'" + field.toStdString() + "' of " + name + " must be a number");
-                    }
-                    if (field == "value") spec.value = number;
-                    else if (field == "lower" || field == "min") spec.lower = number;
-                    else if (field == "upper" || field == "max") spec.upper = number;
-                    else throw bad("unknown setting '" + field.toStdString() + "' of " + name +
-                                   " (value, fixed, lower/min, upper/max)");
-                }
-            } else {
-                throw bad("the settings of " + name + " must be a number (the start) or a dict");
-            }
-            if (spec.lower && spec.upper && !(*spec.lower <= *spec.upper))
-                throw bad("the bounds of " + name + " are empty");
-            specs[name] = spec;
-        }
-        if (specs.empty()) f.parameters.erase(f.model);
-        else f.parameters[f.model] = specs;
+    } else {
+        readFitJson(p, "fit_range", f);
     }
 
     if (p.contains("source")) {   // asked for: shown as well
@@ -1886,6 +2092,19 @@ void Panel::applyJson(const QJsonObject& p) {
     setSettings(s);
     refreshSources();
     if (const bool on = p.value("per_layer").toBool(settings_.perLayer); on != settings_.perLayer) setPerLayer(on);
+    if (p.contains("fits")) {
+        const bool any = !named.empty();
+        if (!any) named.push_back({-1, {}, kFitColour, f});
+        setNamedFits(std::move(named));
+        for (Fit& n : named_) n.shown = false;
+        f = fitSettings();
+        if (any && run) result();   // computed now
+        for (Fit& n : named_)
+            if (any && run) fit(n);
+        setFitSettings(f);
+        emit fitChanged();
+        return;
+    }
     const bool fitChangedHere = p.contains("fit") || p.contains("model") || p.contains("fit_range") || p.contains("params") ||
                                 p.contains("statistic") || p.contains("integrate") || p.contains("auto_refit");
     if (action == FitAction::Clear) clearFit();
@@ -1922,8 +2141,16 @@ QJsonObject Panel::resultJson() {
                        {"above", static_cast<qint64>(h.above)},
                        {"total", static_cast<qint64>(h.total)},
                        {"error", r.error}};
-    if (fitShown_ && fitResult_) json["fit"] = fitJson(*fitResult_);
-    else if (fitShown_) json["fit_error"] = fitError_;
+    if (fitShown() && fitResult()) json["fit"] = fitJson(*fitResult());
+    else if (fitShown()) json["fit_error"] = fitError();
+    QJsonArray fits;
+    for (const Fit& f : named_) {
+        if (!f.shown) continue;
+        QJsonObject o{{"name", f.name}, {"error", f.error}};
+        if (f.result) o["fit"] = fitJson(*f.result);
+        fits.append(o);
+    }
+    if (!fits.isEmpty()) json["fits"] = fits;
     return json;
 }
 
@@ -1952,19 +2179,28 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         result.json = QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
         addArray(result, "edges", h.edges);
         addArray(result, "counts", h.counts);
-        // The fit shown: its curve as counts per bin, and its covariance.
-        if (const auto& fit = panel_->fitResult(); panel_->fitShown() && fit && !h.counts.empty() && !h.cumulative) {
+        // Each fit shown: its curve as counts per bin, and its covariance.
+        if (!h.counts.empty() && !h.cumulative) {
             const double width = (h.edges.back() - h.edges.front()) / static_cast<double>(h.counts.size());
-            std::vector<double> x, y;
-            const fv::Series curve = fitSeries(*fit, fit->values, fit->low, fit->high, width);
-            for (std::size_t i = 0; i < curve.size(); ++i) {
-                if (!std::isfinite(curve.values[i])) continue;
-                x.push_back(curve.at(i));
-                y.push_back(curve.values[i]);
+            const auto add = [&](const fv::FitResult& fit, const std::string& suffix) {
+                std::vector<double> x, y;
+                const fv::Series curve = fitSeries(fit, fit.values, fit.low, fit.high, width);
+                for (std::size_t i = 0; i < curve.size(); ++i) {
+                    if (!std::isfinite(curve.values[i])) continue;
+                    x.push_back(curve.at(i));
+                    y.push_back(curve.values[i]);
+                }
+                addArray(result, "fit_x" + suffix, x);
+                addArray(result, "fit_y" + suffix, y);
+                addArray(result, "fit_covariance" + suffix, fit.covariance);
+            };
+            if (panel_->fitShown() && panel_->fitResult()) add(*panel_->fitResult(), {});
+            int index = 0;
+            for (const Fit& f : panel_->namedFits()) {
+                if (!f.shown) continue;
+                if (f.result) add(*f.result, ":" + std::to_string(index));
+                ++index;
             }
-            addArray(result, "fit_x", x);
-            addArray(result, "fit_y", y);
-            addArray(result, "fit_covariance", fit->covariance);
         }
         return result;
     });
