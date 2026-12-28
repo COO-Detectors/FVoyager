@@ -116,6 +116,10 @@ target_link_libraries(test_colormap_file PRIVATE fv::core fv::warnings)
 add_test(NAME core.colormap_file COMMAND test_colormap_file)
 
 # Archon GUI .raw frames; writes its own test files byte by byte.
+add_executable(test_image_split test_image_split.cpp testing.h)
+target_link_libraries(test_image_split PRIVATE fv::core fv::warnings)
+add_test(NAME core.image_split COMMAND test_image_split)
+
 add_executable(test_archon_raw test_archon_raw.cpp testing.h)
 target_link_libraries(test_archon_raw PRIVATE fv::core fv::warnings)
 add_test(NAME core.archon_raw COMMAND test_archon_raw)
@@ -240,6 +244,8 @@ if(FV_BUILD_VIEWER)
                 FitTable.h FitTable.cpp)
   fv_panel_test(overscan_panel overscan OverscanPlugin.h OverscanPlugin.cpp)
   fv_panel_test(fft_panel fft Fft.h Fft.cpp)
+  fv_panel_test(split_panel split Split.h Split.cpp)
+  fv_panel_test(archon_panel archon Archon.h Archon.cpp ArchonConfig.h ArchonConfig.cpp)
 
   # The histogram beside the colour bar: what its value axis spans, offscreen.
   add_executable(test_levels_histogram test_levels_histogram.cpp testing.h)

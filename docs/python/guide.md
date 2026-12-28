@@ -443,6 +443,8 @@ FWHM), `.converged`, `.message`, the curve `.x`, `.y`, and `.fitted` at your own
 - **Tables:** `v.table()`, `v.table_info()` and `v.show_table()`; see
   [Table](../manual/plugins/table.md).
 - **CCD layout:** `v.ccd_regions()`; see [CCD Regions](../manual/plugins/ccd-regions.md).
+- **Several outputs in one image:** `v.split_image(columns=32, x_order="alternate",
+  y_order="forward")`; see [Split Image](../manual/plugins/split.md).
 - **Archon frames:** `v.archon()` and `v.archon_split()`; see
   [Archon](../manual/plugins/archon.md).
 - **Cut lines:** `info, arrays = v.call_plugin("cutline", "get")` returns the lines drawn and

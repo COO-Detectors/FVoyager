@@ -2540,6 +2540,35 @@ class Viewer:
         result, _ = self.call_plugin("ccdregions", "set" if settings else "get", **settings)
         return result
 
+    def split_image(self, **options: Any) -> Dict[str, Any]:
+        """Splits the image shown into the target "split", one layer for each
+        output of the detector: equal blocks, `columns` across and `rows` up.
+        Every image of a mosaic is split. Options not given stay as they are
+        in the Split Image panel:
+
+        columns, rows  outputs across and up
+        x_order        which way they are read along x, by column: "forward"
+                       (from the left), "backward", "alternate" (forward,
+                       backward, ...), "alternate_backward" or "unknown"
+        y_order        the same along y, by row; "forward" is from the bottom
+        fast_axis      "x" or "y": the direction lines are read along
+        names          the layers' names, with {n}, {column} and {row}
+                       (from 1; {n} counts along the rows from the bottom
+                       left), e.g. "out{n}"
+        readout_order  True: show every output with its first pixel read at
+                       the lower left of its block; False: where it was
+        regions        outline every output as a region (source "split")
+
+            v.split_image(columns=32, x_order="alternate", y_order="forward")
+            v.frame("split").regions()
+
+        Each layer's own pixels start with the first one read. Raises if the
+        image does not divide evenly. Returns the options and the outputs of
+        the image's first layer (name, x0, y0, width, height, flip_x, flip_y,
+        section)."""
+        result, _ = self.call_plugin("split", "split", **options)
+        return result
+
     def archon(self, **settings: Any) -> Dict[str, Any]:
         """The Archon panel: the controller configuration used to split
         frames saved by the Archon GUI into one layer per tap. Settings, if

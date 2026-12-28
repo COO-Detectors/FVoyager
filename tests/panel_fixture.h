@@ -6,6 +6,7 @@
 #include "fv/core/Frame.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/Region.h"
+#include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/CanvasView.h"
 #include "fv/ui/ImageView.h"
 #include "fv/ui/SeriesPlot.h"
@@ -95,6 +96,7 @@ struct PanelFixture {
     QString shown;                          ///< the target in the view; empty: none
     std::map<QString, ui::PluginHost::TargetView> targets;   ///< open; the one shown is as the view shows it
     std::vector<std::pair<ui::ImageView*, QString>> otherViews;
+    std::map<QString, std::vector<Region>> pluginRegions;    ///< by owner
     std::unique_ptr<ui::PluginHost> host;
     P plugin;
     std::string id;
@@ -124,6 +126,23 @@ struct PanelFixture {
             std::vector<QString> names;
             for (const auto& [name, target] : targets) names.push_back(name);
             return names;
+        };
+        b.setPluginRegions = [this](const QString& owner, std::vector<Region> r) { pluginRegions[owner] = std::move(r); };
+        b.showTarget = [this](const remote::ShowCommand& command) {
+            const QString name = QString::fromStdString(command.target);
+            ui::PluginHost::TargetView& t = targets[name];
+            t.frame = Frame{};
+            for (const remote::LayerData& from : command.layers) {
+                Layer layer;
+                layer.name = from.name;
+                layer.document = std::make_shared<ImageDocument>(from.image, from.metadata);
+                layer.toFrame = from.toFrame.value_or(Affine2D{});
+                layer.scan = from.scan;
+                t.frame.layers().push_back(std::move(layer));
+            }
+            ++t.revision;
+            if (name == shown) view->setFrame(t.frame);
+            else show(name);
         };
         b.hasTarget = [this](const QString& name) { return targets.count(name) > 0; };
         b.target = [this](const QString& name) -> std::optional<ui::PluginHost::TargetView> {

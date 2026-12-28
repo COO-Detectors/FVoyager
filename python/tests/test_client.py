@@ -569,6 +569,18 @@ def test_plugins(viewer):
     assert e.value.code == "not_found"
 
 
+def test_split_image(viewer, monkeypatch):
+    asked = []
+
+    def call(plugin, method, **options):
+        asked.append((plugin, method, options))
+        return {"outputs": [{"name": "out1"}]}, {}
+
+    monkeypatch.setattr(viewer, "call_plugin", call)
+    assert viewer.split_image(columns=32, x_order="alternate")["outputs"][0]["name"] == "out1"
+    assert asked == [("split", "split", {"columns": 32, "x_order": "alternate"})]
+
+
 def test_histogram(viewer):
     h = viewer.histogram(bins=2)
     assert isinstance(h, fv.Histogram)

@@ -1,7 +1,6 @@
 #pragma once
 // Archon controller configurations (.acf files) and the frames they
-// produce. Plain C++ (no Qt, no DIPlib), unit-tested in
-// tests/test_archon.cpp.
+// produce. No Qt; unit-tested in tests/test_archon.cpp.
 //
 // The Archon writes the pixels of each CCD output (tap) into one frame
 // buffer, which the Archon GUI saves as a single FITS image without saying
@@ -31,8 +30,8 @@
 // which is the bottom left in FITS). The [MODE_*] sections
 // (camerad's) are read but not used: the Archon GUI always uses [CONFIG].
 
-#include <cstddef>
-#include <cstdint>
+#include "fv/core/ImageSplit.h"
+
 #include <map>
 #include <string>
 #include <string_view>
@@ -77,19 +76,11 @@ struct ArchonConfig {
 /// std::invalid_argument saying which key is missing or wrong.
 ArchonConfig readConfig(const AcfFile& acf);
 
-/// Where one tap's pixels are in the frame, in FITS order (y = 0 is FITS
-/// row 1, shown at the bottom).
-struct TapBlock {
-    std::size_t tap = 0;   ///< index into ArchonConfig::taps
-    long long x0 = 0, y0 = 0;
-    long long width = 0, height = 0;
-    bool flipX = false;    ///< each line starts at the block's right edge
-    bool flipY = false;    ///< the first line is the block's last FITS row (the Archon's bottom)
-};
-
 struct FrameLayout {
     long long width = 0, height = 0;
-    std::vector<TapBlock> blocks;   ///< one per tap, in tap order
+    /// One per tap, in tap order, in FITS order (y = 0 is FITS row 1, shown
+    /// at the bottom). Named after the tap, and its index if two are alike.
+    std::vector<fv::SplitOutput> blocks;
 };
 /// The frame a configuration produces. Split mode puts the first half of
 /// the taps (rounded up) in the row of blocks from FITS row 1, filled from
@@ -101,40 +92,8 @@ FrameLayout frameLayout(const ArchonConfig& config);
 std::vector<std::string> checkFrame(const ArchonConfig& config, const FrameLayout& layout, long long width,
                                     long long height, int bitsPerPixel);
 
-/// A tap's own image holds its pixels in readout order: (0, 0) is the first
-/// pixel read, x runs along the line, y over the lines. This places it in
-/// frame coordinates (x' = a x + tx, y' = d y + ty): where it was in the
-/// frame, or with `readoutOrder` unflipped in the same block, so every tap
-/// reads out from its block's lower-left corner.
-struct BlockPlacement {
-    double a = 1.0, d = 1.0, tx = 0.0, ty = 0.0;
-};
-BlockPlacement placement(const TapBlock& block, bool readoutOrder);
-/// The same placement in the frame turned upside down (y' = frameHeight -
-/// 1 - y): the Archon GUI's view, which draws the first line of its buffer
-/// (FITS row 1) at the top, where FITS viewers (ds9, ginga, FVoyager) draw
-/// row 1 at the bottom.
-BlockPlacement flipFrameY(BlockPlacement p, long long frameHeight);
-
-/// An HDR word in 16-bit units: the upper 16 bits are the quotient, the
-/// lower 16 the remainder scaled to a 16-bit fraction.
-inline double hdrValue(std::uint32_t word) { return static_cast<double>(word) / 65536.0; }
-
-/// Copies one tap's block out of a frame into `out` (block.width ×
-/// block.height, rows of block.width, in readout order). `frame` points at
-/// pixel (0, 0); strides are in elements. `convert` maps In to Out.
-template <typename In, typename Out, typename Convert>
-void extractBlock(const In* frame, std::ptrdiff_t strideX, std::ptrdiff_t strideY, const TapBlock& block, Out* out,
-                  Convert convert) {
-    for (long long y = 0; y < block.height; ++y) {
-        const long long fy = block.y0 + (block.flipY ? block.height - 1 - y : y);
-        const In* row = frame + fy * strideY;
-        Out* dst = out + y * block.width;
-        for (long long x = 0; x < block.width; ++x) {
-            const long long fx = block.x0 + (block.flipX ? block.width - 1 - x : x);
-            dst[x] = convert(row[fx * strideX]);
-        }
-    }
-}
+/// What to divide an HDR word by to have it in 16-bit units: its upper 16
+/// bits are the quotient, the lower 16 the remainder as a 16-bit fraction.
+inline constexpr double kHdrScale = 65536.0;
 
 } // namespace fv::plugins::archon
