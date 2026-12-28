@@ -204,7 +204,9 @@ T poissonResidual(T m, double n) {
     if (scalar(m) < 1e-300) m = T(1e-300);
     if (n <= 0.0) return sqrt(2.0 * m);
     const T diff = m - n;
-    const T dev = 2.0 * (diff + n * log(n / m));
+    // Not log(n / m): the derivative of the quotient holds 1/m², which overflows
+    // for a filled bin far from the peak (a hot pixel), where m is next to 0.
+    const T dev = 2.0 * (diff + n * (std::log(n) - log(m)));
     // Near m = n, √dev has no derivative: use its linear form there.
     if (scalar(dev) < 1e-18) return diff / std::sqrt(n);
     return scalar(diff) >= 0.0 ? sqrt(dev) : -sqrt(dev);
@@ -224,6 +226,10 @@ struct Residuals {
             const double n = bins->n[i];
             residuals[i] = statistic == FitStatistic::Poisson ? poissonResidual(m, n)
                                                               : (m - n) / std::sqrt(std::max(n, 1.0));
+            // Refused here, a trial step is retried shorter; left to Ceres, it
+            // is too, but after printing every residual.
+            using std::isfinite;
+            if (!isfinite(residuals[i])) return false;
         }
         return true;
     }
@@ -507,16 +513,23 @@ FitResult fitHistogram(const std::vector<double>& edges, const std::vector<doubl
     result.values = values;
 
     // The statistic at the result.
+    bool finite = false;
     {
         double cost = 0.0;
-        problem.Evaluate(ceres::Problem::EvaluateOptions(), &cost, nullptr, nullptr, nullptr);
-        result.statisticValue = 2.0 * cost;
+        std::vector<double> gradient;
+        finite = problem.Evaluate(ceres::Problem::EvaluateOptions(), &cost, nullptr, &gradient, nullptr);
+        result.statisticValue = finite ? 2.0 * cost : kNaN;
+        if (!finite) {
+            result.converged = false;
+            result.message = "the model has no finite value at these parameters";
+        }
     }
 
     // Errors from the covariance (in the free parameters' directions).
     result.errors.assign(np, kNaN);
     for (int i : fixedIndices) result.errors[static_cast<std::size_t>(i)] = 0.0;
-    if (freeCount > 0) {
+    // Ceres crashes when asked for the covariance where the model is not finite.
+    if (freeCount > 0 && finite) {
         ceres::Covariance::Options covOptions;
         covOptions.algorithm_type = ceres::DENSE_SVD;
         covOptions.null_space_rank = -1;   // tolerate (and drop) directions the data do not fix

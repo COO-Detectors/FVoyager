@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <stdexcept>
@@ -118,6 +119,34 @@ int main() {
         FV_CHECK(fitStatisticFromName(fitStatisticName(FitStatistic::LeastSquares)) == FitStatistic::LeastSquares);
         FV_CHECK(!fitStatisticFromName("other"));
         FV_CHECK_NEAR(fitDensity("gauss", {1000, 10, 2}, 10), 1000 / (2 * std::sqrt(2 * std::numbers::pi)), 1e-9);
+    });
+
+    fv::test::run("pixels very far from the peak", [] {
+        // A hot pixel 100 sigma out: the model expects next to nothing there.
+        Histogram h = gaussian(edgesFrom(600, 1000, 0.1), 4e6, 810, 1.3);
+        h.counts[1000] += 1;    // 700
+        h.counts[3300] += 2;    // 930
+        for (const FitModelInfo& m : fitModels())
+            for (const FitStatistic statistic : {FitStatistic::Poisson, FitStatistic::LeastSquares}) {
+                if (m.id == "poisson_gauss" || m.id == "gamma") continue;   // slow at this many counts
+                FitOptions o = options(m.id);
+                o.statistic = statistic;
+                const FitResult r = fitHistogram(h.edges, h.counts, o);
+                if (m.id != "gauss") continue;
+                FV_CHECK(r.converged);
+                FV_CHECK_NEAR(r.value("mu"), 810, 0.01);
+                FV_CHECK_NEAR(r.value("sigma"), 1.3, 0.05);
+                FV_CHECK(r.error("sigma") > 0.0);
+            }
+    });
+
+    fv::test::run("start values the model has no finite value at", [] {
+        const Histogram h = gaussian(edgesFrom(70, 130, 1), 1e5, 100, 5);
+        FitOptions o = options("gauss");
+        o.parameters["area"].value = std::numeric_limits<double>::infinity();
+        const FitResult r = fitHistogram(h.edges, h.counts, o);   // used to crash
+        FV_CHECK(!r.converged && !r.message.empty());
+        FV_CHECK(std::isnan(r.error("sigma")) && r.covariance.empty());
     });
 
     fv::test::run("gaussian, exact", [] {
