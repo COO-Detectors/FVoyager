@@ -67,6 +67,7 @@ fit together.
 ```{eval-rst}
 .. autoclass:: fvoyager.Histogram
 .. autoclass:: fvoyager.HistogramFit
+.. autoclass:: fvoyager.ListedFit
 .. autoclass:: fvoyager.FitModel
 .. autoclass:: fvoyager.FitParameter
 .. autoclass:: fvoyager.Spectrum

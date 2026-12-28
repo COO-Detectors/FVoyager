@@ -1,6 +1,7 @@
 #include "Histogram.h"
 
 #include "FitDialog.h"
+#include "FitTable.h"
 
 #include "fv/core/Error.h"
 #include "fv/core/FrameServer.h"
@@ -40,6 +41,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <tuple>
 
 namespace fv::plugins::histogram {
 
@@ -48,6 +50,7 @@ namespace {
 using fv::remote::RemoteError;
 
 constexpr int kViewDelayMs = 150;   // panning emits many view changes
+constexpr int kSettleMs = 250;      // an ROI is let go
 
 const char* rangeName(RangeMode r) {
     switch (r) {
@@ -63,6 +66,47 @@ constexpr int kTargetColumn = 2;
 constexpr QChar kSeparator(0x1f);   // of a kept histogram's key: in no name
 
 QString roiName(const QString& source) { return source.startsWith("roi:") ? source.mid(4) : QString(); }
+QString layerName(const QString& source) { return source.startsWith("layer:") ? source.mid(6) : QString(); }
+
+/// The source of each layer, by its name; of those that share one, also by
+/// their place.
+std::vector<QString> layerSources(const fv::Frame& frame) {
+    std::map<std::string, int> uses;
+    for (const fv::Layer& l : frame.layers()) ++uses[l.name];
+    std::vector<QString> out;
+    for (std::size_t i = 0; i < frame.layers().size(); ++i) {
+        const fv::Layer& l = frame.layers()[i];
+        QString name = QString::fromStdString(fv::turnKey(l, i));
+        if (!l.name.empty() && uses[l.name] > 1) name += QStringLiteral(" #%1").arg(i);
+        out.push_back(QStringLiteral("layer:") + name);
+    }
+    return out;
+}
+
+/// Those worth listing one by one: visible, and not the only one.
+std::vector<QString> listedLayers(const fv::Frame& frame) {
+    std::vector<QString> out = layerSources(frame);
+    for (std::size_t i = out.size(); i-- > 0;)
+        if (!frame.layers()[i].visible || !frame.layers()[i].hasPixels()) out.erase(out.begin() + static_cast<std::ptrdiff_t>(i));
+    if (out.size() < 2) out.clear();
+    return out;
+}
+
+bool oneBinFilled(const fv::ValueHistogram& h) {
+    int filled = 0;
+    double before = h.cumulative ? static_cast<double>(h.below) : 0.0;
+    for (double n : h.counts) {
+        filled += n > before ? 1 : 0;
+        if (h.cumulative) before = n;
+    }
+    return filled < 2;
+}
+
+bool sameSpec(const std::optional<fv::CommonBins>& a, const std::optional<fv::CommonBins>& b) {
+    if (!a || !b) return !a && !b;
+    return a->spec.low == b->spec.low && a->spec.high == b->spec.high && a->spec.bins.rule == b->spec.bins.rule &&
+           a->spec.bins.count == b->spec.bins.count && a->spec.bins.width == b->spec.bins.width;
+}
 
 /// Adds a 1-D array to a reply; empty ones are left out (images cannot be
 /// empty; the Python client fills them in).
@@ -278,6 +322,12 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     connect(timer_, &QTimer::timeout, this, [this] {
         if (isVisible()) recompute();
     });
+    settle_ = new QTimer(this);
+    settle_->setSingleShot(true);
+    settle_->setInterval(kSettleMs);
+    connect(settle_, &QTimer::timeout, this, [this] {
+        if (isVisible()) recompute();
+    });
 
     list_ = new fv::ui::CurveList({tr("Histogram"), tr("Plot"), tr("Measured On")});
     list_->headerItem()->setToolTip(kPlotColumn, tr("Plot it"));
@@ -352,6 +402,10 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     density_ = new QCheckBox(tr("Density"));
     density_->setToolTip(tr("Divide each histogram by its number of pixels and its bin width, to compare areas of "
                             "different sizes"));
+    sameBins_ = new QCheckBox(tr("Same Bins"));
+    sameBins_->setToolTip(tr("Count all the histograms plotted in the same bins, the narrowest any of them needs, to compare "
+                             "their counts bin by bin"));
+    perLayer_ = new QCheckBox(tr("Per Layer"));
     targets_ = new fv::ui::TargetPicker;
     targets_->setToolTip(tr("What the selected area is counted on: whatever the view shows, or the targets ticked, at the "
                             "same pixel coordinates in each"));
@@ -363,11 +417,15 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     copyButton->setToolTip(tr("Copy the histograms plotted as tab-separated text"));
     delete_ = new QToolButton;
     delete_->setText(tr("Delete"));
-    delete_->setToolTip(tr("Take the selected histograms of ROIs or of chosen targets off the list (Delete); the ROIs stay. "
+    delete_->setToolTip(tr("Take the selected histograms of ROIs, layers or chosen targets off the list (Delete); the ROIs stay. "
                            "Right-click the list to have them back"));
     auto* fitButton = new QToolButton;
     fitButton->setText(tr("Fit…"));
     fitButton->setToolTip(tr("Fit a model (Gaussian, Poisson, …) to the selected histogram, e.g. to measure read noise"));
+    auto* fitAllButton = new QToolButton;
+    fitAllButton->setText(tr("Fit All"));
+    fitAllButton->setToolTip(tr("Fit every histogram plotted, with the model and range chosen in Fit…, and list the results in a "
+                                "table: with Per Layer, e.g. the read noise of every amplifier"));
     info_ = new QLabel;
     info_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     fitInfo_ = new QLabel;
@@ -411,18 +469,28 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     controls->addWidget(log_);
     controls->addWidget(cumulative_);
     controls->addWidget(density_);
-    controls->addWidget(targets_);
-    controls->addWidget(delete_);
+    controls->addWidget(sameBins_);
     controls->addWidget(grey);
     controls->addStretch(1);
     controls->addWidget(fitButton);
+    controls->addWidget(fitAllButton);
     controls->addWidget(exportButton);
     controls->addWidget(copyButton);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(4, 4, 4, 4);
     layout->addLayout(controls);
+    auto* left = new QWidget;   // what is listed, above the list
+    auto* leftLayout = new QVBoxLayout(left);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    auto* listControls = new QHBoxLayout;
+    listControls->addWidget(perLayer_);
+    listControls->addWidget(targets_);
+    listControls->addStretch(1);
+    listControls->addWidget(delete_);
+    leftLayout->addLayout(listControls);
+    leftLayout->addWidget(list_, 1);
     auto* splitter = new QSplitter;
-    splitter->addWidget(list_);
+    splitter->addWidget(left);
     splitter->addWidget(plot_);
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({300, 600});
@@ -454,6 +522,9 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     connect(log_, &QCheckBox::toggled, this, &Panel::readControls);
     connect(cumulative_, &QCheckBox::toggled, this, &Panel::readControls);
     connect(density_, &QCheckBox::toggled, this, &Panel::readControls);
+    connect(sameBins_, &QCheckBox::toggled, this, &Panel::readControls);
+    connect(perLayer_, &QCheckBox::toggled, this, &Panel::readControls);
+    connect(fitAllButton, &QToolButton::clicked, this, &Panel::openFitTable);
     connect(exportButton, &QToolButton::clicked, this, &Panel::exportCsv);
     connect(copyButton, &QToolButton::clicked, this, &Panel::copy);
     connect(fitButton, &QToolButton::clicked, this, &Panel::openFitDialog);
@@ -486,6 +557,7 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
         for (const auto& [source, roi] : rois_)
             if (rois.count(source) == 0) moved.insert(source);
         rois_ = std::move(rois);
+        if (settings_.sameBins && !moved.empty()) settle_->start();
         for (const QString& source : moved) invalidate(0, source);
         refreshSources();
         publishSeries();
@@ -642,6 +714,12 @@ QString Panel::areaName(const QString& key) const {
     const auto [source, owner] = sourceOf(key);
     if (source == "image") return tr("Whole image");
     if (source == "view") return tr("Visible area");
+    if (const QString layer = layerName(source); !layer.isEmpty()) {
+        bool there = kept(key) != nullptr;
+        if (!there)
+            for (const QString& s : layerSources(host_.frame())) there = there || s == source;
+        return (there ? tr("Layer %1") : tr("Layer %1 (gone)")).arg(layer);
+    }
     if (kept(key)) return tr("ROI %1").arg(roiName(source));
     const std::vector<fv::Region> rois = host_.rois();
     const bool there = std::any_of(rois.begin(), rois.end(), [&](const fv::Region& region) {
@@ -666,7 +744,24 @@ void Panel::refreshSources() {
         colors_[source] = QColor(c.r, c.g, c.b);
         if (deleted_.count(source) == 0) sources.push_back(source);
     }
-    std::erase_if(deleted_, [&](const QString& source) { return rois.count(source) == 0; });   // a new one of the name is listed
+    std::erase_if(deleted_, [&](const QString& source) {   // a new one of the name is listed
+        return layerName(source).isEmpty() && rois.count(source) == 0;
+    });
+    const std::vector<QString> layers = listedLayers(host_.frame());
+    if (settings_.perLayer)
+        for (const QString& source : layers) {
+            if (deleted_.count(source) > 0) continue;
+            if (layersSeen_.insert(source).second) plotted_.insert(source);
+            sources.push_back(source);
+        }
+    {
+        const QSignalBlocker blocker(perLayer_);
+        perLayer_->setChecked(settings_.perLayer);
+        perLayer_->setEnabled(!layers.empty() || settings_.perLayer);
+        perLayer_->setToolTip(layers.empty() ? tr("There is only one visible layer. If the file has several HDUs, open them "
+                                                  "together as a mosaic")
+                                             : tr("List and plot a histogram of each visible layer, e.g. of every amplifier"));
+    }
     // A removed ROI: it stays while it is the main one, so the choice is visible.
     if (std::find(sources.begin(), sources.end(), settings_.source) == sources.end() && !kept(settings_.source))
         sources.push_back(settings_.source);
@@ -715,7 +810,7 @@ void Panel::refreshSources() {
         item->setIcon(0, fv::ui::CurveList::swatch(colors_[source]));
         item->setCheckState(kPlotColumn, plotted_.count(source) > 0 ? Qt::Checked : Qt::Unchecked);
         QFont font = list_->font();
-        font.setItalic(!k && roiName(source).isEmpty());   // these two are always there
+        font.setItalic(!k && !removable(source));   // these two are always there
         item->setFont(0, font);
         font.setItalic(!k);
         item->setFont(kTargetColumn, font);
@@ -723,9 +818,20 @@ void Panel::refreshSources() {
         item->setSelected(selected.count(source) > 0);
     }
     const std::vector<QString> now = picked();
-    delete_->setEnabled(std::any_of(now.begin(), now.end(), [this](const QString& source) { return kept(source) || !roiName(source).isEmpty(); }));
+    delete_->setEnabled(std::any_of(now.begin(), now.end(), [this](const QString& source) { return removable(source); }));
     const auto [area, owner] = sourceOf(settings_.source);
     targets_->setTargets(host_.targets(), keptTo(area, owner));
+    // Others share the bins now: count again.
+    if (settings_.sameBins && isVisible() && !timer_->isActive() && computing_.empty())
+        for (const QString& source : needed())
+            if (due(source)) {
+                timer_->start(0);
+                break;
+            }
+}
+
+bool Panel::removable(const QString& source) const {
+    return kept(source) || !roiName(source).isEmpty() || !layerName(source).isEmpty();
 }
 
 std::vector<QString> Panel::picked() const {
@@ -782,7 +888,7 @@ void Panel::deleteSelected() {
     bool any = false;
     const std::vector<QString> gone = picked();
     for (const QString& source : gone) {
-        if (!kept(source) && roiName(source).isEmpty()) continue;   // the image and the view stay
+        if (!removable(source)) continue;   // the image and the view stay
         if (kept(source)) std::erase_if(kept_, [&](const Kept& k) { return k.key() == source; });
         else deleted_.insert(source);
         plotted_.erase(source);
@@ -818,7 +924,7 @@ void Panel::showListMenu(const QPoint& pos) {
     };
     menu.addAction(tr("Plot All"), this, [plotAll] { plotAll(true); });
     menu.addAction(tr("Plot None"), this, [plotAll] { plotAll(false); });
-    menu.addAction(tr("List Deleted ROIs"), this, [this] {
+    menu.addAction(tr("List Deleted"), this, [this] {
         deleted_.clear();
         refreshSources();
     })->setEnabled(!deleted_.empty());
@@ -828,7 +934,7 @@ void Panel::showListMenu(const QPoint& pos) {
 // --- the settings --------------------------------------------------------------------
 
 void Panel::syncControls() {
-    const QSignalBlocker b2(bins_), b3(range_), b4(low_), b5(high_), b6(log_), b7(cumulative_), b11(density_),
+    const QSignalBlocker b2(bins_), b3(range_), b4(low_), b5(high_), b6(log_), b7(cumulative_), b11(density_), b12(sameBins_),
         b8(binRule_), b9(binWidth_), b10(entropyM_);
     refreshSources();
     binRule_->setCurrentIndex(binRule_->findData(static_cast<int>(settings_.binRule)));
@@ -850,6 +956,7 @@ void Panel::syncControls() {
     log_->setChecked(settings_.log);
     cumulative_->setChecked(settings_.cumulative);
     density_->setChecked(settings_.density);
+    sameBins_->setChecked(settings_.sameBins);
 }
 
 void Panel::readControls() {
@@ -883,7 +990,29 @@ void Panel::readControls() {
     s.log = log_->isChecked();
     s.cumulative = cumulative_->isChecked();
     s.density = density_->isChecked();
+    s.sameBins = sameBins_->isChecked();
+    if (const bool on = perLayer_->isChecked(); on != settings_.perLayer) {
+        setPerLayer(on);
+        return;
+    }
     setSettings(s);
+}
+
+void Panel::setPerLayer(bool on) {
+    Settings s = settings_;
+    s.perLayer = on;
+    if (!on) {
+        const auto layer = [this](const QString& key) { return !kept(key) && !layerName(key).isEmpty(); };
+        std::erase_if(plotted_, layer);
+        std::erase_if(deleted_, layer);
+        layersSeen_.clear();
+        if (layer(s.source)) s.source = QStringLiteral("image");
+    }
+    setSettings(s);
+    refreshSources();
+    publishSeries();
+    if (isVisible()) timer_->start(0);
+    updatePlot();
 }
 
 void Panel::setSettings(const Settings& settings) {
@@ -897,12 +1026,14 @@ void Panel::setSettings(const Settings& settings) {
                          settings.range != settings_.range || settings.cumulative != settings_.cumulative ||
                          (settings.range == RangeMode::Manual &&
                           (settings.low != settings_.low || settings.high != settings_.high));
+    const bool rebin = settings.sameBins != settings_.sameBins;
     settings_ = settings;
     if (compute || display) plot_->navigator()->reset();   // new range or axis type: show it all
     if (compute) invalidate();
     if (main) mainChanged();
     else syncControls();
     if (display && !compute && !main) updatePlot();
+    if (rebin && isVisible()) timer_->start(0);
     if (scale) {   // the series are what is plotted
         for (const QString& source : std::set<QString>(offered_)) host_.notifySeriesChanged(QStringLiteral("histogram:") + source);
         host_.notifySeriesChanged(QStringLiteral("histogram"));
@@ -914,6 +1045,31 @@ void Panel::setSettings(const Settings& settings) {
 bool Panel::stale(const QString& source) const {
     const auto it = results_.find(source);
     return it == results_.end() || it->second.stale;
+}
+
+bool Panel::sharesBins(const QString& source) const {
+    return settings_.sameBins && plotted_.count(source) > 0 && listed(source) && !closed(source);
+}
+
+std::optional<fv::CommonBins> Panel::sharedBins() const {
+    std::vector<fv::Binning> own;
+    for (const auto& [source, computed] : results_)
+        if (computed.own && sharesBins(source)) own.push_back(*computed.own);
+    if (own.size() < 2) return std::nullopt;
+    fv::BinChoice choice;
+    choice.rule = settings_.binRule;
+    choice.count = static_cast<std::size_t>(std::max(settings_.bins, 1));
+    return fv::commonBins(own, choice);
+}
+
+bool Panel::due(const QString& source) const {
+    if (stale(source) || computing_.count(source) > 0) return true;
+    const Computed& c = results_.at(source);
+    if (settle_->isActive() || !c.own || closed(source)) return false;
+    if (sharesBins(source) &&   // another's change can move the edges
+        std::any_of(plotted_.begin(), plotted_.end(), [this](const QString& s) { return sharesBins(s) && stale(s); }))
+        return true;
+    return c.ownDue || !sameSpec(c.bins, sharesBins(source) ? sharedBins() : std::nullopt);
 }
 
 std::vector<QString> Panel::needed() const {
@@ -961,7 +1117,7 @@ void Panel::recompute() {
     timer_->stop();
     std::vector<QString> sources;
     for (const QString& source : needed())
-        if (stale(source)) sources.push_back(source);
+        if (due(source)) sources.push_back(source);
     if (sources.empty()) return;
     // A newer request replaces the running one: with what that was for.
     for (const QString& source : computing_)
@@ -969,19 +1125,39 @@ void Panel::recompute() {
     compute(std::move(sources), false);
 }
 
+struct Panel::Done {
+    Result result;
+    std::optional<fv::Binning> own;
+    std::optional<fv::CommonBins> bins;
+    bool ownDue = false;
+};
+
 void Panel::compute(std::vector<QString> sources, bool wait) {
     struct Job {
-        Result result;
+        Done done;
         fv::Frame frame;
         std::optional<fv::Region> area;
+        bool fresh = true;     // else only its bins may change
+        bool shares = false;
     };
+    // While an ROI is moved it is counted in the bins as they were.
+    if (wait) settle_->stop();
+    const std::optional<fv::CommonBins> held = settle_->isActive() ? sharedBins() : std::nullopt;
+    // Those that share bins need each other's.
+    if (!held && std::any_of(sources.begin(), sources.end(), [this](const QString& s) { return sharesBins(s); }))
+        for (const QString& source : plotted_)
+            if (sharesBins(source) && std::find(sources.begin(), sources.end(), source) == sources.end()) sources.push_back(source);
     std::vector<Job> jobs;
     for (const QString& key : sources) {
         Computed& last = results_[key];
+        Job job;
+        job.shares = sharesBins(key);
+        job.fresh = !job.shares || last.stale || last.ownDue || computing_.count(key) > 0;
+        job.done.own = last.own;
+        job.done.bins = last.bins;
         last.stale = false;
         const QString source = sourceOf(key).first;
-        Job job;
-        Result& r = job.result;
+        Result& r = job.done.result;
         r.key = key;
         r.source = source;
         Kept* keptTo = nullptr;
@@ -1018,6 +1194,15 @@ void Panel::compute(std::vector<QString> sources, bool wait) {
                 if (QString::fromStdString(region.name) == roi) job.area = region;
             if (keptTo) keptTo->area = job.area;
             if (!job.area) r.error = tr("no ROI named \"%1\"").arg(roi);
+        } else if (const QString layer = layerName(source); !layer.isEmpty() && r.error.isEmpty()) {
+            const std::vector<QString> names = layerSources(job.frame);   // that one alone
+            const auto at = std::find(names.begin(), names.end(), source);
+            if (at == names.end()) r.error = tr("no layer named \"%1\"").arg(layer);
+            else if (!job.frame.layers()[static_cast<std::size_t>(at - names.begin())].visible)
+                r.error = tr("the layer \"%1\" is hidden").arg(layer);
+            else
+                for (std::size_t i = 0; i < names.size(); ++i)
+                    if (names.begin() + static_cast<std::ptrdiff_t>(i) != at) job.frame.layers()[i].visible = false;
         }
         if (job.frame.empty() && r.error.isEmpty()) r.error = tr("no image");
         jobs.push_back(std::move(job));
@@ -1038,11 +1223,46 @@ void Panel::compute(std::vector<QString> sources, bool wait) {
 
     const bool remote =
         std::any_of(jobs.begin(), jobs.end(), [](const Job& job) { return fv::frameServer(job.frame) != nullptr; });
-    auto count = [spec, jobs = std::move(jobs)]() mutable {
-        std::vector<Result> out;
+    auto count = [spec, held, jobs = std::move(jobs)]() mutable {
+        const auto countIn = [&](Job& job, const std::optional<fv::CommonBins>& bins) {
+            Result& r = job.done.result;
+            if (!r.error.isEmpty()) return;
+            fv::HistogramSpec s = bins ? bins->spec : spec;
+            s.cumulative = spec.cumulative;
+            computeHistogram(r, job.frame, job.area, s);
+            r.widened = r.widened || (bins && bins->widened);
+            r.shared = bins.has_value();
+            job.done.bins = bins;
+        };
+        // First each by itself, for its range and the width it needs.
+        std::vector<fv::Binning> own;
         for (Job& job : jobs) {
-            if (job.result.error.isEmpty()) computeHistogram(job.result, job.frame, job.area, spec);
-            out.push_back(std::move(job.result));
+            if (job.fresh && !(held && job.shares)) {
+                countIn(job, std::nullopt);
+                const Result& r = job.done.result;
+                job.done.own.reset();
+                if (r.error.isEmpty()) job.done.own = fv::Binning{r.low, r.high, r.histogram.counts.size(), r.widened};
+                // One value only: the width says nothing about it.
+                if (job.done.own && spec.bins.rule != fv::BinRule::Integer && spec.bins.rule != fv::BinRule::Width &&
+                    oneBinFilled(r.histogram))
+                    job.done.own->bins = 0;
+            }
+            if (job.shares && job.done.own) own.push_back(*job.done.own);
+        }
+        // Then again, where the shared bins are not those it was counted in.
+        std::optional<fv::CommonBins> shared = held;
+        if (!held && own.size() > 1) shared = fv::commonBins(own, spec.bins);
+        std::vector<Done> out;
+        for (Job& job : jobs) {
+            if (held && job.shares) {
+                countIn(job, held);
+                job.done.ownDue = true;
+            } else if (job.shares && job.done.own && !sameSpec(job.done.bins, shared)) {
+                countIn(job, shared);
+            } else if (!job.fresh) {
+                continue;
+            }
+            out.push_back(std::move(job.done));
         }
         return out;
     };
@@ -1068,17 +1288,23 @@ void Panel::compute(std::vector<QString> sources, bool wait) {
     apply(count());
 }
 
-void Panel::apply(std::vector<Result> results) {
+void Panel::apply(std::vector<Done> results) {
     bool main = false;
     std::vector<QString> sources;
-    for (Result& r : results) {
-        const QString key = r.key;
+    for (Done& d : results) {
+        const QString key = d.result.key;
         sources.push_back(key);
         main = main || key == settings_.source;
-        results_[key].result = std::move(r);
+        Computed& c = results_[key];
+        c.result = std::move(d.result);
+        c.own = d.own;
+        c.bins = d.bins;
+        c.ownDue = d.ownDue;
+        c.revision = ++revision_;
     }
     publishSeries();
     for (const QString& source : sources) host_.notifySeriesChanged(QStringLiteral("histogram:") + source);
+    updateFits();
     if (main) mainChanged();
     else updatePlot();
 }
@@ -1134,13 +1360,13 @@ void Panel::publishSeries() {
 }
 
 const Result& Panel::result() {
-    if (stale(settings_.source) || computing_.count(settings_.source) > 0)
-        compute({settings_.source}, true);   // callers (remote API, series) need it now
+    settle_->stop();
+    if (due(settings_.source)) compute({settings_.source}, true);   // callers (remote API, series) need it now
     return result_;
 }
 
 fv::Series Panel::series(const QString& source) {
-    if (stale(source) || computing_.count(source) > 0) compute({source}, true);
+    if (due(source)) compute({source}, true);
     return countSeries(results_[source].result, settings_.density);
 }
 
@@ -1154,7 +1380,22 @@ std::vector<const Result*> Panel::plottedResults() const {
     return out;
 }
 
+std::vector<QString> Panel::fittedKeys() const {
+    std::vector<QString> keys;
+    for (int i = 0; i < list_->topLevelItemCount(); ++i) {   // in the list's order
+        const QString key = list_->topLevelItem(i)->data(0, kSourceRole).toString();
+        if (plotted_.count(key) > 0) keys.push_back(key);
+    }
+    if (keys.empty()) keys.push_back(settings_.source);
+    return keys;
+}
+
 void Panel::updatePlot() {
+    if (fitTable_ && fitTable_->isVisible()) {   // others are plotted now
+        std::vector<QString> fitted;
+        for (const ListedFit& f : fits_) fitted.push_back(f.key);
+        if (fitted != fittedKeys()) updateFits();
+    }
     const fv::ValueHistogram& h = result_.histogram;
     plot_->setLogarithmic(false, settings_.log);
     updateFitPlot();
@@ -1178,7 +1419,10 @@ void Panel::updatePlot() {
                        .arg(h.counts.size())
                        .arg(width, 0, 'g', 4);
     if (result_.widened)
-        text += tr(" (merged: one bin each would need more than %L1)").arg(fv::kMaxHistogramBins);
+        text += tr(" (merged: one bin each would need more than %L1)").arg(fv::kMaxHistogramBins) +
+                (result_.shared ? tr("; a manual range gives narrower ones") : QString());
+    else if (result_.shared)
+        text += tr(", the same for all plotted");
     if (plotted_.count(result_.key) == 0) text = tr("%1 (not plotted): %2").arg(sourceName(result_.key), text);
     else if (plotted_.size() > 1 || kept(result_.key)) text = tr("%1: %2").arg(sourceName(result_.key), text);
     info_->setText(text);
@@ -1202,6 +1446,8 @@ void Panel::setFitSettings(const FitSettings& fit) {
     store_.setValue(QStringLiteral("fit/autoRefit"), fit_.autoRefit);
     if (memory_.available()) memory_.setValue(QStringLiteral("fit"), fit_.toJson());
     emit fitSettingsChanged();
+    for (ListedFit& f : fits_) f.revision = 0;
+    updateFits();
     if (fitShown_ && fit_.autoRefit) {
         runFit();
     } else {
@@ -1218,8 +1464,10 @@ void Panel::recallFit() {
     updateFitPlot();
 }
 
-std::vector<double> Panel::guessFit() const {
-    const fv::ValueHistogram& h = result_.histogram;
+std::vector<double> Panel::guessFit() const { return guessFit(result_); }
+
+std::vector<double> Panel::guessFit(const Result& r) const {
+    const fv::ValueHistogram& h = r.histogram;
     if (h.counts.empty() || h.cumulative) throw fv::InvalidInput("fit: no histogram to fit");
     const double lo = fit_.range ? fit_.range->first : 0.0;
     const double hi = fit_.range ? fit_.range->second : 0.0;
@@ -1231,43 +1479,131 @@ FitRangeValue Panel::displayLevels() const {
     return {std::min(levels.low, levels.high), std::max(levels.low, levels.high)};
 }
 
+std::pair<std::optional<fv::FitResult>, QString> Panel::fitOf(const Result& r, bool ownStarts) const {
+    const fv::ValueHistogram& h = r.histogram;
+    if (h.counts.empty()) return {std::nullopt, r.error.isEmpty() ? tr("no histogram to fit") : r.error};
+    if (h.cumulative) return {std::nullopt, tr("a cumulative histogram cannot be fitted: untick Cumulative")};
+    try {
+        fv::FitOptions options;
+        options.model = fit_.model;
+        options.statistic = fit_.statistic;
+        options.integrate = fit_.integrate;
+        if (fit_.range) {
+            options.low = fit_.range->first;
+            options.high = fit_.range->second;
+        }
+        options.parameters = fit_.specs();
+        if (ownStarts)
+            for (auto& [name, spec] : options.parameters)
+                if (!spec.fixed) spec.value.reset();
+        // A parameter fixed without a value is held at its guess.
+        std::optional<std::vector<double>> guess;
+        const fv::FitModelInfo* info = fv::findFitModel(fit_.model);
+        for (std::size_t i = 0; info && i < info->parameters.size(); ++i) {
+            auto it = options.parameters.find(info->parameters[i].name);
+            if (it == options.parameters.end() || !it->second.fixed || it->second.value) continue;
+            if (!guess) guess = guessFit(r);
+            it->second.value = (*guess)[i];
+        }
+        return {fv::fitHistogram(h.edges, h.counts, options), QString()};
+    } catch (const std::exception& e) {
+        return {std::nullopt, fitMessage(e)};
+    }
+}
+
 void Panel::runFit() {
     fitShown_ = true;
     fitStale_ = false;
-    fitError_.clear();
-    fitResult_.reset();
-    const fv::ValueHistogram& h = result_.histogram;
-    if (h.counts.empty()) {
-        fitError_ = result_.error.isEmpty() ? tr("no histogram to fit") : result_.error;
-    } else if (h.cumulative) {
-        fitError_ = tr("a cumulative histogram cannot be fitted: untick Cumulative");
-    } else {
-        try {
-            fv::FitOptions options;
-            options.model = fit_.model;
-            options.statistic = fit_.statistic;
-            options.integrate = fit_.integrate;
-            if (fit_.range) {
-                options.low = fit_.range->first;
-                options.high = fit_.range->second;
-            }
-            options.parameters = fit_.specs();
-            // A parameter fixed without a value is held at its guess.
-            std::optional<std::vector<double>> guess;
-            const fv::FitModelInfo* info = fv::findFitModel(fit_.model);
-            for (std::size_t i = 0; info && i < info->parameters.size(); ++i) {
-                auto it = options.parameters.find(info->parameters[i].name);
-                if (it == options.parameters.end() || !it->second.fixed || it->second.value) continue;
-                if (!guess) guess = guessFit();
-                it->second.value = (*guess)[i];
-            }
-            fitResult_ = fv::fitHistogram(h.edges, h.counts, options);
-        } catch (const std::exception& e) {
-            fitError_ = fitMessage(e);
-        }
-    }
+    std::tie(fitResult_, fitError_) = fitOf(result_, false);
     updateFitPlot();
     emit fitChanged();
+}
+
+// --- all of them -----------------------------------------------------------------------
+
+void Panel::fitAll(bool wait) {
+    const std::vector<QString> keys = fittedKeys();
+    if (wait) {
+        settle_->stop();
+        std::vector<QString> late;
+        for (const QString& key : keys)
+            if (due(key)) late.push_back(key);
+        if (!late.empty()) compute(std::move(late), true);
+    }
+    std::map<QString, ListedFit> before;
+    for (ListedFit& f : fits_) before[f.key] = std::move(f);
+    fits_.clear();
+    fitsStale_ = false;
+    for (const QString& key : keys) {
+        const auto it = results_.find(key);
+        const std::uint64_t revision = it == results_.end() ? 0 : it->second.revision;
+        ListedFit f;
+        if (const auto old = before.find(key); old != before.end() && revision != 0 && old->second.revision == revision)
+            f = std::move(old->second);
+        else if (revision != 0) std::tie(f.fit, f.error) = fitOf(it->second.result, true);
+        else f.error = tr("being computed");
+        f.key = key;
+        f.source = sourceOf(key).first;
+        f.area = areaName(key);
+        if (revision != 0) {
+            f.target = it->second.result.target;
+            f.total = it->second.result.histogram.total;
+        }
+        f.revision = revision;
+        fits_.push_back(std::move(f));
+    }
+    emit fitsChanged();
+}
+
+void Panel::updateFits() {
+    if (!fitTable_ || !fitTable_->isVisible()) return;
+    if (fit_.autoRefit) {
+        fitAll();
+        return;
+    }
+    fitsStale_ = true;
+    emit fitsChanged();
+}
+
+void Panel::openFitTable() {
+    if (!fitTable_) {
+        fitTable_ = new FitTable(*this, this);
+        connect(fitTable_, &QDialog::finished, this, &Panel::updateFitPlot);
+    }
+    for (ListedFit& f : fits_) f.revision = 0;   // asked for: fitted again
+    fitTable_->show();
+    fitTable_->raise();
+    fitTable_->activateWindow();
+    fitAll();
+    updateFitPlot();
+}
+
+void Panel::select(const QString& key) {
+    if (key == settings_.source || !listed(key)) return;
+    list_->clearSelection();
+    Settings s = settings_;
+    s.source = key;
+    setSettings(s);
+}
+
+fv::remote::PluginResult Panel::fitAllRemote(const QJsonObject& params) {
+    applyJson(params);
+    fitAll(true);
+    fv::remote::PluginResult result;
+    QJsonArray rows;
+    for (const ListedFit& f : fits_) {
+        QJsonObject row{{"source", f.source},
+                        {"target", f.target},
+                        {"total", static_cast<qint64>(f.total)},
+                        {"error", f.error}};
+        if (f.fit) {
+            row["fit"] = fitJson(*f.fit);
+            addArray(result, "fit_covariance:" + std::to_string(rows.size()), f.fit->covariance);
+        }
+        rows.append(row);
+    }
+    result.json = QJsonDocument(QJsonObject{{"fits", rows}}).toJson(QJsonDocument::Compact).toStdString();
+    return result;
 }
 
 void Panel::clearFit() {
@@ -1316,6 +1652,18 @@ void Panel::updateFitPlot() {
             fitSeries(*fitResult_, fitResult_->values, fitResult_->low, fitResult_->high, width * scale), kFitColour));
         curves.back().alone = true;
     }
+    if (fitTable_ && fitTable_->isVisible())   // every other fit too
+        for (const ListedFit& f : fits_) {
+            const auto it = results_.find(f.key);
+            if (!f.fit || it == results_.end() || plotted_.count(f.key) == 0 || (fitShown_ && f.key == settings_.source)) continue;
+            const fv::ValueHistogram& counted = it->second.result.histogram;
+            if (counted.counts.empty() || counted.cumulative) continue;
+            const double width = (counted.edges.back() - counted.edges.front()) / static_cast<double>(counted.counts.size());
+            curves.push_back(fitCurve(fitSeries(*f.fit, f.fit->values, f.fit->low, f.fit->high,
+                                                width * (settings_.density ? densityScale(counted) : 1.0)),
+                                      kFitColour));
+            curves.back().alone = true;
+        }
     plot_->setCurves(std::move(curves));
     greyRois();
     fitInfo_->setVisible(fitShown_);
@@ -1370,12 +1718,12 @@ void Panel::applyJson(const QJsonObject& p) {
         const QString& key = it.key();
         const QJsonValue v = it.value();
         if (key == "fit" || key == "fit_range" || key == "params" || key == "statistic" || key == "integrate" ||
-            key == "auto_refit") {
+            key == "auto_refit" || key == "model" || key == "per_layer") {
             continue;   // below, once the histogram's settings are applied
         } else if (key == "source") {
             if (!v.isString()) throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'source' must be a string");
             const QString src = v.toString();
-            s.source = src == "image" || src == "view" || src.startsWith("roi:") ? src : "roi:" + src;
+            s.source = src == "image" || src == "view" || src.startsWith("roi:") || src.startsWith("layer:") ? src : "roi:" + src;
         } else if (key == "bins") {
             if (v.isString()) {
                 const std::optional<fv::BinRule> rule = fv::binRuleFromName(v.toString().toStdString());
@@ -1415,9 +1763,9 @@ void Panel::applyJson(const QJsonObject& p) {
         } else if (key == "high") {
             s.high = number(v, "high");
             s.range = RangeMode::Manual;
-        } else if (key == "log" || key == "cumulative" || key == "density") {
+        } else if (key == "log" || key == "cumulative" || key == "density" || key == "same_bins") {
             if (!v.isBool()) throw RemoteError(RemoteError::Code::BadRequest, "histogram: '" + key.toStdString() + "' must be true or false");
-            (key == "log" ? s.log : key == "density" ? s.density : s.cumulative) = v.toBool();
+            (key == "log" ? s.log : key == "density" ? s.density : key == "same_bins" ? s.sameBins : s.cumulative) = v.toBool();
         } else {
             throw RemoteError(RemoteError::Code::BadRequest, "histogram: unknown setting '" + key.toStdString() + "'");
         }
@@ -1434,16 +1782,21 @@ void Panel::applyJson(const QJsonObject& p) {
     const auto bad = [](const std::string& text) { return RemoteError(RemoteError::Code::BadRequest, "histogram: " + text); };
     FitSettings f = fit_;
     enum class FitAction { Keep, Run, Clear } action = FitAction::Keep;
+    const auto setModel = [&](const QJsonValue& v) {
+        const std::string id = v.toString().toStdString();
+        if (!fv::findFitModel(id)) {
+            std::string ids;
+            for (const fv::FitModelInfo& m : fv::fitModels()) ids += (ids.empty() ? "" : ", ") + m.id;
+            throw bad("no fit model \"" + id + "\" (models: " + ids + ")");
+        }
+        f.model = id;
+    };
+    if (p.contains("per_layer") && !p.value("per_layer").isBool()) throw bad("'per_layer' must be true or false");
+    if (p.contains("model")) setModel(p.value("model"));   // for fits to come
     if (p.contains("fit")) {
         const QJsonValue v = p.value("fit");
         if (v.isString()) {
-            const std::string id = v.toString().toStdString();
-            if (!fv::findFitModel(id)) {
-                std::string ids;
-                for (const fv::FitModelInfo& m : fv::fitModels()) ids += (ids.empty() ? "" : ", ") + m.id;
-                throw bad("no fit model \"" + id + "\" (models: " + ids + ")");
-            }
-            f.model = id;
+            setModel(v);
             action = FitAction::Run;
         } else if (v.isBool()) {
             action = v.toBool() ? FitAction::Run : FitAction::Clear;
@@ -1532,7 +1885,8 @@ void Panel::applyJson(const QJsonObject& p) {
     }
     setSettings(s);
     refreshSources();
-    const bool fitChangedHere = p.contains("fit") || p.contains("fit_range") || p.contains("params") ||
+    if (const bool on = p.value("per_layer").toBool(settings_.perLayer); on != settings_.perLayer) setPerLayer(on);
+    const bool fitChangedHere = p.contains("fit") || p.contains("model") || p.contains("fit_range") || p.contains("params") ||
                                 p.contains("statistic") || p.contains("integrate") || p.contains("auto_refit");
     if (action == FitAction::Clear) clearFit();
     if (fitChangedHere) setFitSettings(f);
@@ -1562,6 +1916,8 @@ QJsonObject Panel::resultJson() {
                        {"log", settings_.log},
                        {"cumulative", h.cumulative},
                        {"density", settings_.density},
+                       {"same_bins", settings_.sameBins},
+                       {"per_layer", settings_.perLayer},
                        {"below", static_cast<qint64>(h.below)},
                        {"above", static_cast<qint64>(h.above)},
                        {"total", static_cast<qint64>(h.total)},
@@ -1612,6 +1968,10 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         }
         return result;
     });
+
+    // Python: viewer.fit_histograms(**settings) -> every histogram plotted, fitted.
+    host.addRemoteMethod("histogram", "fit_all",
+                         [this](const QJsonObject& params) { return panel_->fitAllRemote(params); });
 
     // Python: viewer.fit_models() -> the models and their parameters.
     host.addRemoteMethod("histogram", "models", [](const QJsonObject&) {

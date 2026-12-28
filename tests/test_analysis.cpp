@@ -125,6 +125,20 @@ void testBinning() {
     FV_CHECK(chooseBinning(v, 0, 10, {BinRule::Doane}).bins > chooseBinning(v, 0, 10, {BinRule::Sturges}).bins);
     FV_CHECK(chooseBinning({5, 5}, 0, 10, {BinRule::Scott}).bins == 64);
     FV_CHECK(chooseBinning(v, 3, 3, {BinRule::Integer}).bins == 0);
+    // Shared by several: the whole range, the narrowest width.
+    CommonBins c = commonBins({{0, 10, 10}, {5, 25, 40}, {-3, 2, 0}}, {BinRule::Scott});   // widths 1, 0.5, none
+    FV_CHECK(*c.spec.low == -3 && *c.spec.high == 25 && c.spec.bins.rule == BinRule::Count && c.spec.bins.count == 56);
+    FV_CHECK(!c.widened);
+    c = commonBins({{0, 10, 10}, {5, 25, 40}}, {BinRule::Count, 7});
+    FV_CHECK(c.spec.bins.rule == BinRule::Count && c.spec.bins.count == 7);
+    // Integers stay in the middle of their bins, whatever is counted.
+    c = commonBins({{-0.5, 9.5, 10}, {99.5, 104.5, 5}}, {BinRule::Integer});
+    b = chooseBinning({3}, *c.spec.low, *c.spec.high, c.spec.bins);
+    FV_CHECK(b.low == -0.5 && b.high == 104.5 && b.bins == 105);
+    c = commonBins({{0, 1, 100}, {1e6, 1e6 + 1, 100}}, {BinRule::Scott});   // too many
+    FV_CHECK(c.widened && c.spec.bins.count == kMaxHistogramBins);
+    FV_CHECK(commonBins({{0, 1, 0}, {4, 5, 0}}, {BinRule::Scott}).spec.bins.count == 64);
+    FV_CHECK(!commonBins({}, {BinRule::Scott}).spec.low);
     // Names.
     FV_CHECK(binRuleFromName("integer") == BinRule::Integer && binRuleFromName("auto") == BinRule::FreedmanDiaconis);
     FV_CHECK(!binRuleFromName("nope"));

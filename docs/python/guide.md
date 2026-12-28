@@ -301,12 +301,13 @@ or for the target it is kept to (`h.target`).
 
 | Setting | Values |
 |---|---|
-| `source` | "image", "view" or an ROI's name |
+| `source` | "image", "view", an ROI's name or "layer:" and a layer's name |
+| `per_layer` | `True` lists and plots a histogram of each visible layer |
 | `bins` | A count, or a rule: "auto" (or "fd"), "scott", "doane", "entropy", "sturges", "rice", "sqrt", "integer" |
 | `bin_width` | Bins of a fixed width |
 | `entropy_m` | M of the entropy rule, 1–10 |
 | `range`, `low`, `high` | "data", "levels" or "manual", and the manual range |
-| `log`, `cumulative`, `density` | As in the panel |
+| `log`, `cumulative`, `density`, `same_bins` | As in the panel |
 
 `h.counts` are always counts, and `h.densities` the densities. `h.bin_rule`,
 `h.bin_width` and `h.widened` tell the bins used; `h.below`, `h.above` and `h.total` count
@@ -329,6 +330,19 @@ v.histogram(fit="gauss", fit_range=(950, 1050)).fit["sigma"]
 `h.fit` is a `HistogramFit`: `h.fit["sigma"]`, `.errors`, `.fixed`, `.derived` (such as the
 FWHM), `.covariance`, `.reduced` (the statistic per degree of freedom), `.converged`, and
 the curve `.x`, `.y` in counts per bin. `h.fit_error` says why a fit failed.
+
+**Several at once:** `v.fit_histograms(model)` fits every histogram plotted, as *Fit All*
+does. For the read noise of every amplifier of a bias frame:
+
+```python
+v.histogram(per_layer=True)
+for f in v.fit_histograms("gauss"):
+    print(f.name, f.fit["sigma"] if f.fit else f.error)
+```
+
+It takes the settings of `v.histogram()` too, and returns a list of `ListedFit`: `.source`,
+`.name`, `.target`, `.total` (pixels), `.fit` and `.error`. The whole image is among them if
+it is ticked in the panel.
 
 ### FFT, power spectral density, autocorrelation
 

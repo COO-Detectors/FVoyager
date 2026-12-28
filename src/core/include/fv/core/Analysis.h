@@ -142,6 +142,17 @@ struct FrameHistogram {
 FV_CORE_EXPORT FrameHistogram frameHistogram(const Frame& frame, std::size_t plane,
                                              const std::optional<Region>& area, const HistogramSpec& spec);
 
+/// One set of bins for several histograms, to compare their counts bin by
+/// bin: over the lowest to the highest of `own` (the bins each would have by
+/// `choice` alone), as narrow as the narrowest of them, so that none loses
+/// detail. One with `bins` = 0 only adds its range. BinRule::Count keeps its
+/// count. The spec gives the same edges whatever values are counted with it.
+struct CommonBins {
+    HistogramSpec spec;
+    bool widened = false;   ///< the width needed more than kMaxHistogramBins
+};
+FV_CORE_EXPORT CommonBins commonBins(const std::vector<Binning>& own, const BinChoice& choice);
+
 enum class ProfileReduce { Mean, Median };
 
 /// Values along a straight line in frame coordinates.

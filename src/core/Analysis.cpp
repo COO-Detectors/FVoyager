@@ -427,6 +427,36 @@ FrameHistogram frameHistogram(const Frame& frame, std::size_t plane, const std::
     return out;
 }
 
+CommonBins commonBins(const std::vector<Binning>& own, const BinChoice& choice) {
+    double low = std::numeric_limits<double>::infinity(), high = -low, width = low;
+    for (const Binning& b : own) {
+        if (!(b.low < b.high)) continue;
+        low = std::min(low, b.low);
+        high = std::max(high, b.high);
+        if (b.bins > 0) width = std::min(width, (b.high - b.low) / static_cast<double>(b.bins));
+    }
+    CommonBins out;
+    if (!(low < high)) return out;
+    out.spec.low = low;
+    out.spec.high = high;
+    if (choice.rule == BinRule::Count) {
+        out.spec.bins = choice;
+        return out;
+    }
+    out.spec.bins.rule = BinRule::Count;   // 64 of them when none has a width
+    if (!std::isfinite(width)) return out;
+    const double count = std::max(1.0, std::ceil((high - low) / width - 1e-9));
+    out.widened = count > static_cast<double>(kMaxHistogramBins);
+    if (choice.rule == BinRule::Integer || choice.rule == BinRule::Width || choice.rule == BinRule::Entropy) {
+        // Of just this width, from the low end: they stay on the values' grid.
+        out.spec.bins.rule = BinRule::Width;
+        out.spec.bins.width = width;
+    } else {
+        out.spec.bins.count = static_cast<std::size_t>(std::min(count, static_cast<double>(kMaxHistogramBins)));
+    }
+    return out;
+}
+
 LineProfile lineProfile(const Frame& frame, std::size_t plane, double x0, double y0, double x1, double y1,
                         double width, ProfileReduce reduce) {
     if (const std::shared_ptr<FrameServer> server = frameServer(frame))
