@@ -1,12 +1,13 @@
 #include "fv/ui/plugin/LatestTask.h"
 
 #include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QThread>
 
 #include <chrono>
-#include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <utility>
 
 namespace fv::ui {
@@ -17,8 +18,7 @@ namespace {
 // data, which is destroyed after the application object.
 struct Running {
     std::mutex mutex;
-    std::condition_variable none;
-    int jobs = 0;
+    std::set<QThread*> threads;   ///< not deleted yet
 };
 
 Running& running() {
@@ -27,25 +27,29 @@ Running& running() {
 }
 
 /// As the application object goes. Bounded, as a job may be waiting for a
-/// server that does not answer.
+/// server that does not answer. The threads' deleteLater() needs an event
+/// loop, so they are deleted here.
 void waitForJobs() {
-    Running& r = running();
-    std::unique_lock lock(r.mutex);
-    r.none.wait_for(lock, std::chrono::seconds(5), [&r] { return r.jobs == 0; });
+    std::set<QThread*> threads;
+    {
+        const std::lock_guard lock(running().mutex);
+        threads.swap(running().threads);
+    }
+    const QDeadlineTimer deadline(std::chrono::seconds(5));
+    for (QThread* thread : threads)
+        if (thread->wait(deadline)) delete thread;
 }
 
-void jobStarts() {
+/// Before the thread starts.
+void follow(QThread* thread) {
     static std::once_flag once;
     std::call_once(once, [] { qAddPostRoutine(waitForJobs); });
-    Running& r = running();
-    const std::lock_guard lock(r.mutex);
-    ++r.jobs;
-}
-
-void jobEnds() {
-    Running& r = running();
-    const std::lock_guard lock(r.mutex);
-    if (--r.jobs == 0) r.none.notify_all();
+    const std::lock_guard lock(running().mutex);
+    running().threads.insert(thread);
+    QObject::connect(thread, &QObject::destroyed, [thread] {
+        const std::lock_guard destroyed(running().mutex);
+        running().threads.erase(thread);
+    });
 }
 
 } // namespace
@@ -82,7 +86,6 @@ void LatestTask::startNext() {
             *apply = job();
         } catch (...) {
         }
-        jobEnds();
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     connect(thread, &QThread::finished, this, [this, apply, generation] {
@@ -91,7 +94,7 @@ void LatestTask::startNext() {
         startNext();
         if (!busy()) emit busyChanged(false);
     });
-    jobStarts();
+    follow(thread);
     thread->start();
 }
 
