@@ -4,6 +4,7 @@
 // image for each (docs/DESIGN.md §12). What says where the outputs are, an
 // even grid or a controller's configuration, is the caller's.
 
+#include "fv/core/Frame.h"
 #include "fv/core/Geometry.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/export.h"
@@ -85,5 +86,22 @@ FV_CORE_EXPORT Affine2D outputPlacement(const SplitOutput& output, bool readoutO
 /// The image's header for one output: without what describes the whole
 /// image, its sections, size and world coordinates.
 FV_CORE_EXPORT Metadata outputHeader(const Metadata& header);
+
+/// The world coordinate keywords of `header` for the cut image's pixels:
+/// the same position on the sky for the same pixel. Empty if there are
+/// none, or they cannot be carried over (lookup-table distortions; for a
+/// mirrored output also SIP distortions and CROTAn).
+FV_CORE_EXPORT std::vector<MetadataRecord> outputWorld(const Metadata& header, const SplitOutput& output);
+
+/// The outputs of a layer that holds its pixels, as layers in the same
+/// place (or with `readoutOrder` as outputPlacement() puts them): cut with
+/// cutOutput(), named after the output and, unless `prefix` is empty,
+/// "<prefix> <output>". Their headers are outputHeader() and outputWorld()
+/// plus OUTNAME, OUTBLOCK, OUTFLIPX, OUTFLIPY and OUTSRC, which say where
+/// they came from; `scan` is their scan order. The layer's crop is cut up
+/// with it, leaving out outputs that show nothing. Throws as splitGrid()
+/// and cutOutput() do.
+FV_CORE_EXPORT std::vector<Layer> splitLayer(const Layer& layer, const SplitGrid& grid, const std::string& prefix = {},
+                                             bool readoutOrder = false);
 
 } // namespace fv

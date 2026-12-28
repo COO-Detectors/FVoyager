@@ -1228,7 +1228,7 @@ void MainWindow::setProfileTrimmed(bool trimmed) {
     s.untrimmed = !trimmed;
     saveFileState(path);
     const remote::Target* t = shownFileTarget();
-    if (t && !t->fileHdu) relayoutShown(/*forgetView=*/true);
+    if (t && (!t->fileHdu || multiLayer())) relayoutShown(/*forgetView=*/true);
     else statusBar()->showMessage(tr("This applies when the file is shown as a mosaic placed by a profile"), 6000);
 }
 

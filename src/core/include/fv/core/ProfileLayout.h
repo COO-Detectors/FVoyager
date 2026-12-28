@@ -4,6 +4,7 @@
 // from its headers, and placed where the profile's detector table and the
 // detector's type put it in the focal plane.
 
+#include "fv/core/ImageSplit.h"
 #include "fv/core/Layout.h"
 #include "fv/core/Trim.h"
 #include "fv/core/ViewRecord.h"
@@ -252,6 +253,30 @@ struct FV_CORE_EXPORT ProfileValues {
     /// ("<id>: values: what") if it is malformed or the expression is not
     /// one of a pixel's own value.
     static std::optional<ProfileValues> of(const Profile& profile);
+};
+
+/// The `[split]` part: images that hold several outputs of the detector in
+/// an even grid, each to be a layer of its own (fv::splitLayer). Cut in
+/// readout order, and named by their OUTNAME keyword, so that a `[layout]`
+/// can place them: `output = "{OUTNAME}"`.
+///
+///     [split]
+///     columns = 32               # outputs across
+///     rows = 1                   # and up
+///     x_order = "alternate"      # forward, backward, alternate_backward
+///     y_order = "forward"
+///     fast_axis = "x"
+///     names = "out{n}"           # or {column}, {row}
+///     images = ["SCI*"]          # EXTNAME globs; default: every image
+struct FV_CORE_EXPORT ProfileSplit {
+    SplitGrid grid;
+    std::vector<QRegularExpression> images;   ///< empty: every image
+
+    /// Nullopt if the profile has no `[split]`; throws std::runtime_error
+    /// ("<id>: split: what") if it is malformed.
+    static std::optional<ProfileSplit> of(const Profile& profile);
+    /// Whether it splits an image with this header.
+    bool applies(const Metadata& header) const;
 };
 
 /// The `[labels]` part: short names for a mosaic's layers, drawn in each

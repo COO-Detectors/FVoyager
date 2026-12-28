@@ -10,6 +10,9 @@ layer works by output: a [histogram](histogram.md) and a fit for each, a
 For frames from an Archon controller, use [Archon Taps](archon.md), which reads where the
 outputs are from the controller's configuration.
 
+If all of an instrument's files need splitting, an
+[instrument profile](../profiles.md#split-several-outputs-in-one-image) can do it as they are opened, without this panel.
+
 ## Splitting an image
 
 1. Show the image. In a mosaic, every visible image is split the same way.
@@ -19,8 +22,10 @@ outputs are from the controller's configuration.
 4. Press *Split Image*.
 
 The target **split** then has a layer for each output. While you look at it, it follows
-any change you make in the panel. Each layer keeps the image's header, without what
-describes the whole image: its sections, size and world coordinates. The keywords
+any change you make in the panel. Each layer keeps the image's header, without the
+sections and size of the whole image. Sky and other world coordinates are kept, adjusted to
+the output's pixels; the few kinds that cannot be adjusted, such as some distortions, are
+left out. The keywords
 `OUTNAME`, `OUTBLOCK`, `OUTFLIPX`, `OUTFLIPY` and `OUTSRC` say where it came from.
 
 - **Data cubes** are split with all their planes.

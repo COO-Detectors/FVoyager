@@ -229,28 +229,24 @@ void Panel::split(bool resetView) {
     std::vector<fv::remote::LayerData> layers;
     std::vector<fv::SplitOutput> last;
     for (const fv::Layer& from : source.layers) {
+        fv::Layer whole = from;
+        whole.crop.reset();   // every pixel, trimmed or not
+        std::vector<fv::Layer> pieces;
         try {
             last = fv::splitGrid(options_.grid, from.width(), from.height());
+            pieces = fv::splitLayer(whole, options_.grid, several ? from.name : std::string(), options_.readoutOrder);
         } catch (const fv::InvalidInput& e) {
             throw fv::Failure((several ? from.name + ": " : std::string()) + e.what());
         }
-        const fv::Metadata header = fv::outputHeader(from.metadata());
-        for (const fv::SplitOutput& o : last) {
+        for (fv::Layer& piece : pieces) {
             fv::remote::LayerData layer;
-            const std::string name = several && !from.name.empty() ? from.name + " " + o.name : o.name;
-            layer.name = name;
-            for (int n = 2; !names.insert(layer.name).second; ++n) layer.name = name + "#" + std::to_string(n);
-            layer.image = fv::cutOutput(*from.document, o);
-            layer.toFrame = from.toFrame * fv::outputPlacement(o, options_.readoutOrder);
-            layer.scan = options_.grid.scan();
-            layer.ignoredSections = from.ignoredSections;
-            layer.metadata = header;
-            fv::Metadata& m = layer.metadata;
-            m.append({"OUTNAME", o.name, "detector output"});
-            m.append({"OUTBLOCK", o.section(), "the output's pixels in the image it was split from"});
-            m.append({"OUTFLIPX", o.flipX ? "T" : "F", "read from the right of its block"});
-            m.append({"OUTFLIPY", o.flipY ? "T" : "F", "read from the top of its block"});
-            m.append({"OUTSRC", from.document->displayName(), "the image the output was split from"});
+            layer.name = piece.name;
+            for (int n = 2; !names.insert(layer.name).second; ++n) layer.name = piece.name + "#" + std::to_string(n);
+            layer.image = piece.document->image();
+            layer.toFrame = piece.toFrame;
+            layer.scan = piece.scan;
+            layer.ignoredSections = std::move(piece.ignoredSections);
+            layer.metadata = piece.document->metadata();
             layers.push_back(std::move(layer));
         }
     }

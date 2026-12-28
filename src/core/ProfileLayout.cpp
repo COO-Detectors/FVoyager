@@ -701,6 +701,58 @@ std::optional<ProfileValues> ProfileValues::of(const Profile& profile) {
     }
 }
 
+std::optional<ProfileSplit> ProfileSplit::of(const Profile& profile) {
+    const QJsonValue v = profile.data().value(qs("split"));
+    if (v.isUndefined()) return std::nullopt;
+    const std::string where = profile.id() + ": split";
+    if (!v.isObject()) fail(where, "must be a table");
+    const QJsonObject split = v.toObject();
+    static const QStringList known{qs("columns"),   qs("rows"),  qs("x_order"), qs("y_order"),
+                                   qs("fast_axis"), qs("names"), qs("images")};
+    for (auto it = split.begin(); it != split.end(); ++it)
+        if (!known.contains(it.key()))
+            fail(where, "unknown setting \"" + it.key().toStdString() + "\" (" + known.join(qs(", ")).toStdString() + ")");
+    ProfileSplit out;
+    out.grid.columns = integer(split, "columns", 1, where);
+    out.grid.rows = integer(split, "rows", 1, where);
+    if (out.grid.columns < 1 || out.grid.rows < 1 || (out.grid.columns == 1 && out.grid.rows == 1))
+        fail(where, "needs columns or rows: how many outputs there are across and up");
+    const auto order = [&](const char* key) {
+        if (!split.contains(qs(key))) return ReadDirection::Unknown;
+        const auto d = readDirectionFromName(split.value(qs(key)).toString().trimmed().toLower().toStdString());
+        if (!d)
+            fail(where, std::string(key) + " must be \"forward\", \"backward\", \"alternate\", \"alternate_backward\" or \"unknown\"");
+        return *d;
+    };
+    out.grid.x = order("x_order");
+    out.grid.y = order("y_order");
+    if (split.contains(qs("fast_axis"))) {
+        const QString axis = split.value(qs("fast_axis")).toString().trimmed().toLower();
+        if (axis != QLatin1String("x") && axis != QLatin1String("y")) fail(where, "fast_axis must be \"x\" or \"y\"");
+        out.grid.fastAlongY = axis == QLatin1String("y");
+    }
+    if (split.contains(qs("names"))) {
+        out.grid.names = split.value(qs("names")).toString().trimmed().toStdString();
+        if (out.grid.names.empty()) fail(where, "names must be text such as \"out{n}\"");
+    }
+    if (split.contains(qs("images"))) {
+        const QString what = qs("images must be a list of EXTNAME patterns such as [\"SCI*\"]");
+        const QJsonArray globs = split.value(qs("images")).toArray();
+        if (globs.isEmpty()) fail(where, what.toStdString());
+        for (const QJsonValue& g : globs) {
+            if (g.toString().trimmed().isEmpty()) fail(where, what.toStdString());
+            out.images.push_back(QRegularExpression::fromWildcard(g.toString().trimmed(), Qt::CaseInsensitive));
+        }
+    }
+    return out;
+}
+
+bool ProfileSplit::applies(const Metadata& header) const {
+    if (images.empty()) return true;
+    const QString name = QString::fromStdString(header.value("EXTNAME").value_or(std::string())).trimmed();
+    return std::any_of(images.begin(), images.end(), [&](const QRegularExpression& re) { return re.match(name).hasMatch(); });
+}
+
 std::optional<ProfileLabels> ProfileLabels::of(const Profile& profile) {
     const QJsonValue v = profile.data().value(qs("labels"));
     if (v.isUndefined()) return std::nullopt;

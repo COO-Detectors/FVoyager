@@ -114,6 +114,7 @@ Region transformed(Region region, const Affine2D& t) {
 std::string SourceRef::displayName() const {
     std::string name = std::filesystem::path(path).filename().string();
     if (hdu >= 0) name += "[" + std::to_string(hdu) + "]";
+    if (!output.empty()) name += " " + output;
     return name;
 }
 
