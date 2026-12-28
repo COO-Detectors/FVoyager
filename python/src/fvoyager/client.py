@@ -545,6 +545,8 @@ class Histogram:
     entropy_m: float = float("nan")  # M of the "entropy" rule (set even when another rule is used)
     fit: Optional["HistogramFit"] = None  # the fit shown on the panel, if any
     fit_error: str = ""  # why the fit shown failed, e.g. no bins in the range
+    fits: Dict[str, "HistogramFit"] = field(default_factory=dict)  # every fit shown, by name
+    fit_errors: Dict[str, str] = field(default_factory=dict)       # by name, why those that failed did
     density: bool = False  # the panel plots densities (`counts` are counts all the same)
     same_bins: bool = False  # the histograms plotted share their edges
     per_layer: bool = False  # the panel lists one of each visible layer
@@ -641,6 +643,7 @@ class ListedFit:
     total: int                   # pixels counted
     fit: Optional[HistogramFit]  # its `x` and `y` are empty here
     error: str = ""              # why there is no fit
+    fit_name: str = ""           # which of the panel's fits, e.g. "Kα"
 
     @property
     def name(self) -> str:
@@ -2083,11 +2086,29 @@ class Viewer:
         statistic   "poisson" (likelihood, the default) or "least_squares"
         integrate   integrate the model over each bin
         auto_refit  refit in the viewer whenever the histogram changes
+        fits        several fits at once, e.g. one for each peak, by name,
+                    in place of fit, fit_range, params, statistic and
+                    integrate: {name: model id} or {name: settings}, with
+                    "model", "range" (as fit_range), "params", "statistic"
+                    and "integrate"; they replace the panel's list. None
+                    goes back to a single fit
 
-        The reply's `fit` is the fit shown (or `fit_error` why it failed).
+            h = v.histogram(fits={"Ka": {"model": "gauss", "range": (1580, 1660)},
+                                  "Kb": {"model": "gauss", "range": (1750, 1830)}})
+            h.fits["Ka"]["mu"]
+
+        The reply's `fit` is the fit chosen in the panel, if shown (or
+        `fit_error` why it failed); `fits` has every one shown, by name, and
+        `fit_errors` why others failed.
         Values are those of the plane on screen; NaN and blank pixels are
         left out."""
+        self._name_fits(settings)
         result, data = self.call_plugin("histogram", "get", **settings)
+        fits: Dict[str, HistogramFit] = {}
+        for i, row in enumerate(result.get("fits", [])):
+            if "fit" in row:
+                own = {k: data[f"{k}:{i}"] for k in ("fit_x", "fit_y", "fit_covariance") if f"{k}:{i}" in data}
+                fits[row["name"]] = HistogramFit._from_reply(row["fit"], own)
         return Histogram(
             edges=data.get("edges", np.empty(0)),
             counts=data.get("counts", np.empty(0)),
@@ -2109,10 +2130,20 @@ class Viewer:
             entropy_m=float(result.get("entropy_m", float("nan"))),
             fit=HistogramFit._from_reply(result["fit"], data) if "fit" in result else None,
             fit_error=result.get("fit_error", ""),
+            fits=fits,
+            fit_errors={row["name"]: row["error"] for row in result.get("fits", []) if "fit" not in row},
             density=bool(result.get("density", False)),
             same_bins=bool(result.get("same_bins", False)),
             per_layer=bool(result.get("per_layer", False)),
         )
+
+    @staticmethod
+    def _name_fits(settings: Dict[str, Any]) -> None:
+        """fits={name: ...} as the list the plugin takes, which keeps its order."""
+        fits = settings.get("fits")
+        if isinstance(fits, Mapping):
+            settings["fits"] = [{**(given if isinstance(given, Mapping) else {"model": given}), "name": name}
+                                for name, given in fits.items()]
 
     def fit_histograms(self, model: Optional[str] = None, **settings: Any) -> List[ListedFit]:
         """Fits every histogram plotted in the Histogram panel, as its
@@ -2127,9 +2158,12 @@ class Viewer:
 
         Start values are guessed from each histogram: of `params`, only the
         fixed values and the bounds are used. With nothing plotted, the
-        selected histogram is fitted."""
+        selected histogram is fitted. If the panel has several fits (or
+        with fits=, as in histogram()), each histogram gets one result for
+        each of them: `fit_name` says which."""
         if model is not None:
             settings["model"] = model
+        self._name_fits(settings)
         result, data = self.call_plugin("histogram", "fit_all", **settings)
         return [
             ListedFit(
@@ -2139,6 +2173,7 @@ class Viewer:
                 fit=HistogramFit._from_reply(row["fit"], {"fit_covariance": data[f"fit_covariance:{i}"]}
                                              if f"fit_covariance:{i}" in data else {}) if "fit" in row else None,
                 error=row.get("error", ""),
+                fit_name=row.get("name", ""),
             )
             for i, row in enumerate(result["fits"])
         ]

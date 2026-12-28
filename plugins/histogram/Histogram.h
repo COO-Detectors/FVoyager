@@ -99,13 +99,13 @@ struct Kept {
     QString key() const;
 };
 
-/// How the histogram is fitted (the Fit dialog): kept in the plugin's
-/// settings (model, statistic, options) and with each file (all of it).
+/// How a histogram is fitted (the Fit dialog): the model, statistic and
+/// options last used are kept in the plugin's settings.
 struct FitSettings {
     std::string model = "gauss";
     fv::FitStatistic statistic = fv::FitStatistic::Poisson;
     bool integrate = false;   ///< integrate the model over each bin
-    bool autoRefit = true;    ///< refit a shown fit when the histogram changes
+    bool autoRefit = true;    ///< refit a shown fit when the histogram changes; the same for every fit
     std::optional<fv::ui::PlotRange> range;   ///< none: every bin
     /// What the user set for each parameter, by model then parameter name.
     std::map<std::string, std::map<std::string, fv::FitParameterSpec>> parameters;
@@ -116,9 +116,25 @@ struct FitSettings {
     static FitSettings fromJson(const QJsonObject& json, FitSettings defaults);
 };
 
-/// One histogram's fit, of those fitted together (Panel::fitAll).
+/// One of the fits of the histogram shown, e.g. of one of its peaks. They are
+/// kept with each file (all but the results), and are the same whichever
+/// histogram is selected.
+struct Fit {
+    int key = -1;
+    QString name = {};     ///< no two alike
+    QColor color = {};
+    FitSettings settings = {};
+    bool shown = false;   ///< fitted and drawn; then it has a result or an error
+    bool stale = false;   ///< the histogram changed since (and it was not refitted)
+    std::optional<fv::FitResult> result = {};
+    QString error = {};
+};
+
+/// One fit of one histogram, of those fitted together (Panel::fitAll).
 struct ListedFit {
     QString key;      ///< of the list's entry
+    int fitKey = -1;
+    QString name;     ///< of the fit
     QString source;
     QString area;     ///< what is counted, for the user
     QString target;
@@ -138,7 +154,8 @@ public:
     const Settings& settings() const { return settings_; }
     /// Applies settings given as JSON (remote API), fit settings included,
     /// and fits or clears the fit if asked; throws RemoteError.
-    void applyJson(const QJsonObject& params);
+    /// `run` false: `fits` are listed, not fitted.
+    void applyJson(const QJsonObject& params, bool run = true);
     /// The histogram for the current settings, recomputed if out of date.
     const Result& result();
     /// The counts of one listed histogram, computed if out of date.
@@ -150,18 +167,28 @@ public:
     bool logAxis() const { return settings_.log; }
 
     // Fitting (the Fit dialog drives these).
-    const FitSettings& fitSettings() const { return fit_; }
+    /// At least one. The functions after chooseFit() are about the chosen one.
+    const std::vector<Fit>& namedFits() const { return named_; }
+    const Fit& chosenFit() const;
+    void chooseFit(int key);
+    /// Another, with the settings of the chosen one, which it then is.
+    void addFit();
+    void removeFit(int key);   ///< the last one stays
+    void renameFit(int key, const QString& name);   ///< made unlike the others
+    void setFitColor(int key, const QColor& color);
+    void setFitShown(int key, bool on);   ///< fits it, or takes its result away
+    const FitSettings& fitSettings() const { return chosenFit().settings; }
     /// Stores them (settings and file memory) and redraws the range.
     void setFitSettings(const FitSettings& fit);
-    /// Fits the histogram shown with the fit settings; the result (or the
-    /// error) is shown on the plot and below it until clearFit().
+    /// Fits the histogram shown, and those shown that are out of date; the
+    /// result (or the error) is shown on the plot and below it.
     void runFit();
-    void clearFit();
-    const std::optional<fv::FitResult>& fitResult() const { return fitResult_; }
-    const QString& fitError() const { return fitError_; }
-    bool fitShown() const { return fitShown_; }
-    /// The histogram changed since the fit (and it was not refitted).
-    bool fitStale() const { return fitStale_; }
+    void clearFit() { setFitShown(chosenFit().key, false); }
+    void clearFits();   ///< of every one
+    const std::optional<fv::FitResult>& fitResult() const { return chosenFit().result; }
+    const QString& fitError() const { return chosenFit().error; }
+    bool fitShown() const { return chosenFit().shown; }
+    bool fitStale() const { return chosenFit().stale; }
     /// Start values guessed from the histogram shown, in the fit range.
     /// Throws std::invalid_argument.
     std::vector<double> guessFit() const;
@@ -169,8 +196,8 @@ public:
     fv::ui::PlotRange displayLevels() const;
     void openFitDialog();
 
-    /// Fits every histogram plotted (the main one if none is) with the fit
-    /// settings: the start values are guessed from each. `wait` computes those
+    /// Fits every histogram plotted (the main one if none is) with each named
+    /// fit: the start values are guessed from each. `wait` computes those
     /// out of date first.
     void fitAll(bool wait = false);
     const std::vector<ListedFit>& fits() const { return fits_; }
@@ -257,22 +284,32 @@ private:
     void exportCsv();
     void copy();
     void recallFit();      ///< from the file's memory, if it has some
+    void rememberFits();   ///< in it
+    /// Another list, from the file's memory or Python; never empty. A result
+    /// stays with the name it had.
+    void setNamedFits(std::vector<Fit> fits);
+    Fit* namedFit(int key);
+    void fit(Fit& f);      ///< the histogram shown
+    QString freeName(const QString& wanted, int except = -1) const;
+    /// Settings of a fit as Python gives them, checked. `rangeKey`: their name
+    /// for the range.
+    void readFitJson(const QJsonObject& p, const char* rangeKey, FitSettings& f) const;
     void updateFitPlot();  ///< the fitted curve and the line below the plot
     /// A fit of `h`, or why there is none. `ownStarts`: start values set by the
     /// user are left out, for they are another histogram's.
-    std::vector<double> guessFit(const Result& r) const;
-    std::pair<std::optional<fv::FitResult>, QString> fitOf(const Result& r, bool ownStarts) const;
+    std::vector<double> guessFit(const Result& r, const FitSettings& settings) const;
+    std::pair<std::optional<fv::FitResult>, QString> fitOf(const Result& r, const FitSettings& settings,
+                                                           bool ownStarts) const;
     std::vector<QString> fittedKeys() const;   ///< by Fit All: those plotted, or the main one
     void updateFits();     ///< the table's, where something changed
 
     fv::ui::PluginHost& host_;
     fv::ui::PluginSettings store_;
     fv::ui::PluginMemory memory_;
-    FitSettings fit_;
-    std::optional<fv::FitResult> fitResult_;
-    QString fitError_;
-    bool fitShown_ = false;
-    bool fitStale_ = false;
+    std::vector<Fit> named_;
+    int chosen_ = -1;    ///< its key
+    int nextFit_ = 0;
+    std::vector<QwtPlotMarker*> fitLabels_;   ///< on the plot, which owns them
     QPointer<FitDialog> fitDialog_;
     std::vector<ListedFit> fits_;
     bool fitsStale_ = false;

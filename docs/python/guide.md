@@ -331,7 +331,20 @@ v.histogram(fit="gauss", fit_range=(950, 1050)).fit["sigma"]
 FWHM), `.covariance`, `.reduced` (the statistic per degree of freedom), `.converged`, and
 the curve `.x`, `.y` in counts per bin. `h.fit_error` says why a fit failed.
 
-**Several at once:** `v.fit_histograms(model)` fits every histogram plotted, as *Fit All*
+**Several peaks:** `fits=` gives a histogram several fits, by name. It takes the place of
+`fit`, `fit_range`, `params`, `statistic` and `integrate`:
+
+```python
+h = v.histogram(fits={"Ka": {"model": "gauss", "range": (1580, 1660)},
+                      "Kb": {"model": "gauss", "range": (1750, 1830)}})
+h.fits["Kb"]["mu"] - h.fits["Ka"]["mu"]
+```
+
+Each has a "model", "range", "params", "statistic" and "integrate", or is just a model's
+name. `h.fits` has the fits made and `h.fit_errors` why others failed, both by name.
+They replace the list in the Fit dialog; `fits=None` goes back to a single fit.
+
+**Several histograms at once:** `v.fit_histograms(model)` fits every histogram plotted, as *Fit All*
 does. For the read noise of every amplifier of a bias frame:
 
 ```python
@@ -341,7 +354,7 @@ for f in v.fit_histograms("gauss"):
 ```
 
 It takes the settings of `v.histogram()` too, and returns a list of `ListedFit`: `.source`,
-`.name`, `.target`, `.total` (pixels), `.fit` and `.error`. The whole image is among them if
+`.name`, `.target`, `.total` (pixels), `.fit`, `.fit_name` (which of several fits) and `.error`. The whole image is among them if
 it is ticked in the panel.
 
 ### FFT, power spectral density, autocorrelation

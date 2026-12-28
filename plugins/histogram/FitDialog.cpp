@@ -2,12 +2,16 @@
 
 #include "Histogram.h"
 
+#include "fv/ui/CurveList.h"
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDoubleValidator>
 #include <QHBoxLayout>
+#include <QHeaderView>
+#include <QPainter>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -17,11 +21,14 @@
 #include <QTextStream>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <qwt_plot_marker.h>
+#include <qwt_text.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace fv::plugins::histogram {
 
@@ -82,6 +89,52 @@ fv::ui::PlotCurve fitCurve(fv::Series series, const QColor& colour, Qt::PenStyle
     return c;
 }
 
+namespace {
+
+/// A name above a peak, or below its top if the plot ends there.
+class NameMarker : public QwtPlotMarker {
+protected:
+    void drawLabel(QPainter* painter, const QRectF& canvas, const QPointF& at) const override {
+        const double height = label().textSize(painter->font()).height() + spacing();
+        const bool fits = at.y() - height >= canvas.top();
+        QwtPlotMarker::drawLabel(painter, canvas, {at.x(), fits ? at.y() : at.y() + height + spacing()});
+    }
+};
+
+} // namespace
+
+FitLabel fitLabel(const fv::ui::PlotCurve& curve, const QString& name) {
+    FitLabel label{name, curve.color};
+    double highest = -std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < curve.series.size(); ++i)
+        if (const double y = curve.series.values[i]; std::isfinite(y) && y > highest) {
+            highest = y;
+            label.x = curve.series.at(i);
+            label.y = y;
+        }
+    return label;
+}
+
+void setFitLabels(QwtPlot& plot, std::vector<QwtPlotMarker*>& shown, const std::vector<FitLabel>& labels) {
+    for (QwtPlotMarker* marker : shown) {
+        marker->detach();
+        delete marker;
+    }
+    shown.clear();
+    for (const FitLabel& label : labels) {
+        QwtText text(label.name, QwtText::PlainText);
+        text.setColor(label.color);
+        auto* marker = new NameMarker;
+        marker->setLabel(text);
+        marker->setLabelAlignment(Qt::AlignTop | Qt::AlignHCenter);
+        marker->setSpacing(4);
+        marker->setValue(label.x, label.y);
+        marker->setZ(100.0);   // above the curves
+        marker->attach(&plot);
+        shown.push_back(marker);
+    }
+}
+
 double fitExpected(const std::string& model, const std::vector<double>& values, double a, double b,
                    bool integrate) {
     const double w = b - a;
@@ -94,7 +147,27 @@ double fitExpected(const std::string& model, const std::vector<double>& values, 
 FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(panel) {
     setWindowTitle(tr("Fit Histogram"));
     setModal(false);
-    resize(720, 760);
+    resize(1080, 700);
+
+    list_ = new fv::ui::CurveList({tr("Fit"), tr("Model"), tr("Centre"), tr("Stat./ndf")});
+    list_->setSelectionMode(QAbstractItemView::SingleSelection);
+    list_->setRootIsDecorated(false);
+    list_->setMaximumHeight(130);
+    list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
+    list_->header()->setStretchLastSection(false);
+    list_->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    list_->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    list_->setToolTip(tr("The fits of the histogram, e.g. one for each peak. Tick one to fit and draw it, click it to\n"
+                         "change it, double-click its name to rename it."));
+    auto* addButton = new QToolButton;
+    addButton->setText(tr("Add"));
+    addButton->setToolTip(tr("Another fit, e.g. of another peak, starting with the settings of this one"));
+    remove_ = new QToolButton;
+    remove_->setText(tr("Remove"));
+    remove_->setToolTip(tr("Remove the chosen fit (Delete)"));
+    auto* colorButton = new QToolButton;
+    colorButton->setText(tr("Colour…"));
+    colorButton->setToolTip(tr("The colour of the chosen fit"));
 
     model_ = new QComboBox;
     for (const fv::FitModelInfo& m : fv::fitModels()) {
@@ -182,20 +255,18 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
 
     auto* fitButton = new QPushButton(tr("Fit"));
     fitButton->setDefault(true);
-    auto* clearButton = new QPushButton(tr("Clear Fit"));
-    clearButton->setToolTip(tr("Remove the fit from the Histogram panel"));
+    auto* clearButton = new QPushButton(tr("Clear Fits"));
+    clearButton->setToolTip(tr("Take every fit off the plots; the settings stay"));
     auto* copyButton = new QPushButton(tr("Copy"));
-    copyButton->setToolTip(tr("Copy the results as tab-separated text"));
+    copyButton->setToolTip(tr("Copy the results of the fits shown as tab-separated text"));
     auto* exportButton = new QPushButton(tr("Export…"));
-    exportButton->setToolTip(tr("Save the results, with each bin's count, model and residual, as CSV"));
+    exportButton->setToolTip(tr("Save the results of the fits shown, with each bin's count, model and residual, as CSV"));
     auto* closeButton = new QPushButton(tr("Close"));
 
     auto* options = new QHBoxLayout;
     options->addWidget(new QLabel(tr("Model")));
     options->addWidget(model_, 1);
     options->addWidget(statistic_);
-    options->addWidget(integrate_);
-    options->addWidget(autoRefit_);
     auto* range = new QHBoxLayout;
     range->addWidget(new QLabel(tr("Range")));
     range->addWidget(low_);
@@ -204,8 +275,6 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
     range->addWidget(pick_);
     range->addWidget(levels);
     range->addWidget(all);
-    range->addStretch(1);
-    range->addWidget(log_);
     auto* parameterButtons = new QHBoxLayout;
     parameterButtons->addWidget(new QLabel(tr("Parameters")));
     parameterButtons->addStretch(1);
@@ -219,7 +288,21 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
     buttons->addWidget(copyButton);
     buttons->addWidget(exportButton);
     buttons->addWidget(closeButton);
-    auto* layout = new QVBoxLayout(this);
+    auto* fitButtons = new QHBoxLayout;
+    fitButtons->addWidget(addButton);
+    fitButtons->addWidget(remove_);
+    fitButtons->addWidget(colorButton);
+    fitButtons->addStretch(1);
+    fitButtons->addWidget(integrate_);
+    fitButtons->addWidget(autoRefit_);
+    auto* left = new QWidget;
+    auto* leftLayout = new QVBoxLayout(left);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    auto* side = new QWidget;
+    auto* layout = new QVBoxLayout(side);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(list_);
+    layout->addLayout(fitButtons);
     layout->addLayout(options);
     layout->addLayout(range);
     auto* plots = new QSplitter(Qt::Vertical);   // drag the divider to resize the residuals
@@ -228,13 +311,53 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
     plots->setChildrenCollapsible(false);
     plots->setStretchFactor(0, 3);
     plots->setStretchFactor(1, 1);
-    plots->setSizes({330, 120});
-    layout->addWidget(plots, 1);
+    plots->setSizes({430, 150});
+    leftLayout->addWidget(plots, 1);
+    leftLayout->addWidget(log_);
     layout->addLayout(parameterButtons);
-    layout->addWidget(table_);
+    layout->addWidget(table_, 1);
     layout->addWidget(results_);
     layout->addWidget(status_);
     layout->addLayout(buttons);
+    auto* halves = new QSplitter;
+    halves->addWidget(left);
+    halves->addWidget(side);
+    halves->setChildrenCollapsible(false);
+    halves->setStretchFactor(0, 3);
+    halves->setStretchFactor(1, 2);
+    halves->setSizes({620, 440});
+    auto* whole = new QVBoxLayout(this);
+    whole->addWidget(halves);
+
+    connect(list_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
+        // Later, as it fills the list again.
+        if (item && !syncing_)
+            QMetaObject::invokeMethod(this, [this, key = item->data(0, Qt::UserRole).toInt()] { panel_.chooseFit(key); },
+                                      Qt::QueuedConnection);
+    });
+    connect(list_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item) {
+        if (syncing_) return;
+        const int key = item->data(0, Qt::UserRole).toInt();
+        const bool on = item->checkState(0) == Qt::Checked;
+        const QString name = item->text(0);
+        QMetaObject::invokeMethod(this, [this, key, on, name] {
+            for (const Fit& f : panel_.namedFits()) {
+                if (f.key != key) continue;
+                if (f.name != name) panel_.renameFit(key, name);
+                else if (f.shown != on) panel_.setFitShown(key, on);
+                return;
+            }
+        }, Qt::QueuedConnection);
+    });
+    connect(addButton, &QToolButton::clicked, &panel_, &Panel::addFit);
+    const auto remove = [this] { panel_.removeFit(panel_.chosenFit().key); };
+    connect(remove_, &QToolButton::clicked, this, remove);
+    connect(list_, &fv::ui::CurveList::deleteRequested, this, remove);
+    connect(colorButton, &QToolButton::clicked, this, [this] {
+        const int key = panel_.chosenFit().key;   // another may be chosen meanwhile
+        if (const auto color = fv::ui::CurveList::askColor(this, panel_.chosenFit().color, tr("Fit Colour")))
+            panel_.setFitColor(key, *color);
+    });
 
     syncControls();
     updatePlot();
@@ -259,7 +382,7 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
     connect(useButton, &QToolButton::clicked, this, &FitDialog::useResults);
     connect(resetButton, &QToolButton::clicked, this, &FitDialog::clearParameters);
     connect(fitButton, &QPushButton::clicked, &panel_, &Panel::runFit);
-    connect(clearButton, &QPushButton::clicked, &panel_, &Panel::clearFit);
+    connect(clearButton, &QPushButton::clicked, &panel_, &Panel::clearFits);
     connect(copyButton, &QPushButton::clicked, this, &FitDialog::copy);
     connect(exportButton, &QPushButton::clicked, this, &FitDialog::exportCsv);
     connect(closeButton, &QPushButton::clicked, this, &QDialog::close);
@@ -366,7 +489,36 @@ void FitDialog::rangeFromLevels() {
     panel_.setFitSettings(f);
 }
 
+void FitDialog::syncFits() {
+    const bool outer = std::exchange(syncing_, true);
+    list_->clear();
+    for (const Fit& f : panel_.namedFits()) {
+        auto* item = new QTreeWidgetItem(list_);
+        item->setFlags(item->flags() | Qt::ItemIsEditable);
+        item->setData(0, Qt::UserRole, f.key);
+        item->setText(0, f.name);
+        item->setIcon(0, fv::ui::CurveList::swatch(f.color));
+        item->setCheckState(0, f.shown ? Qt::Checked : Qt::Unchecked);
+        const fv::FitModelInfo* info = fv::findFitModel(f.settings.model);
+        item->setText(1, info ? QString::fromStdString(info->name) : QString());
+        if (f.result) {
+            for (std::size_t i = 0; i < f.result->names.size(); ++i)
+                if (f.result->names[i] == "mu") item->setText(2, fv::ui::fitValueText(f.result->values[i], f.result->errors[i]));
+            item->setText(3, f.result->ndf > 0 ? QString::number(f.result->statisticValue / f.result->ndf, 'f', 3)
+                                               : QStringLiteral("—"));
+            if (!f.result->converged) item->setText(3, tr("did not converge"));
+        } else if (f.shown) {
+            item->setText(3, tr("failed"));
+            item->setToolTip(3, f.error);
+        }
+        if (f.key == panel_.chosenFit().key) list_->setCurrentItem(item);
+    }
+    remove_->setEnabled(panel_.namedFits().size() > 1);
+    syncing_ = outer;
+}
+
 void FitDialog::updateResults() {
+    syncFits();
     const auto& r = panel_.fitResult();
     const bool same = r && r->model == panel_.fitSettings().model;
     if (same) table_->setResults(r->values, r->errors, r->fixed);
@@ -420,10 +572,18 @@ void FitDialog::updatePlot() {
     if (usable) {
         shownLow = h.edges.front();
         shownHigh = h.edges.back();
-        if (f.range) {
+        // Of every fit shown, so that all of them can be seen.
+        std::optional<fv::ui::PlotRange> around = f.range;
+        for (const Fit& other : panel_.namedFits()) {
+            if (!around || !other.shown || !other.result) continue;
+            if (!other.settings.range) around.reset();
+            else around = fv::ui::PlotRange{std::min(around->first, other.settings.range->first),
+                                            std::max(around->second, other.settings.range->second)};
+        }
+        if (around) {
             const double margin = 0.5 * (f.range->second - f.range->first);
-            shownLow = std::max(shownLow, f.range->first - margin);
-            shownHigh = std::min(shownHigh, f.range->second + margin);
+            shownLow = std::max(shownLow, around->first - margin);
+            shownHigh = std::min(shownHigh, around->second + margin);
         }
         std::vector<double> edges, counts;
         for (std::size_t i = 0; i < h.counts.size(); ++i) {
@@ -460,28 +620,40 @@ void FitDialog::updatePlot() {
         }
     }
 
-    // The fit and its residuals.
-    const auto& r = panel_.fitResult();
-    std::vector<double> centres, residuals;
-    if (usable && r) {
-        curves.push_back(fitCurve(fitSeries(*r, r->values, r->low, r->high, width), kFitColour));
+    // The fits and their residuals, the chosen one over the others.
+    std::vector<const Fit*> fits;
+    for (const Fit& other : panel_.namedFits())
+        if (&other != &panel_.chosenFit()) fits.push_back(&other);
+    fits.push_back(&panel_.chosenFit());
+    std::vector<fv::ui::PlotCurve> residuals;
+    std::vector<FitLabel> labels;
+    for (const Fit* fit : fits) {
+        if (!usable || !fit->result) continue;
+        const fv::FitResult& r = *fit->result;
+        curves.push_back(fitCurve(fitSeries(r, r.values, r.low, r.high, width), fit->color));
+        labels.push_back(fitLabel(curves.back(), fit->name));
+        std::vector<double> centres, values;
         for (std::size_t i = 0; i < h.counts.size(); ++i) {
             const double centre = 0.5 * (h.edges[i] + h.edges[i + 1]);
-            if (centre < r->low || centre > r->high) continue;
-            const double m = fitExpected(r->model, r->values, h.edges[i], h.edges[i + 1], f.integrate);
+            if (centre < r.low || centre > r.high) continue;
+            const double m = fitExpected(r.model, r.values, h.edges[i], h.edges[i + 1], fit->settings.integrate);
             if (!(m > 0.0) || !std::isfinite(m)) continue;
             centres.push_back(centre);
-            residuals.push_back((h.counts[i] - m) / std::sqrt(m));
+            values.push_back((h.counts[i] - m) / std::sqrt(m));
         }
+        fv::ui::PlotCurve sticks{{}, fit->color, fv::ui::CurveStyle::Sticks};
+        sticks.series.position = fv::Series::Points{std::move(centres)};
+        sticks.series.values = std::move(values);
+        sticks.scalesAxes = fit == fits.back();
+        residuals.push_back(std::move(sticks));
     }
-    fv::ui::PlotCurve sticks{{}, kFitColour, fv::ui::CurveStyle::Sticks};
-    sticks.series.position = fv::Series::Points{std::move(centres)};
-    sticks.series.values = std::move(residuals);
+    if (panel_.namedFits().size() < 2) labels.clear();
+    setFitLabels(*plot_, labels_, labels);
 
     plot_->setLogarithmic(false, log_->isChecked());
     overlay_->setRange(f.range);
     plot_->setCurves(std::move(curves));
-    residualPlot_->setResiduals({std::move(sticks)}, 3.0, true);   // at least ±3, so the scale does not jump with each fit
+    residualPlot_->setResiduals(std::move(residuals), 3.0, true);   // at least ±3, so the scale does not jump with each fit
 
     if (!usable && panel_.fitError().isEmpty())
         status_->setText(h.cumulative ? tr("A cumulative histogram cannot be fitted: untick Cumulative in the panel.")
@@ -489,42 +661,61 @@ void FitDialog::updatePlot() {
 }
 
 QString FitDialog::text(QChar separator, bool withBins) const {
-    const auto& r = panel_.fitResult();
     QString out;
     QTextStream s(&out);
-    if (!r) return out;
     const Result& result = panel_.shownResult();
+    std::vector<const Fit*> fits;
+    for (const Fit& f : panel_.namedFits())
+        if (f.result) fits.push_back(&f);
+    if (fits.empty()) return out;
+    const auto name = [separator](const Fit& f) {
+        QString text = f.name;
+        if (separator == ',' && (text.contains(',') || text.contains('"')))
+            text = '"' + text.replace('"', QStringLiteral("\"\"")) + '"';
+        return text;
+    };
     s << "# source " << result.source << ", target " << result.target << ", plane " << result.plane << "\n";
-    s << "# model " << QString::fromStdString(r->model) << ", statistic " << fv::fitStatisticName(r->statistic)
-      << ", range " << QString::number(r->low, 'g', 17) << " to " << QString::number(r->high, 'g', 17) << ", bins "
-      << r->bins << ", ndf " << r->ndf << ", statistic value " << QString::number(r->statisticValue, 'g', 10)
-      << ", iterations " << r->iterations << ", converged " << (r->converged ? "yes" : "no") << "\n";
-    s << "parameter" << separator << "value" << separator << "error" << separator << "fixed" << separator << "start"
-      << "\n";
-    for (std::size_t i = 0; i < r->names.size(); ++i)
-        s << QString::fromStdString(r->names[i]) << separator << QString::number(r->values[i], 'g', 17) << separator
-          << QString::number(r->errors[i], 'g', 17) << separator << (r->fixed[i] ? "yes" : "no") << separator
-          << QString::number(r->start[i], 'g', 17) << "\n";
-    for (const auto& [name, value] : r->derived)
-        s << QString::fromStdString(name) << separator << QString::number(value, 'g', 17) << separator << separator
-          << separator << "\n";
+    for (const Fit* f : fits) {
+        const fv::FitResult& r = *f->result;
+        s << "# fit " << f->name << ": model " << QString::fromStdString(r.model) << ", statistic "
+          << fv::fitStatisticName(r.statistic) << ", range " << QString::number(r.low, 'g', 17) << " to "
+          << QString::number(r.high, 'g', 17) << ", bins " << r.bins << ", ndf " << r.ndf << ", statistic value "
+          << QString::number(r.statisticValue, 'g', 10) << ", iterations " << r.iterations << ", converged "
+          << (r.converged ? "yes" : "no") << "\n";
+    }
+    s << "fit" << separator << "parameter" << separator << "value" << separator << "error" << separator << "fixed"
+      << separator << "start" << "\n";
+    for (const Fit* f : fits) {
+        const fv::FitResult& r = *f->result;
+        for (std::size_t i = 0; i < r.names.size(); ++i)
+            s << name(*f) << separator << QString::fromStdString(r.names[i]) << separator
+              << QString::number(r.values[i], 'g', 17) << separator << QString::number(r.errors[i], 'g', 17) << separator
+              << (r.fixed[i] ? "yes" : "no") << separator << QString::number(r.start[i], 'g', 17) << "\n";
+        for (const auto& [derived, value] : r.derived)
+            s << name(*f) << separator << QString::fromStdString(derived) << separator << QString::number(value, 'g', 17)
+              << separator << separator << separator << "\n";
+    }
     if (!withBins) return out;
     const fv::ValueHistogram& h = result.histogram;
-    s << "\nlow" << separator << "high" << separator << "count" << separator << "model" << separator << "residual"
-      << "\n";
-    for (std::size_t i = 0; i < h.counts.size() && !h.cumulative; ++i) {
-        const double centre = 0.5 * (h.edges[i] + h.edges[i + 1]);
-        if (centre < r->low || centre > r->high) continue;
-        const double m = fitExpected(r->model, r->values, h.edges[i], h.edges[i + 1], panel_.fitSettings().integrate);
-        s << QString::number(h.edges[i], 'g', 17) << separator << QString::number(h.edges[i + 1], 'g', 17)
-          << separator << QString::number(h.counts[i], 'g', 17) << separator << QString::number(m, 'g', 17)
-          << separator << (m > 0.0 ? QString::number((h.counts[i] - m) / std::sqrt(m), 'g', 10) : QString()) << "\n";
+    s << "\nfit" << separator << "low" << separator << "high" << separator << "count" << separator << "model" << separator
+      << "residual" << "\n";
+    for (const Fit* f : fits) {
+        const fv::FitResult& r = *f->result;
+        for (std::size_t i = 0; i < h.counts.size() && !h.cumulative; ++i) {
+            const double centre = 0.5 * (h.edges[i] + h.edges[i + 1]);
+            if (centre < r.low || centre > r.high) continue;
+            const double m = fitExpected(r.model, r.values, h.edges[i], h.edges[i + 1], f->settings.integrate);
+            s << name(*f) << separator << QString::number(h.edges[i], 'g', 17) << separator
+              << QString::number(h.edges[i + 1], 'g', 17) << separator << QString::number(h.counts[i], 'g', 17) << separator
+              << QString::number(m, 'g', 17) << separator
+              << (m > 0.0 ? QString::number((h.counts[i] - m) / std::sqrt(m), 'g', 10) : QString()) << "\n";
+        }
     }
     return out;
 }
 
 void FitDialog::copy() {
-    if (!panel_.fitResult()) {
+    if (text('\t', false).isEmpty()) {
         status_->setText(tr("Nothing to copy: Fit first"));
         return;
     }
@@ -532,7 +723,7 @@ void FitDialog::copy() {
 }
 
 void FitDialog::exportCsv() {
-    if (!panel_.fitResult()) {
+    if (text('\t', false).isEmpty()) {
         status_->setText(tr("Nothing to export: Fit first"));
         return;
     }

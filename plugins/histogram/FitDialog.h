@@ -1,7 +1,8 @@
 #pragma once
 // The Fit dialog (docs/DESIGN.md §7, "Histogram fitting"): opened from the
 // Histogram panel's Fit… button, one per panel, not modal. It fits the
-// panel's histogram as it changes: the model and statistic, the range
+// panel's histogram as it changes, with one or more named fits, such as one
+// for each peak. Of the one chosen: the model and statistic, the range
 // (typed, picked with two clicks or dragged), each parameter's start value,
 // bounds and whether it is fixed, its own plot with the residuals, and the
 // results to copy or export. The panel keeps the settings and the result.
@@ -23,6 +24,11 @@ class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QToolButton;
+class QwtPlotMarker;
+
+namespace fv::ui {
+class CurveList;
+}
 
 namespace fv::plugins::histogram {
 
@@ -38,6 +44,15 @@ fv::Series fitSeries(const fv::FitResult& result, const std::vector<double>& val
                      double binWidth);
 /// How a fit's curve is drawn over the counts.
 fv::ui::PlotCurve fitCurve(fv::Series series, const QColor& colour, Qt::PenStyle pen = Qt::SolidLine);
+/// A fit's name at the top of its curve.
+struct FitLabel {
+    QString name;
+    QColor color;
+    double x = 0.0, y = 0.0;
+};
+FitLabel fitLabel(const fv::ui::PlotCurve& curve, const QString& name);
+/// Replaces those on a plot, which owns them.
+void setFitLabels(QwtPlot& plot, std::vector<QwtPlotMarker*>& shown, const std::vector<FitLabel>& labels);
 inline const QColor kCountColour(0, 220, 255);
 inline const QColor kFitColour(255, 80, 80);
 /// The expected count of the bin [a, b], as the fit computes it.
@@ -53,6 +68,7 @@ public:
 private:
     void syncControls();      ///< from the panel's fit settings
     void readControls();      ///< into the panel's fit settings
+    void syncFits();          ///< the list
     void updateResults();     ///< result columns, text and curves
     void updatePlot();        ///< bins, start curve, fit, residuals
     void guess();
@@ -65,6 +81,10 @@ private:
 
     Panel& panel_;
     bool syncing_ = false;
+
+    fv::ui::CurveList* list_ = nullptr;
+    QToolButton* remove_ = nullptr;
+    std::vector<QwtPlotMarker*> labels_;
 
     QComboBox* model_ = nullptr;
     QComboBox* statistic_ = nullptr;

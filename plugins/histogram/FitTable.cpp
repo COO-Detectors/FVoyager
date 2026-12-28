@@ -16,8 +16,11 @@
 #include <QTextStream>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
+#include <vector>
 
 namespace fv::plugins::histogram {
 
@@ -25,6 +28,7 @@ namespace {
 
 constexpr int kKeyRole = Qt::UserRole;
 constexpr int kNumberRole = Qt::UserRole + 1;
+constexpr int kFitRole = Qt::UserRole + 2;
 
 /// Sorts by its number, those without one last.
 class NumberItem : public QTableWidgetItem {
@@ -37,6 +41,48 @@ public:
         return data(kNumberRole).toDouble() < other.data(kNumberRole).toDouble();
     }
 };
+
+/// The columns for every fit's model: each parameter and derived value once,
+/// so that fits of different models line up where they can.
+struct Columns {
+    std::vector<fv::FitParameterInfo> parameters;
+    std::vector<std::string> derived;
+};
+
+Columns columnsOf(const Panel& panel) {
+    Columns out;
+    for (const Fit& f : panel.namedFits())
+        if (const fv::FitModelInfo* info = fv::findFitModel(f.settings.model))
+            for (const fv::FitParameterInfo& p : info->parameters)
+                if (std::none_of(out.parameters.begin(), out.parameters.end(),
+                                 [&](const fv::FitParameterInfo& q) { return q.name == p.name; }))
+                    out.parameters.push_back(p);
+    for (const ListedFit& f : panel.fits())
+        if (f.fit)
+            for (const auto& [name, value] : f.fit->derived)
+                if (std::find(out.derived.begin(), out.derived.end(), name) == out.derived.end()) out.derived.push_back(name);
+    return out;
+}
+
+/// The place of a parameter in a result; its size: it has none.
+std::size_t indexOf(const fv::FitResult& r, const std::string& name) {
+    return static_cast<std::size_t>(std::find(r.names.begin(), r.names.end(), name) - r.names.begin());
+}
+
+double derivedOf(const ListedFit& f, const std::string& wanted) {
+    if (f.fit)
+        for (const auto& [name, value] : f.fit->derived)
+            if (name == wanted) return value;
+    return std::nan("");
+}
+
+QString statisticHeading(const Panel& panel) {
+    const auto& fits = panel.namedFits();
+    const bool mixed = std::any_of(fits.begin(), fits.end(), [&](const Fit& f) {
+        return f.settings.statistic != fits.front().settings.statistic;
+    });
+    return mixed ? FitTable::tr("Stat./ndf") : fitStatisticLabel(fits.front().settings.statistic);
+}
 
 double perNdf(const fv::FitResult& r) { return r.ndf > 0 ? r.statisticValue / r.ndf : r.statisticValue; }
 
@@ -51,11 +97,11 @@ FitTable::FitTable(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pane
     table_->setSortingEnabled(true);
     table_->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);   // the list's order until one is clicked
     table_->verticalHeader()->hide();
-    table_->setToolTip(tr("Select a row to select its histogram in the panel; click a heading to sort"));
+    table_->setToolTip(tr("Select a row to select its histogram and fit in the panel; click a heading to sort"));
     status_ = new QLabel;
     status_->setWordWrap(true);
     auto* model = new QPushButton(tr("Fit Settings…"));
-    model->setToolTip(tr("Choose the model, range and parameters, for one histogram and for all"));
+    model->setToolTip(tr("Choose the model, range and parameters, for each fit"));
     auto* again = new QPushButton(tr("Fit Again"));
     auto* copy = new QPushButton(tr("Copy"));
     copy->setToolTip(tr("Copy the table as tab-separated text"));
@@ -80,7 +126,10 @@ FitTable::FitTable(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pane
     connect(&panel_, &Panel::fitsChanged, this, &FitTable::fill);
     connect(table_, &QTableWidget::itemSelectionChanged, this, [this] {
         const QTableWidgetItem* item = table_->item(table_->currentRow(), 0);
-        if (item) panel_.select(item->data(kKeyRole).toString());
+        if (!item) return;
+        const int fit = item->data(kFitRole).toInt();   // selecting may fill the table again
+        panel_.select(item->data(kKeyRole).toString());
+        panel_.chooseFit(fit);
     });
     connect(model, &QPushButton::clicked, &panel_, &Panel::openFitDialog);
     connect(again, &QPushButton::clicked, &panel_, &Panel::openFitTable);
@@ -93,23 +142,23 @@ FitTable::FitTable(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pane
 
 void FitTable::fill() {
     const QSignalBlocker blocker(table_);
-    const fv::FitModelInfo* info = fv::findFitModel(panel_.fitSettings().model);
-    // The derived values are the same for every fit of a model.
-    std::vector<std::string> derived;
-    for (const ListedFit& f : panel_.fits())
-        if (f.fit && derived.empty())
-            for (const auto& [name, value] : f.fit->derived) derived.push_back(name);
-
+    const Columns columns = columnsOf(panel_);
+    const bool several = panel_.namedFits().size() > 1;
     QStringList headings{tr("Histogram"), tr("Pixels")};
-    for (std::size_t i = 0; info && i < info->parameters.size(); ++i)
-        headings << QString::fromStdString(info->parameters[i].label);
-    for (const std::string& name : derived) headings << QString::fromStdString(name);
-    headings << fitStatisticLabel(panel_.fitSettings().statistic) << tr("Note")
+    if (several) headings << tr("Fit");
+    for (const fv::FitParameterInfo& p : columns.parameters) headings << QString::fromStdString(p.label);
+    for (const std::string& name : columns.derived) headings << QString::fromStdString(name);
+    headings << statisticHeading(panel_) << tr("Note")
              << tr("Measured On");   // last: a file name is long, and would push the results out of sight
 
     const int selected = table_->currentRow();
-    const QString key = selected >= 0 && table_->item(selected, 0) ? table_->item(selected, 0)->data(kKeyRole).toString() : QString();
-    const bool same = table_->columnCount() == headings.size();
+    const QTableWidgetItem* before = selected >= 0 ? table_->item(selected, 0) : nullptr;
+    const QString key = before ? before->data(kKeyRole).toString() : QString();
+    const int fitKey = before ? before->data(kFitRole).toInt() : -1;
+    QStringList old;
+    for (int i = 0; i < table_->columnCount(); ++i)
+        if (const auto* item = table_->horizontalHeaderItem(i)) old << item->text();
+    const bool same = old == headings;
     table_->setSortingEnabled(false);   // while rows are filled
     table_->clearContents();
     table_->setColumnCount(static_cast<int>(headings.size()));
@@ -119,22 +168,23 @@ void FitTable::fill() {
     for (const ListedFit& f : panel_.fits()) {
         auto* name = new QTableWidgetItem(f.area);
         name->setData(kKeyRole, f.key);
+        name->setData(kFitRole, f.fitKey);
         table_->setItem(row, 0, name);
         table_->setItem(row, 1, new NumberItem(QString::number(f.total), static_cast<double>(f.total)));
         int column = 2;
-        const std::size_t parameters = info ? info->parameters.size() : 0;
-        for (std::size_t i = 0; i < parameters; ++i, ++column) {
-            const double value = f.fit && i < f.fit->values.size() ? f.fit->values[i] : std::nan("");
-            QString text = f.fit ? fv::ui::fitValueText(value, f.fit->errors[i]) : QStringLiteral("—");
-            if (f.fit && f.fit->fixed[i]) text += tr(" (fixed)");
-            table_->setItem(row, column, new NumberItem(text, value));
+        if (several) table_->setItem(row, column++, new QTableWidgetItem(f.name));
+        for (const fv::FitParameterInfo& p : columns.parameters) {
+            const std::size_t i = f.fit ? indexOf(*f.fit, p.name) : 0;
+            const bool has = f.fit && i < f.fit->values.size();
+            const double value = has ? f.fit->values[i] : std::nan("");
+            QString text = has ? fv::ui::fitValueText(value, f.fit->errors[i]) : f.fit ? QString() : QStringLiteral("—");
+            if (has && f.fit->fixed[i]) text += tr(" (fixed)");
+            table_->setItem(row, column++, new NumberItem(text, value));
         }
-        for (const std::string& wanted : derived) {
-            double value = std::nan("");
-            if (f.fit)
-                for (const auto& [n, v] : f.fit->derived)
-                    if (n == wanted) value = v;
-            table_->setItem(row, column++, new NumberItem(fv::ui::fitValueText(value, 0.0), value));
+        for (const std::string& derived : columns.derived) {
+            const double value = derivedOf(f, derived);
+            const QString text = f.fit && std::isnan(value) ? QString() : fv::ui::fitValueText(value, 0.0);
+            table_->setItem(row, column++, new NumberItem(text, value));
         }
         const double ratio = f.fit ? perNdf(*f.fit) : std::nan("");
         table_->setItem(row, column++, new NumberItem(f.fit ? QString::number(ratio, 'f', 3) : QStringLiteral("—"), ratio));
@@ -148,12 +198,20 @@ void FitTable::fill() {
     table_->setSortingEnabled(true);
     if (!same) table_->resizeColumnsToContents();
     for (int i = 0; i < table_->rowCount(); ++i)
-        if (table_->item(i, 0)->data(kKeyRole).toString() == key) table_->selectRow(i);
+        if (table_->item(i, 0)->data(kKeyRole).toString() == key && table_->item(i, 0)->data(kFitRole).toInt() == fitKey)
+            table_->selectRow(i);
 
-    QString text = info ? QString::fromStdString(info->name) : QString();
-    if (const auto& range = panel_.fitSettings().range)
-        text += tr(", fitted from %1 to %2").arg(QString::number(range->first, 'g', 6), QString::number(range->second, 'g', 6));
-    else text += tr(", fitted to every bin");
+    QStringList fits;
+    for (const Fit& f : panel_.namedFits()) {
+        const fv::FitModelInfo* info = fv::findFitModel(f.settings.model);
+        QString fit = info ? QString::fromStdString(info->name) : QString();
+        if (several) fit = tr("%1: %2").arg(f.name, fit);
+        if (const auto& range = f.settings.range)
+            fit += tr(", fitted from %1 to %2").arg(QString::number(range->first, 'g', 6), QString::number(range->second, 'g', 6));
+        else fit += tr(", fitted to every bin");
+        fits << fit;
+    }
+    QString text = fits.join('\n');
     if (failed > 0) text += tr("; %1 without a good fit").arg(failed);
     if (panel_.fitsStale()) text += tr(" (out of date: something changed since)");
     status_->setText(text);
@@ -167,27 +225,24 @@ QString FitTable::text(QChar separator) const {
     const auto number = [](double v) { return std::isfinite(v) ? QString::number(v, 'g', 17) : QString(); };
     QString out;
     QTextStream s(&out);
-    const fv::FitModelInfo* info = fv::findFitModel(panel_.fitSettings().model);
-    if (!info) return out;
-    const fv::FitResult* any = nullptr;
-    for (const ListedFit& f : panel_.fits())
-        if (f.fit) any = &*f.fit;
-    s << "# model " << QString::fromStdString(info->id) << ", statistic "
-      << fv::fitStatisticName(panel_.fitSettings().statistic) << "\n";
-    s << "source" << separator << "target" << separator << "total";
-    for (const fv::FitParameterInfo& p : info->parameters)
+    const Columns columns = columnsOf(panel_);
+    for (const Fit& f : panel_.namedFits())
+        s << "# fit " << f.name << ": model " << QString::fromStdString(f.settings.model) << ", statistic "
+          << fv::fitStatisticName(f.settings.statistic) << "\n";
+    s << "source" << separator << "target" << separator << "total" << separator << "fit";
+    for (const fv::FitParameterInfo& p : columns.parameters)
         s << separator << QString::fromStdString(p.name) << separator << QString::fromStdString(p.name) << "_error";
-    if (any)
-        for (const auto& [name, value] : any->derived) s << separator << quoted(QString::fromStdString(name));
+    for (const std::string& name : columns.derived) s << separator << quoted(QString::fromStdString(name));
     s << separator << "statistic" << separator << "ndf" << separator << "low" << separator << "high" << separator << "note\n";
     for (const ListedFit& f : panel_.fits()) {
-        s << quoted(f.source) << separator << quoted(f.target) << separator << f.total;
-        for (std::size_t i = 0; i < info->parameters.size(); ++i)
-            s << separator << (f.fit ? number(f.fit->values[i]) : QString()) << separator
-              << (f.fit ? number(f.fit->errors[i]) : QString());
-        if (any)
-            for (std::size_t i = 0; i < any->derived.size(); ++i)
-                s << separator << (f.fit && i < f.fit->derived.size() ? number(f.fit->derived[i].second) : QString());
+        s << quoted(f.source) << separator << quoted(f.target) << separator << f.total << separator << quoted(f.name);
+        for (const fv::FitParameterInfo& p : columns.parameters) {
+            const std::size_t i = f.fit ? indexOf(*f.fit, p.name) : 0;
+            const bool has = f.fit && i < f.fit->values.size();
+            s << separator << (has ? number(f.fit->values[i]) : QString()) << separator
+              << (has ? number(f.fit->errors[i]) : QString());
+        }
+        for (const std::string& name : columns.derived) s << separator << number(derivedOf(f, name));
         if (f.fit)
             s << separator << number(f.fit->statisticValue) << separator << f.fit->ndf << separator << number(f.fit->low)
               << separator << number(f.fit->high);
