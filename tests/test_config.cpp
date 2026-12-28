@@ -66,8 +66,8 @@ Locations locations(const std::string& tag) {
 void testLayers() {
     const Locations l = locations("layers");
     write(l.system[0] / "test.toml", "name = \"sys\"\n[files]\nopen = 8\nmemory_mb = 10\n");
-    write(l.user / "test.toml", "roots = [\"/a\", \"/b\"]\nfiles.open = 32\nunknown = 1\nlive = \"no\"\n");
-    write(tempDir() / "layers" / "extra.toml", "files.memory_mb = 20\n");
+    write(l.user / "test.toml", "roots = [\"/a\", \"/b\"]\nfiles.open = 32\nunknown = 1\nlive = \"no\"\nshare = 5.0\n");
+    write(tempDir() / "layers" / "extra.toml", "share = 7.5\nfiles.memory_mb = 20\n");
     setVariable("FVTEST_FILES_MEMORY_MB", "30");
     setVariable("FVTEST_LIVE", "off");
     Config c(schema());
@@ -79,6 +79,9 @@ void testLayers() {
     FV_CHECK(c.getStrings("roots") == (std::vector<std::string>{"/a", "/b"}));
     FV_CHECK(c.getInt("files.open") == 32);
     FV_CHECK(c.origin("files.open").source == Source::User);
+    FV_CHECK(c.getDouble("share") == 7.5);   // --config beats the user's file
+    FV_CHECK(c.origin("share").source == Source::File);
+    FV_CHECK(c.origin("share").file == tempDir() / "layers" / "extra.toml");
     FV_CHECK(c.getInt("files.memory_mb") == 30);   // the environment beats --config
     FV_CHECK(c.origin("files.memory_mb").source == Source::Environment);
     FV_CHECK(c.getBool("live") == false);   // the file's "no" was refused, the variable's off taken

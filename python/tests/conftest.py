@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from fvoyager import client
+
 ROOT = Path(__file__).resolve().parents[2]
 EXE = "fvoyager-test-server" + (".exe" if sys.platform == "win32" else "")
 
@@ -21,6 +23,24 @@ def _find_server():
         return Path(env)
     candidates = sorted((ROOT / "build").glob(f"**/{EXE}"), key=lambda p: p.stat().st_mtime, reverse=True)
     return candidates[0] if candidates else None
+
+
+@pytest.fixture
+def display_requests(monkeypatch):
+    """What set_display and its shorthands ask the viewer for: a list of
+    {field: value} without the target and the empty fields, one per request
+    the viewer accepted. The API does not read display settings back."""
+    sent = []
+    call = client.Viewer._call
+
+    def record(self, request, *args, **kwargs):
+        reply = call(self, request, *args, **kwargs)
+        if request.HasField("set_display"):
+            sent.append({f.name: v for f, v in request.set_display.ListFields() if f.name != "target"})
+        return reply
+
+    monkeypatch.setattr(client.Viewer, "_call", record)
+    return sent
 
 
 @pytest.fixture

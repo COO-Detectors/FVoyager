@@ -139,11 +139,25 @@ void testCacheEviction() {
     for (std::size_t y = 0; y < 2048; ++y)
         for (std::size_t x = 0; x < 2048; ++x) a.at(x, y) = static_cast<float>(x % 17 + y % 5);
     const Pyramid p = a.pyramid();
-    const double before = pixel(p, 3, 100, 200);
+    // A level's pixel is the mean of its block of the image.
+    const auto mean = [&](std::size_t level, std::size_t x, std::size_t y) {
+        const std::size_t n = std::size_t{1} << level;
+        double sum = 0.0;
+        for (std::size_t j = 0; j < n; ++j)
+            for (std::size_t i = 0; i < n; ++i) sum += static_cast<double>(a.at(x * n + i, y * n + j));
+        return sum / static_cast<double>(n * n);
+    };
+    FV_CHECK_NEAR(pixel(p, 1, 10, 3), mean(1, 10, 3), 1e-4);
+    FV_CHECK_NEAR(pixel(p, 3, 100, 200), mean(3, 100, 200), 1e-4);
+    FV_CHECK(p.cachedTile(1, 0, 0) && p.cachedTile(3, 0, 0));   // both fit the usual budget
+
     Pyramid::setCacheBudget(1);   // keeps only the newest tile
     FV_CHECK(Pyramid::cacheBudget() == 1);
-    FV_CHECK_NEAR(pixel(p, 3, 100, 200), before, 1e-6);   // recomputed from scratch
-    FV_CHECK_NEAR(pixel(p, 1, 1000, 3), pixel(p, 1, 1000, 3), 0.0);
+    FV_CHECK_NEAR(pixel(p, 1, 1000, 3), mean(1, 1000, 3), 1e-4);
+    FV_CHECK(p.cachedTile(1, 3, 0));
+    FV_CHECK(!p.cachedTile(1, 0, 0) && !p.cachedTile(3, 0, 0));   // evicted
+    FV_CHECK_NEAR(pixel(p, 3, 100, 200), mean(3, 100, 200), 1e-4);   // recomputed from scratch
+    FV_CHECK(p.cachedTile(3, 0, 0) && !p.cachedTile(1, 3, 0));
     Pyramid::setCacheBudget(budget);
 }
 

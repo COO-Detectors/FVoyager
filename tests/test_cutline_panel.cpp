@@ -6,6 +6,7 @@
 #include "panel_fixture.h"
 #include "CutLine.h"
 
+#include "fv/core/Wcs.h"
 #include "fv/ui/CurveList.h"
 
 #include <QCheckBox>
@@ -434,10 +435,15 @@ int main(int argc, char** argv) {
         f.open("raw", fv::test::makeImage(kWidth, kHeight, pixel));
         f.open("auto", lags("LAG"));
         f.show("auto");
-        if (!f.view->world().axisAligned()) return;   // built without wcslib
+        if (!Wcs::available()) {
+            std::cout << "(built without wcslib; the image's axes are not checked)\n";
+            return;
+        }
+        FV_CHECK(f.view->world().axisAligned());
         QComboBox* against = nullptr;
         for (auto* c : f.panel->findChildren<QComboBox*>())
             if (c->findText("Image axis") >= 0) against = c;
+        FV_CHECK(against != nullptr);
         if (!against) return;
         against->setCurrentIndex(1);
         f.draw({22, 24}, {42, 24});
