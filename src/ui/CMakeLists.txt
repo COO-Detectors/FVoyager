@@ -25,6 +25,7 @@ add_library(fvui SHARED
   include/fv/ui/SeriesPlot.h
   include/fv/ui/TargetPicker.h
   include/fv/ui/plugin/CanvasTool.h
+  include/fv/ui/plugin/ImageSplitter.h
   include/fv/ui/plugin/LatestTask.h
   include/fv/ui/plugin/Plugin.h
   include/fv/ui/plugin/PluginHost.h
@@ -52,6 +53,7 @@ add_library(fvui SHARED
   SeriesPlot.cpp
   TargetPicker.cpp
   plugin/CanvasTool.cpp
+  plugin/ImageSplitter.cpp
   plugin/LatestTask.cpp
   plugin/PluginHost.cpp
   plugin/PluginManager.cpp)

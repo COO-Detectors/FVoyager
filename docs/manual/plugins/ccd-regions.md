@@ -40,7 +40,7 @@ means the corner as shown.
 
 ## What is remembered
 
-The settings are remembered with each file, and for a split Archon frame, for its taps. A
+The settings are remembered with each file, and for a split image, for its outputs. A
 file without any gets the last ones used. If *Remember how files were shown* is off in the
 [settings](../settings.md#files), only the last ones are kept.
 

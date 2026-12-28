@@ -26,6 +26,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/ImageDocument.h
   include/fv/core/ImageMath.h
   include/fv/core/ImagePlane.h
+  include/fv/core/ImageSplit.h
   include/fv/core/Layout.h
   include/fv/core/Metadata.h
   include/fv/core/Ds9Regions.h
@@ -97,6 +98,7 @@ add_library(fvcore ${_fv_core_type}
   CurveFit.cpp
   Fit.cpp
   Fourier.cpp
+  ImageSplit.cpp
   Series.cpp
   Overscan.cpp
   Pyramid.cpp

@@ -83,7 +83,8 @@ Tick *Every layer* to repeat the selected line on every other visible layer
 of a mosaic, for example on each amplifier. Moving, widening or hiding the
 line does the same to its copies. The box is greyed out when the image has
 only one visible layer, such as one HDU shown by itself; **Ctrl+M** shows
-all of a file's HDUs as a mosaic. Draw the line within one amplifier: it
+all of a file's HDUs as a mosaic, and [Split Image](split.md) splits an
+image that holds several outputs. Draw the line within one amplifier: it
 belongs to the one under its middle, and its curve stops at that one's edge.
 
 - **Colour:** the copies have the line's colour. Tick *Colour by layer* to
@@ -91,7 +92,7 @@ belongs to the one under its middle, and its curve stops at that one's edge.
 - **The same place** is counted from the first pixel each layer read out,
   so a copy is mirrored where the readout is, and prescans and overscans line
   up in the plot against *Distance*. The readout order comes from the
-  [instrument profile](../profiles.md) (or the Archon plugin). A layer
+  [instrument profile](../profiles.md), Split Image or the Archon plugin. A layer
   without one is counted from its pixel (0, 0), as if stored in the order it
   was read.
 - **Each line reads only its own layer.** Where it runs off that, its curve

@@ -153,8 +153,10 @@ FrameLayout frameLayout(const ArchonConfig& config) {
     const bool twoRows = split && n > 1;
     const std::size_t first = twoRows ? (n + 1) / 2 : n;   // taps in the first row (FITS rows from 1)
     for (std::size_t i = 0; i < n; ++i) {
-        TapBlock b;
-        b.tap = i;
+        fv::SplitOutput b;
+        b.name = config.taps[i].name;
+        if (std::any_of(layout.blocks.begin(), layout.blocks.end(), [&](const fv::SplitOutput& o) { return o.name == b.name; }))
+            b.name += "#" + std::to_string(i);
         const bool secondHalf = i >= first;
         b.x0 = static_cast<long long>(secondHalf ? i - first : i) * config.pixelCount;
         b.y0 = twoRows && secondHalf ? config.lineCount : 0;
@@ -186,23 +188,6 @@ std::vector<std::string> checkFrame(const ArchonConfig& config, const FrameLayou
     else if (!config.hdr && bitsPerPixel != 16)
         problems.push_back("SAMPLEMODE = 0 gives 16-bit pixels, but the image is not 16-bit unsigned");
     return problems;
-}
-
-BlockPlacement placement(const TapBlock& block, bool readoutOrder) {
-    BlockPlacement p;
-    const bool flipX = block.flipX && !readoutOrder;
-    const bool flipY = block.flipY && !readoutOrder;
-    p.a = flipX ? -1.0 : 1.0;
-    p.d = flipY ? -1.0 : 1.0;
-    p.tx = static_cast<double>(flipX ? block.x0 + block.width - 1 : block.x0);
-    p.ty = static_cast<double>(flipY ? block.y0 + block.height - 1 : block.y0);
-    return p;
-}
-
-BlockPlacement flipFrameY(BlockPlacement p, long long frameHeight) {
-    p.d = -p.d;
-    p.ty = static_cast<double>(frameHeight - 1) - p.ty;
-    return p;
 }
 
 } // namespace fv::plugins::archon

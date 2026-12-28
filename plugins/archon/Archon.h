@@ -5,6 +5,7 @@
 // tap becomes its own image in readout order, so the CCD Regions and
 // Overscan plugins can treat it like any amplifier image; the layers are
 // placed where the taps were in the frame, or unflipped in readout order.
+// The splitting itself is shared (fv/core/ImageSplit.h, ImageSplitter.h).
 // HDR frames (SAMPLEMODE = 1) can be rescaled to 16-bit units as float32.
 // Optionally each tap is outlined as a region: on the split target, each
 // layer; on a frame the configuration fits, each tap's block.
@@ -12,18 +13,15 @@
 
 #include "ArchonConfig.h"
 
-#include "fv/core/ImageDocument.h"
+#include "fv/ui/plugin/ImageSplitter.h"
 #include "fv/ui/plugin/Plugin.h"
 #include "fv/ui/plugin/PluginSettings.h"
-
-#include <QSet>
 
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QWidget>
 
-#include <memory>
 #include <optional>
 
 class QCheckBox;
@@ -38,7 +36,7 @@ class PluginHost;
 namespace fv::plugins::archon {
 
 inline const QString kOwner = QStringLiteral("archon");
-inline const QString kTarget = QStringLiteral("archon");
+inline const QString kTarget = kOwner;
 
 class Panel : public QWidget {
     Q_OBJECT
@@ -68,22 +66,15 @@ private:
     void pasteConfig();
     void splitClicked();
     void optionsChanged();
-    /// Sends the tap regions for what is shown (or none) to the host.
-    void updateRegions();
     void updateControls();
     void save() const;
     void load();
-    /// The configuration and options of the last split, as remembered per
-    /// frame in the file's memory: {"splits": {"<entry>": splitJson()}}.
+    /// The configuration and options, as remembered with a frame split.
     QJsonObject splitJson() const;
-    /// When an entry of a file is first shown after the file opened: splits
-    /// it again if it was split before (and autoSplit_).
-    void recall();
+    void splitAgain(const QJsonObject& last);
 
-    fv::ui::PluginHost& host_;
     fv::ui::PluginSettings store_;   // preferences, QSettings plugins/<id>/
-    fv::ui::PluginMemory memory_;    // per file: the splits of its frames
-    QSet<QString> recalled_;         // entries of the open file already looked at by recall()
+    fv::ui::ImageSplitter splitter_;
     bool autoSplit_ = true;          ///< split a frame again when it was split before
     QString configText_;
     QString origin_;
@@ -92,10 +83,7 @@ private:
     bool archonOrientation_ = false;   ///< the split result upside down, as the Archon GUI shows frames
     bool hdr_ = true;
     bool regions_ = false;
-    QString sentRegions_;   // what was sent last, to skip repeats
-    // The frame split last (kept while its result is shown) and the outcome.
-    std::shared_ptr<fv::ImageDocument> source_;
-    std::size_t sourcePlane_ = 0;
+    // The last split's frame and outcome.
     QString sourceName_;
     QString status_;
 

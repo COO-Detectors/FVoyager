@@ -1,0 +1,7 @@
+{
+  "id": "split",
+  "name": "Split Image",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "description": "Splits an image that holds several outputs of a detector (CCD amplifiers, CMOS or infrared detector channels) into one layer per output, by an even grid. Python access."
+}

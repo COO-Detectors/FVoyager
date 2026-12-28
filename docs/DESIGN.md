@@ -10,8 +10,8 @@ Status (2026-12-27), by milestone (§11):
 
 - **Written:** milestones 1–4 (4 except CURVE); the HDF5 loader with
   MATLAB v7.3 files (9); the plugin SDK (10) with the histogram, cut
-  lines, FFT, tables, plot, overscan, SpaceNavigator, CCD regions and Archon
-  plugins.
+  lines, FFT, tables, plot, overscan, SpaceNavigator, CCD regions, Split
+  Image and Archon plugins.
 - **Mostly written:** milestone 5, the headless server. The resolution
   pyramid, remote tiles and geometry, analyses on the server, the
   viewer's File ▸ Connect to Server…, SSH tunnel and Servers dock, and
@@ -2439,8 +2439,8 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   `call_plugin("ccdregions", "get"|"set")` → `Viewer.ccd_regions`.
 - **Archon plugin** (`plugins/archon`): splits a frame saved by the Archon
   GUI (all taps of the controller in one image, no header saying where)
-  into one layer per tap, from the controller configuration. The core is
-  plain C++ (`ArchonConfig.h`, no Qt or DIPlib; `tests/test_archon.cpp`):
+  into one layer per tap, from the controller configuration. What reads
+  that is plain C++ (`ArchonConfig.h`, no Qt; `tests/test_archon.cpp`):
   `parseAcf` reads the INI file (keys upper-cased, quotes and whitespace
   stripped, lines before a section header count as [CONFIG] so pasted
   lines work); `readConfig` takes `TAPLINES`/`TAPLINEn` (`ADnd`, n 1–16,
@@ -2471,12 +2471,11 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   them. Top and bottom modes follow the same reading of "top" but have not
   been seen in a file yet. `checkFrame`
   compares the frame's size and pixel type with the configuration; a size
-  mismatch is refused, a type mismatch noted. `extractBlock` copies a tap
-  out in readout order (pixel (0, 0) read first), and `placement` puts it
-  back where it was (flips in `toFrame`) or, with *Flip taps to readout
-  order*, unflipped in the same block; *Archon GUI orientation* then
-  composes either with a turn of the whole frame upside down
-  (`flipFrameY`: d → −d, ty → H − 1 − ty), so the result looks as the
+  mismatch is refused, a type mismatch noted. The splitting is the shared
+  one (Split Image, below): each tap is an output, cut out in readout
+  order and put back where it was or, with *Flip taps to readout order*,
+  unflipped in the same block; *Archon GUI orientation* then composes
+  either with a turn of the whole frame upside down, so the result looks as the
   Archon GUI shows it rather than as FITS viewers do. Since every tap's own pixels start
   with the first pixel read, CCD Regions with corner bottom-left fits all
   taps in both modes, with no hand-off between the plugins. HDR words
@@ -2494,10 +2493,36 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   layer of the split target through its `toFrame`, or each tap block of a
   single frame of the configuration's size, which trims like any region. Settings and
   the last configuration text persist in QSettings (`plugins/archon`).
+  Its behaviour is pinned by `tests/test_archon_panel.cpp`.
   Python: `call_plugin("archon", "get"|"set"|"split")` → `Viewer.archon`,
   `archon_split`. The GUI's `.raw` frames open through `ArchonRawFile`
   (§3) and split like its FITS files. Not yet: the raw ADC captures, and
   the DAQ-side files where taps are already separate HDUs.
+- **Split Image plugin** (`plugins/split`, 2026-12-28): splits an image
+  that holds several outputs of a detector (CCD amplifiers, the channels
+  of a CMOS or infrared detector) into a layer for each, by an even grid.
+  Three parts, the first two shared with the Archon plugin:
+  - *Core* (`fv/core/ImageSplit.h`, `tests/test_image_split.cpp`): a split
+    is a list of `SplitOutput`s: a name, a block of the image, and whether
+    it was read from the right or the top. `cutOutput` copies one out from
+    the first pixel read, for every scalar type and all planes of a cube,
+    optionally divided (Archon's HDR); an integer image with a blank value
+    becomes floating point with NaN, since a target's layers carry no
+    blank. `outputPlacement` puts it back where it was, or unflipped.
+    `splitGrid` makes the outputs of a grid from a read direction for each
+    axis (forward, backward, alternating); layers get a `ScanOrder` only if
+    both are known, rather than a guessed corner. `outputHeader` drops what
+    describes the whole image: `*SEC` sections, NAXIS1/2 and world
+    coordinates (which could be shifted for each output instead, if wanted).
+  - *The plugins' side* (`fv/ui/plugin/ImageSplitter.h`): what is split
+    (the image shown; while the result is shown, the one it was made from),
+    the target, the outlines and *Split again*.
+  - *The panel* (`tests/test_split_panel.cpp`): every visible layer of a
+    mosaic is split alike and placed through its own `toFrame`. An image
+    not split yet is outlined while the panel is on screen. The result
+    follows the options while it is shown, not when another image is, so
+    that trying a grid on the next image does not change the last result.
+  Python: `Viewer.split_image`; a call that is refused changes nothing.
 - **Histogram fitting** (designed 2026-12-23; steps 1–4 written).
   Fitting a model to the Histogram plugin's bins, first for read noise
   (σ of a bias frame's Gaussian, or of a bias difference's /√2) and
@@ -3985,7 +4010,7 @@ src/core/             fvcore: document, frame, pyramid, render, io, remote API
 src/ui/               fvui: canvas, histogram/LUT, gradient, plugin SDK
 src/app/              main window, server connections, application entry point
 src/server/           fvoyager-server (headless, fvcore only)
-plugins/              cutline, histogram, fft, table, plot, overscan, spacenav, ccdregions, archon
+plugins/              cutline, histogram, fft, table, plot, overscan, spacenav, ccdregions, split, archon
 profiles/             shipped instrument profiles (TOML)
 python/src/fvoyager/  Python client package (tests, tools, examples beside it)
 tests/                ctest tests, fvoyager-test-server
@@ -4054,7 +4079,7 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    datasets are read in parts in the viewer, milestone 7 step 4.)*
 10. Plugin SDK; histogram and cut-line plugins. *(Started early, after
    milestone 4: SDK, loader, cut lines and histogram written, then the
-   FFT, Table, Overscan, SpaceNavigator, CCD Regions and Archon plugins; see §7. Instrument,
+   FFT, Table, Overscan, SpaceNavigator, CCD Regions, Archon and Split Image plugins; see §7. Instrument,
    layout and processor plugin kinds follow with milestones 6 and 11.)*
 11. Processing graph core + executor; node editor UI. Overscan
    subtraction becomes a node here. *(Planned for 2.0: see
@@ -4075,7 +4100,7 @@ For 1.0 (each is described in §12 unless another section is named):
 - *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*
   (written, 2026-12-28); several named fits on one
   histogram (written, 2026-12-28); splitting an image into its
-  outputs; fits of y against x by a model or a formula (one series at a
+  outputs (by a grid: written, 2026-12-28; by a profile: next); fits of y against x by a model or a formula (one series at a
   time; written, 2026-12-28);
   what is left of instrument profiles: the plugin parts and instrument
   plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
@@ -5083,15 +5108,15 @@ Steps:
       value with its error is written.
     - A curve marked `alone` (a fit) is not in a plot's exported text, nor
       picked by the mouse.
-  - **Splitting an image into its outputs (asked for 2026-12-26; design
-    agreed, not started).** A layer is taken to be one output of the
+  - **Splitting an image into its outputs (asked for 2026-12-26; by a
+    grid written 2026-12-28, §7).** A layer is taken to be one output of the
     detector. A file whose one image holds several (the amplifiers of a
     CCD, or the channels of a CMOS or infrared detector such as an H2RG)
-    is to become a layer for each. Nothing about it is particular to an
+    becomes a layer for each. Nothing about it is particular to an
     instrument, a controller or CCDs.
     - *In the core:* a split is a list of outputs, each with a name, its
       scan order if known, and one or more pieces (rectangles of the image
-      and where they go). Several pieces are for files that keep all
+      and where they go; one for now). Several pieces are for files that keep all
       prescans at one side and all overscans at the other; built when there
       is such a file to test with. Layers keep the source's header less what
       describes the whole image. Every HDU of a mosaic can be split at once.
@@ -5102,11 +5127,10 @@ Steps:
     - *A profile that can split an image does so when the file opens,* or
       when the profile is chosen (decided). That is part of loading, so the
       outputs are layers of the file's own target; *None* shows it unsplit.
-    - *The plugins:* a general image splitter (the grid, names, *Flip to
-      readout order*, *Split again*), and Archon on top of it, which keeps
-      its own panel for the `.acf` and the tap list (decided), with its
-      gains, offsets and HDR conversion.
-    - Before it: CCD Regions handing the corners set by hand to the layers,
+    - *The plugins (written):* Split Image, and Archon on the same code,
+      which keeps its own panel for the `.acf` and the tap list (decided),
+      with its gains, offsets and HDR conversion.
+    - *Next:* profiles that split. Then CCD Regions handing the corners set by hand to the layers,
       as profiles do, so that cut lines follow them.
     - Not at first: images on a server.
   - **Compositing several images (big, future):** layers from different

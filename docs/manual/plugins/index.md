@@ -10,6 +10,7 @@ menu items, canvas tools and methods for Python. These ship with FVoyager.
 | [FFT](fft.md) (F) | Fourier transform, noise power and autocorrelation |
 | [Overscan](overscan.md) (O) | Measuring and subtracting the bias |
 | [CCD Regions](ccd-regions.md) | Where the prescans and overscans are |
+| [Split Image](split.md) | Splitting an image into the detector's outputs |
 | [Archon Taps](archon.md) | Splitting Archon frames into their outputs |
 | [Table](table.md) (T) | FITS and HDF5 tables |
 | [Plot](plot.md) (P) | Curves from the other panels and from tables, together, and fits of functions to them |
@@ -55,6 +56,7 @@ histogram
 fft
 overscan
 ccd-regions
+split
 archon
 table
 plot

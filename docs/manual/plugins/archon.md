@@ -2,7 +2,7 @@
 
 The Archon GUI saves a frame as one image of all the CCD's outputs, with nothing in the
 header saying where they are. This panel (Tools ▸ Archon Taps) splits it into one layer for
-each tap.
+each tap. For other images that hold several outputs, use [Split Image](split.md).
 
 ## Splitting a frame
 
