@@ -4076,7 +4076,7 @@ For 1.0 (each is described in §12 unless another section is named):
   (written, 2026-12-28); several named fits on one
   histogram (written, 2026-12-28); splitting an image into its
   outputs; fits of y against x by a model or a formula (one series at a
-  time; written, 2026-12-28), and the gain and photon transfer plugin;
+  time; written, 2026-12-28);
   what is left of instrument profiles: the plugin parts and instrument
   plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
   mosaic definitions.
@@ -4090,7 +4090,9 @@ For 1.0 (each is described in §12 unless another section is named):
   direct remote connections (§8); the compatibility checks within a major
   version, which start with 1.0.
 
-After 1.0, in a 1.x release or 2.0 (not decided): radial cut lines;
+After 1.0, in a 1.x release or 2.0 (not decided): the gain and photon
+transfer plugin (2026-12-28: for now better done by external batch tools,
+whose results can be plotted and fitted here as tables); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
 and S3, xrootd and the Keck Observatory Archive.
@@ -4717,7 +4719,7 @@ Steps:
     protocol carries skewness and kurtosis as `optional` fields (NaN from
     older servers); `madStd` is derived from `mad` on the client. Python:
     `RoiStats.mad` stays unscaled, with `mad_std`, `skew`, `kurtosis`.
-  - **A gain plugin (photon transfer, roughly):** needs several files
+  - **A gain plugin (photon transfer, roughly; after 1.0):** needs several files
     open at once (§8, Files as targets, done) and is simpler with
     Image Math (§7) for the differences. Pick an area (an ROI) on
     two flats of the same level and two biases; gain K = (mean₁ + mean₂ −
@@ -5012,11 +5014,10 @@ Steps:
 
     Python would get the same: showing arrays as plots, and reading back
     what is plotted; also choosing the targets a cut line or histogram is
-    measured on. Suggested order of what is left: fits of y
-    against x with errors in both (next item); then the gain plugin
-    (above), with one photon transfer curve per amplifier.
+    measured on. The gain plugin (above), with one photon transfer
+    curve per amplifier, comes after 1.0.
   - **Fitting y against x (design agreed 2026-12-28; written; the
-    photon transfer models come with the gain plugin).** A
+    photon transfer models come with the gain plugin, after 1.0).** A
     general fitter in the core that knows nothing of detectors, for any
     series: table columns, cut lines, overscan profiles, photon transfer
     curves.
