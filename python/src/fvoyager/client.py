@@ -527,7 +527,7 @@ class Histogram:
 
     edges: np.ndarray
     counts: np.ndarray
-    source: str          # "image", "view" or "roi:<name>"
+    source: str          # "image", "view", "roi:<name>" or "layer:<name>"
     target: str          # what the window shows
     plane: int
     low: float
@@ -546,6 +546,8 @@ class Histogram:
     fit: Optional["HistogramFit"] = None  # the fit shown on the panel, if any
     fit_error: str = ""  # why the fit shown failed, e.g. no bins in the range
     density: bool = False  # the panel plots densities (`counts` are counts all the same)
+    same_bins: bool = False  # the histograms plotted share their edges
+    per_layer: bool = False  # the panel lists one of each visible layer
 
     @property
     def densities(self) -> np.ndarray:
@@ -628,6 +630,22 @@ class HistogramFit:
             x=data.get("fit_x", np.empty(0)),
             y=data.get("fit_y", np.empty(0)),
         )
+
+
+@dataclass
+class ListedFit:
+    """One histogram's fit, of those Viewer.fit_histograms() fits together."""
+
+    source: str                  # "image", "view", "roi:<name>" or "layer:<name>"
+    target: str                  # whose pixels were counted
+    total: int                   # pixels counted
+    fit: Optional[HistogramFit]  # its `x` and `y` are empty here
+    error: str = ""              # why there is no fit
+
+    @property
+    def name(self) -> str:
+        """The ROI's or the layer's name; else the source."""
+        return self.source.split(":", 1)[-1]
 
 
 @dataclass
@@ -1945,9 +1963,11 @@ class Viewer:
         """The histogram selected in the viewer's Histogram panel. Settings,
         if given, change the panel first:
 
-        source      "image" (all pixels shown), "view" (the visible area) or
-                    an ROI name; selects it in the panel and plots it, beside
-                    those already plotted
+        source      "image" (all pixels shown), "view" (the visible area),
+                    an ROI name or "layer:<name>"; selects it in the panel
+                    and plots it, beside those already plotted
+        per_layer   list and plot a histogram of each visible layer, e.g. of
+                    every amplifier of a mosaic; False takes them off again
         bins        a count, or a rule: "auto" / "fd" (Freedman-Diaconis),
                     "scott", "doane", "entropy" (width e^h/n^(1/M) from
                     the differential entropy h), "sturges", "rice",
@@ -1964,6 +1984,8 @@ class Viewer:
         density     plot densities: each histogram divided by its number of
                     pixels and bin width. `counts` in the reply stay counts;
                     its `densities` are these
+        same_bins   count all the histograms plotted in the same bins, the
+                    narrowest that any of them needs
 
         Fitting (as the panel's Fit dialog; the fit is then shown there):
 
@@ -2007,7 +2029,38 @@ class Viewer:
             fit=HistogramFit._from_reply(result["fit"], data) if "fit" in result else None,
             fit_error=result.get("fit_error", ""),
             density=bool(result.get("density", False)),
+            same_bins=bool(result.get("same_bins", False)),
+            per_layer=bool(result.get("per_layer", False)),
         )
+
+    def fit_histograms(self, model: Optional[str] = None, **settings: Any) -> List[ListedFit]:
+        """Fits every histogram plotted in the Histogram panel, as its
+        Fit All does, in the list's order. `settings` are those of
+        histogram(), given first; `model` is a model id (by default the
+        panel's, at first "gauss"). The read noise, in ADU, of every amplifier
+        of a bias frame::
+
+            v.histogram(per_layer=True)
+            for f in v.fit_histograms("gauss"):
+                print(f.name, f.fit["sigma"] if f.fit else f.error)
+
+        Start values are guessed from each histogram: of `params`, only the
+        fixed values and the bounds are used. With nothing plotted, the
+        selected histogram is fitted."""
+        if model is not None:
+            settings["model"] = model
+        result, data = self.call_plugin("histogram", "fit_all", **settings)
+        return [
+            ListedFit(
+                source=row["source"],
+                target=row["target"],
+                total=int(row["total"]),
+                fit=HistogramFit._from_reply(row["fit"], {"fit_covariance": data[f"fit_covariance:{i}"]}
+                                             if f"fit_covariance:{i}" in data else {}) if "fit" in row else None,
+                error=row.get("error", ""),
+            )
+            for i, row in enumerate(result["fits"])
+        ]
 
     _EXPORT_SUFFIXES = {".png": "png", ".jpg": "jpg", ".jpeg": "jpg", ".tif": "tiff", ".tiff": "tiff",
                         ".webp": "webp", ".pdf": "pdf"}

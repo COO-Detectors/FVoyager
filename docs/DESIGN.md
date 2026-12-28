@@ -4072,8 +4072,8 @@ clean-up, bug fixes and packaging do not count, and can be made at any time.
 
 For 1.0 (each is described in §12 unless another section is named):
 
-- *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*;
-  several named fits on one histogram; splitting an image into its
+- *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*
+  (written, 2026-12-28); several named fits on one histogram; splitting an image into its
   outputs; fits of y against x, and the gain and photon transfer plugin;
   what is left of instrument profiles: the plugin parts and instrument
   plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
@@ -4934,49 +4934,41 @@ Steps:
       lists the whole image, the visible area and every ROI, drawn over one
       another, as counts or densities; each follows what is shown or stays
       with chosen targets. The bins follow one rule but come from each one's
-      own pixels, so only densities compare directly. Still to do:
-      - ***Same Bins* (asked for 2026-12-27):** one set of edges for every
-        histogram plotted, for when counts are to be compared, subtracted
-        or divided bin by bin. Today only *Integer* bins line up by
-        themselves, or a manual range with a fixed number or width of bins.
-        - A tick box beside *Density*, off by default: alone, each is best
-          shown with bins that suit it. The rule and range boxes keep
-          their meaning, and the edges follow from all plotted together.
-        - *Range:* with *Data range*, from the lowest to the highest value
-          of any of them; display levels and manual ranges are common
-          already.
-        - *Width:* the rule is asked of each one over its own range, and the
-          narrowest width is used, so that none loses detail (the largest
-          sample usually gives it; small ROIs then look noisier, which the
-          manual should say). Not the rule applied to all pixels pooled:
-          two narrow peaks far apart would give one very wide bin width.
-          For values on a grid, such as integers, the width is a whole
-          number of steps and the edges fall between them, as now.
-        - Data on very different scales (a raw image and its corrected
-          copy) may need more than `kMaxHistogramBins`; bins are then
-          merged as now, and the line below the plot says so and suggests a
-          manual range.
-        - *Two passes:* find each one's range and width, then count all with
-          the edges. The second asks for a fixed width from a given low
-          end (`BinRule::Width`), which `HistogramSpec` and the server
-          can do already. Results keep their own range and width, so that
-          adding, removing or hiding one recounts the others only if the
-          edges change. While an ROI is dragged the edges stay as they
-          were, and are chosen anew when it is let go.
-        - Counts still depend on area: *Density* works with it as before. Fits
-          are to the bins shown, so ticking it runs them again.
-        - *Fit All* does not need it. Ticked, all are fitted with the same
-          bins.
-        - Python: `histogram(same_bins=True)`, saved with the panel's
-          settings. With it, what each plotted histogram offers to other
-          panels has the same edges, for ratios and differences there.
-      - ***Fit All:*** fits every listed histogram and gives a table with
-        one row for each: for bias frames, the read noise of every
-        amplifier at once. In ADU at first; electrons need a gain, from a
-        profile or typed in.
-      - *One per layer* as a source, so that every amplifier or detector of
-        a mosaic is listed in one step; small plots in a grid with linked
-        axes.
+      own pixels, so only densities compare directly, unless they share them:
+      - ***Same Bins* (written, 2026-12-28):** one set of edges for every
+        histogram plotted, to compare, subtract or divide counts bin by bin;
+        off by default. `fv::commonBins` (Analysis.h) takes the bins each
+        would have alone: the range is from the lowest to the highest, the
+        width the narrowest, so that none loses detail. Not the rule applied
+        to all pixels pooled: two narrow peaks far apart would give one very
+        wide bin width. Rules that keep to the values' grid (integer, width,
+        entropy) are counted with that width from the low end, the others
+        with a number of bins over exactly the range; either gives the same
+        edges whatever is counted. A histogram of one value has no width to
+        say and only adds its range.
+        - *Two passes* in `Panel::compute`: each by itself, then again where
+          the shared bins differ from those it was counted in. Each keeps
+          its own (`Computed::own`), so that adding or hiding one recounts
+          the others only if the edges change.
+        - While an ROI is moved it is counted once, in the edges as they
+          were; they are chosen anew 250 ms after the last move.
+        - Beyond `kMaxHistogramBins` they get wider, and the line below the
+          plot says so. Closed targets keep their own.
+      - ***Per Layer* (written, 2026-12-28):** a source "layer:<name>" for
+        each visible layer, counted with the others hidden as cut lines on
+        every layer are; layers that share a name are told apart by their
+        place. New ones are plotted when first listed. They follow the view
+        by name, and can be kept to targets as the others can.
+      - ***Fit All* (written, 2026-12-28):** fits every histogram plotted,
+        not all those listed: what is off the plot is not asked for. The
+        settings are the Fit dialog's, but start values are guessed from
+        each, for the ones typed are one histogram's. The table (`FitTable`)
+        refits those that changed while it is open. In the image's units;
+        electrons need a gain, from a profile or typed in. Python:
+        `fit_histograms()`.
+      - Still to do: an ROI repeated on every layer, as cut lines are, to
+        count each amplifier's overscan or a clean area alone; small plots
+        in a grid with linked axes.
     - *Drawing many cut lines at once:* *(one on every layer written,
       2026-12-26.)* A line with `everyLayer` is one object: its copies are
       placed anew from it whenever it or the frame changes
@@ -5016,7 +5008,7 @@ Steps:
 
     Python would get the same: showing arrays as plots, and reading back
     what is plotted; also choosing the targets a cut line or histogram is
-    measured on. Suggested order of what is left: *Fit All*; fits of y
+    measured on. Suggested order of what is left: fits of y
     against x with errors in both; then the gain plugin (above), with one
     photon transfer curve per amplifier.
   - **Splitting an image into its outputs (asked for 2026-12-26; design

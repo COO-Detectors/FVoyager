@@ -598,6 +598,24 @@ def test_histogram_fit(viewer):
     np.testing.assert_array_equal(f.y, [1.0, 4.0, 1.0])
 
 
+def test_fit_histograms(viewer, monkeypatch):
+    asked = {}
+
+    def call(plugin, method, **settings):
+        asked.update(settings, method=method)
+        fit = {"model": "gauss", "names": ["mu"], "values": {"mu": 3.0}, "errors": {"mu": 0.5}}
+        return {"fits": [{"source": "layer:AMPE", "target": "a", "total": 9, "error": "", "fit": fit},
+                         {"source": "image", "target": "a", "total": 0, "error": "no valid pixels"}]}, {
+            "fit_covariance:0": np.array([0.25])}
+
+    monkeypatch.setattr(viewer, "call_plugin", call)
+    good, bad = viewer.fit_histograms("gauss", per_layer=True)
+    assert asked == {"model": "gauss", "per_layer": True, "method": "fit_all"}
+    assert (good.name, good.target, good.total, good.error) == ("AMPE", "a", 9, "") and good.fit["mu"] == 3.0
+    assert good.fit.covariance.shape == (1, 1)
+    assert bad.fit is None and bad.name == "image" and bad.error == "no valid pixels"
+
+
 def test_fit_models(viewer):
     models = viewer.fit_models()
     assert [m.id for m in models] == ["gauss"]

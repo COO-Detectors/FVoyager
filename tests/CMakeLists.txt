@@ -230,7 +230,8 @@ if(FV_BUILD_VIEWER)
     set_tests_properties(plugins.${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   endfunction()
   fv_panel_test(cutline_panel cutline CutLine.h CutLine.cpp)
-  fv_panel_test(histogram_panel histogram Histogram.h Histogram.cpp FitDialog.h FitDialog.cpp FitRange.h FitRange.cpp)
+  fv_panel_test(histogram_panel histogram Histogram.h Histogram.cpp FitDialog.h FitDialog.cpp FitRange.h FitRange.cpp
+                FitTable.h FitTable.cpp)
   fv_panel_test(overscan_panel overscan OverscanPlugin.h OverscanPlugin.cpp)
   fv_panel_test(fft_panel fft Fft.h Fft.cpp)
 

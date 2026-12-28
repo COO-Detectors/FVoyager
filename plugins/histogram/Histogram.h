@@ -1,14 +1,16 @@
 #pragma once
 // Histogram plugin: detailed value histograms of the whole image, the
-// visible area and each ROI, of what the view shows or of chosen targets, with bin, range, log, cumulative and density control,
-// CSV export, model fits (FitDialog), and the plotted data available to
-// Python (viewer.histogram()).
+// visible area, each ROI and each layer, of what the view shows or of chosen
+// targets, with bin, range, log, cumulative and density control, CSV export,
+// model fits of one (FitDialog) or all of them (FitTable), and the plotted
+// data available to Python (viewer.histogram()).
 
 #include "FitRange.h"
 
 #include "fv/core/Analysis.h"
 #include "fv/core/Fit.h"
 #include "fv/core/Series.h"
+#include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/CanvasView.h"
 #include "fv/ui/plugin/LatestTask.h"
 #include "fv/ui/plugin/Plugin.h"
@@ -22,6 +24,7 @@
 #include <QString>
 #include <QWidget>
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -51,12 +54,13 @@ class TargetPicker;
 namespace fv::plugins::histogram {
 
 class FitDialog;
+class FitTable;
 
 enum class RangeMode { Data, Levels, Manual };
 
 struct Settings {
-    /// The main histogram: "image", "view" or "roi:<name>", or the key of one
-    /// kept to a target (Kept).
+    /// The main histogram: "image", "view", "roi:<name>" or "layer:<name>", or
+    /// the key of one kept to a target (Kept).
     QString source = QStringLiteral("image");
     fv::BinRule binRule = fv::BinRule::FreedmanDiaconis;
     int bins = 64;                               ///< for BinRule::Count
@@ -68,6 +72,8 @@ struct Settings {
     bool log = true;                             ///< logarithmic count axis
     bool cumulative = false;
     bool density = false;                        ///< plotted per pixel counted and unit of value
+    bool sameBins = false;                       ///< those plotted share their edges (fv::commonBins)
+    bool perLayer = false;                       ///< one of each visible layer is listed
 };
 
 /// What is plotted.
@@ -80,12 +86,13 @@ struct Result {
     double high = 0.0;
     fv::ValueHistogram histogram;
     bool widened = false;   ///< integer/width bins merged to stay within kMaxHistogramBins
+    bool shared = false;    ///< with the edges of others (Settings::sameBins)
     QString error;   ///< why it is empty, e.g. "no ROI named ..."
 };
 
 /// A histogram kept to a target, whatever the view shows.
 struct Kept {
-    QString source;   ///< "image", "view" or "roi:<name>"
+    QString source;   ///< "image", "view", "roi:<name>" or "layer:<name>"
     QString owner;    ///< the target whose ROI it is; empty: no ROI
     QString target;   ///< whose pixels are counted, at the same coordinates
     std::optional<fv::Region> area;   ///< the ROI as last seen, should it or its target go
@@ -107,6 +114,18 @@ struct FitSettings {
     const std::map<std::string, fv::FitParameterSpec>& specs() const;
     QJsonObject toJson() const;
     static FitSettings fromJson(const QJsonObject& json, FitSettings defaults);
+};
+
+/// One histogram's fit, of those fitted together (Panel::fitAll).
+struct ListedFit {
+    QString key;      ///< of the list's entry
+    QString source;
+    QString area;     ///< what is counted, for the user
+    QString target;
+    std::uint64_t total = 0;
+    std::optional<fv::FitResult> fit;
+    QString error;    ///< why there is none
+    std::uint64_t revision = 0;   ///< of the histogram fitted
 };
 
 class Panel : public QWidget {
@@ -150,6 +169,19 @@ public:
     FitRangeValue displayLevels() const;
     void openFitDialog();
 
+    /// Fits every histogram plotted (the main one if none is) with the fit
+    /// settings: the start values are guessed from each. `wait` computes those
+    /// out of date first.
+    void fitAll(bool wait = false);
+    const std::vector<ListedFit>& fits() const { return fits_; }
+    /// Histograms or settings changed since (and they were not fitted again).
+    bool fitsStale() const { return fitsStale_; }
+    void openFitTable();
+    /// Makes a listed one the main one, as a click in the list does.
+    void select(const QString& key);
+    /// Settings, then every fit as JSON, with their covariances; for Python.
+    fv::remote::PluginResult fitAllRemote(const QJsonObject& params);
+
 public slots:
     /// Pick Range on every plot showing the fit range.
     void setPicking(bool picking);
@@ -159,6 +191,7 @@ signals:
     void fitSettingsChanged();
     void fitChanged();
     void pickingChanged(bool picking);
+    void fitsChanged();
 
 public slots:
     /// Whether it can be seen: not closed, nor behind another tab. While it
@@ -190,7 +223,9 @@ private:
     std::vector<QString> picked() const;   ///< those selected in the list
     void chooseColor();
     void greyRois();   ///< on the image, those not selected
-    void deleteSelected();   ///< takes ROIs' histograms off the list
+    void deleteSelected();   ///< takes those of ROIs, layers and targets off the list
+    bool removable(const QString& source) const;
+    void setPerLayer(bool on);
     void showListMenu(const QPoint& pos);
     void requestFft();       ///< of the main one
     /// Marks these out of date (all of them: empty `source`), and has those
@@ -198,6 +233,11 @@ private:
     void invalidate(int delayMs = 0, const QString& source = {});
     void invalidate(int delayMs, const std::function<bool(const QString& key)>& which);
     bool stale(const QString& source) const;
+    /// Stale, or its bins are not those it should have (sameBins).
+    bool due(const QString& source) const;
+    /// The bins shared by those plotted; none: each has its own.
+    std::optional<fv::CommonBins> sharedBins() const;
+    bool sharesBins(const QString& source) const;
     /// Those to keep up to date: the main one, and while visible those plotted.
     std::vector<QString> needed() const;
     /// Recomputes what is needed and out of date.
@@ -205,7 +245,8 @@ private:
     /// Computes these; for a server's target in the background (shown when
     /// they arrive) unless `wait`.
     void compute(std::vector<QString> sources, bool wait);
-    void apply(std::vector<Result> results);
+    struct Done;
+    void apply(std::vector<Done> results);
     /// Offers every histogram made as a data series ("histogram:<source>").
     void publishSeries();
     void mainChanged();   ///< another histogram, or another result, is the main one
@@ -217,6 +258,12 @@ private:
     void copy();
     void recallFit();      ///< from the file's memory, if it has some
     void updateFitPlot();  ///< the fitted curve and the line below the plot
+    /// A fit of `h`, or why there is none. `ownStarts`: start values set by the
+    /// user are left out, for they are another histogram's.
+    std::vector<double> guessFit(const Result& r) const;
+    std::pair<std::optional<fv::FitResult>, QString> fitOf(const Result& r, bool ownStarts) const;
+    std::vector<QString> fittedKeys() const;   ///< by Fit All: those plotted, or the main one
+    void updateFits();     ///< the table's, where something changed
 
     fv::ui::PluginHost& host_;
     fv::ui::PluginSettings store_;
@@ -227,16 +274,25 @@ private:
     bool fitShown_ = false;
     bool fitStale_ = false;
     QPointer<FitDialog> fitDialog_;
+    std::vector<ListedFit> fits_;
+    bool fitsStale_ = false;
+    QPointer<FitTable> fitTable_;
     Settings settings_;
     Result result_;   ///< the main one's (settings_.source)
     struct Computed {
         Result result;
         bool stale = true;
+        std::optional<fv::Binning> own;       ///< the bins it has or would have alone; none: no values
+        std::optional<fv::CommonBins> bins;   ///< the shared ones it was counted with
+        bool ownDue = false;                  ///< moved since `own` was found
+        std::uint64_t revision = 0;
     };
+    std::uint64_t revision_ = 0;
     std::map<QString, Computed> results_;   ///< by source, once made
     std::set<QString> computing_;           ///< on the worker thread
     std::set<QString> plotted_{QStringLiteral("image")};
-    std::set<QString> deleted_;             ///< ROIs left off the list
+    std::set<QString> deleted_;             ///< ROIs and layers left off the list
+    std::set<QString> layersSeen_;          ///< listed before: those new are plotted
     std::vector<Kept> kept_;
     std::map<QString, QByteArray> stamps_;  ///< of the targets they are kept to, when last counted
     std::map<QString, QColor> colors_;   ///< by source; an ROI's is the ROI's own
@@ -245,6 +301,7 @@ private:
     std::map<QString, fv::Region> rois_;   ///< by source, as last told of
     std::set<QString> offered_;             ///< to other plugins
     QTimer* timer_ = nullptr;
+    QTimer* settle_ = nullptr;   ///< runs while an ROI is moved: shared bins stay as they were
     fv::ui::LatestTask* task_ = nullptr;   ///< server targets: computed off the GUI thread
 
     fv::ui::CurveList* list_ = nullptr;
@@ -259,6 +316,8 @@ private:
     QCheckBox* log_ = nullptr;
     QCheckBox* cumulative_ = nullptr;
     QCheckBox* density_ = nullptr;
+    QCheckBox* sameBins_ = nullptr;
+    QCheckBox* perLayer_ = nullptr;
     fv::ui::TargetPicker* targets_ = nullptr;
     QLabel* info_ = nullptr;
     QLabel* fitInfo_ = nullptr;

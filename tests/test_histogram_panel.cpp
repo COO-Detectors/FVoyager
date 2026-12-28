@@ -5,6 +5,7 @@
 #include "testing.h"
 #include "panel_fixture.h"
 #include "Histogram.h"
+#include "FitTable.h"
 
 #include "fv/core/remote/RemoteServer.h"
 #include "fv/ui/CurveList.h"
@@ -17,6 +18,8 @@
 #include <QJsonArray>
 #include <QLabel>
 #include <QPen>
+#include <QPushButton>
+#include <QTableWidget>
 #include <QTreeWidget>
 #include <QSpinBox>
 #include <QToolButton>
@@ -89,6 +92,11 @@ struct Fixture : fv::test::PanelFixture<Plugin, Panel> {
             if (b->text() == text) return b;
         return nullptr;
     }
+    QCheckBox* box(const QString& text) const {
+        for (auto* b : panel->findChildren<QCheckBox*>())
+            if (b->text() == text) return b;
+        return nullptr;
+    }
     bool labelHas(const QString& text) const {
         for (auto* l : panel->findChildren<QLabel*>())
             if (l->isVisible() && l->text().contains(text)) return true;
@@ -113,6 +121,26 @@ struct Fixture : fv::test::PanelFixture<Plugin, Panel> {
         return r;
     }
 };
+
+/// Layers side by side.
+Frame mosaic(const std::vector<std::pair<std::string, std::shared_ptr<ImageDocument>>>& parts) {
+    Frame frame;
+    double x = 0;
+    for (const auto& [name, image] : parts) {
+        Layer layer;
+        layer.name = name;
+        layer.document = image;
+        layer.toFrame = Affine2D::translation(x, 0);
+        x += static_cast<double>(image->width());
+        frame.layers().push_back(std::move(layer));
+    }
+    return frame;
+}
+
+std::vector<double> edgesOf(const Series& s) {
+    const auto* bins = std::get_if<Series::Bins>(&s.position);
+    return bins ? bins->edges.vector() : std::vector<double>();
+}
 
 double sum(const std::vector<double>& v) { return std::accumulate(v.begin(), v.end(), 0.0); }
 
@@ -643,6 +671,165 @@ int main(int argc, char** argv) {
         FV_CHECK(list->topLevelItemCount() == 3 && f.curves().size() == 2);
         f.show("a");
         FV_CHECK(list->topLevelItemCount() == 4 && list->topLevelItem(3)->text(2) == "a");
+    });
+
+    fv::test::run("a histogram of each layer", [] {
+        Fixture f;
+        f.json({{"bins", "integer"}});
+        auto* perLayer = f.box("Per Layer");
+        FV_CHECK(!perLayer->isEnabled());   // one layer: the whole image
+        Frame frame = mosaic({{"A", fv::test::makeImage(10, 10, [](int, int) { return 1; })},
+                              {"B", fv::test::makeImage(20, 10, [](int x, int) { return 5 + x % 2; })},
+                              {"B", fv::test::makeImage(10, 10, [](int, int) { return 9; })}});
+        f.view->setFrame(frame);
+        settle();
+        FV_CHECK(perLayer->isEnabled() && f.list()->topLevelItemCount() == 2);
+        perLayer->setChecked(true);
+        settle();
+        FV_CHECK(f.list()->topLevelItemCount() == 5 && f.curves().size() == 4);   // plotted at once
+        FV_CHECK(f.item("Layer A") && f.item("Layer B #1") && f.item("Layer B #2"));
+        const auto& c = f.curves();
+        FV_CHECK((c[1].series.values.vector() == std::vector<double>{100, 0}) && c[1].series.at(0) == 1.0);
+        FV_CHECK((c[2].series.values.vector() == std::vector<double>{100, 100}) && c[3].series.at(0) == 9.0);
+        FV_CHECK(c[1].color != c[2].color && c[2].color != c[3].color);
+        FV_CHECK(f.json({{"source", "layer:B #1"}})["total"] == 200 && f.host->series("histogram:layer:A")->at(0) == 1.0);
+
+        // Unticked, it stays so when the image is shown again; a hidden layer goes.
+        f.tick("Layer A", false);
+        f.view->setFrame(frame);
+        settle();
+        FV_CHECK(f.item("Layer A")->checkState(1) == Qt::Unchecked && f.item("Layer B #1")->checkState(1) == Qt::Checked);
+        f.view->setLayersVisible({true, true, false}, false);
+        settle();
+        FV_CHECK(!f.item("Layer B #2") && f.item("Layer B #1"));
+        f.view->setLayersVisible({true, true, true}, false);
+        settle();
+        f.list()->setCurrentItem(f.item("Layer A"));
+        settle();
+        f.button("Delete")->click();
+        settle();
+        FV_CHECK(!f.item("Layer A") && f.json()["source"] == "image");
+
+        FV_CHECK(f.json({{"per_layer", false}})["per_layer"] == false);
+        settle();
+        FV_CHECK(f.list()->topLevelItemCount() == 2 && f.curves().size() == 1 && !perLayer->isChecked());
+        f.json({{"per_layer", true}});
+        settle();
+        FV_CHECK(f.item("Layer A") && f.curves().size() == 4);
+        FV_CHECK(f.json({{"source", "layer:none"}})["error"].toString().contains("none"));
+    });
+
+    fv::test::run("Same Bins", [] {
+        Fixture f(fv::test::makeImage(100, 100, [](int x, int y) { return x < 50 ? (x * 7 + y * 13) % 50 : 100 + 0.1 * ((x * y) % 30); }));
+        const auto edges = [&](std::size_t i) { return edgesOf(f.curves()[i].series); };
+        f.rois = {f.roi("left", -0.5, 49.5), f.roi("right", 49.5, 99.5)};
+        f.host->notifyRoisChanged();
+        settle();
+        f.json({{"bins", "scott"}});
+        f.tick("Whole image", false);
+        f.tick("ROI left");
+        f.tick("ROI right");
+        FV_CHECK(edges(0) != edges(1));
+        const double narrow = edges(1)[1] - edges(1)[0];
+        f.box("Same Bins")->setChecked(true);
+        settle();
+        FV_CHECK(edges(0) == edges(1) && edges(0).front() == 0.0);
+        FV_CHECK_NEAR(edges(0).back(), 102.9, 1e-4);
+        FV_CHECK(edges(0)[1] - edges(0)[0] <= narrow * 1.000001 && edges(0)[1] - edges(0)[0] > 0.9 * narrow);
+        FV_CHECK(sum(f.curves()[0].series.values.vector()) == 5000 && sum(f.curves()[1].series.values.vector()) == 5000);
+        FV_CHECK(f.json({{"source", "left"}})["same_bins"] == true && f.labelHas("the same for all plotted"));
+
+        // While an ROI is moved the edges stay; let go, they are chosen anew.
+        const std::vector<double> before = edges(0);
+        f.rois[1] = f.roi("right", 9.5, 19.5);
+        f.host->notifyRoisChanged();
+        settle(60);
+        FV_CHECK(edges(0) == before && edges(1) == before && sum(f.curves()[1].series.values.vector()) == 1000);
+        settle(400);
+        FV_CHECK(edges(0) == edges(1) && edges(0).back() < 50.0);
+
+        // Alone, and unticked, each has its own again.
+        f.tick("ROI right", false);
+        FV_CHECK(f.curves().size() == 1);
+        f.rois[1] = f.roi("right", 49.5, 99.5);
+        f.host->notifyRoisChanged();
+        settle(400);
+        f.tick("ROI right");
+        FV_CHECK(edges(0) == edges(1) && edges(0).back() > 100.0);
+        f.box("Same Bins")->setChecked(false);
+        settle();
+        FV_CHECK(edges(0) != edges(1) && edges(0).back() < 50.0);
+        // Asked for by Python while nothing has settled: right all the same.
+        f.json({{"same_bins", true}});
+        FV_CHECK(edgesOf(*f.host->series("histogram:roi:left")) == edgesOf(*f.host->series("histogram:roi:right")));
+        FV_CHECK(array(f.call({{"bins", "integer"}}), "edges").front() == -0.5);
+        // Also with the panel closed, after another one's area changed.
+        const double last = array(f.call({{"source", "left"}}), "edges").back();
+        f.dock->hide();
+        settle();
+        f.rois[1] = f.roi("right", 9.5, 19.5);
+        f.host->notifyRoisChanged();
+        FV_CHECK(array(f.call(), "edges").back() < 51.0 && last > 100.0);
+    });
+
+    fv::test::run("Fit All", [] {
+        Fixture f;
+        f.view->setFrame(mosaic({{"A", noise(100, 2)}, {"B", noise(300, 5)}, {"C", noise(500, 3)}}));
+        settle();
+        f.json({{"per_layer", true}, {"bins", "scott"}, {"params", QJsonObject{{"mu", 300.0}}}});
+        settle();
+        f.tick("Whole image", false);
+        f.button("Fit All")->click();
+        settle();
+        auto* dialog = f.panel->findChild<FitTable*>();
+        FV_CHECK(dialog && dialog->isVisible());
+        auto* table = dialog->findChild<QTableWidget*>();
+        FV_CHECK(table->rowCount() == 3 && table->item(1, 0)->text() == "Layer B");
+        const auto& fits = f.panel->fits();
+        FV_CHECK(fits.size() == 3 && fits[0].fit && fits[1].fit && fits[2].fit);
+        const double sigma[] = {2, 5, 3}, mean[] = {100, 300, 500};
+        for (std::size_t i = 0; i < 3; ++i) {   // each from its own start, not the one given for one of them
+            FV_CHECK_NEAR(fits[i].fit->values[1], mean[i], 0.2);
+            FV_CHECK_NEAR(fits[i].fit->values[2], sigma[i], 0.1);
+        }
+        FV_CHECK(f.curves().size() == 6 && !f.panel->fitShown());   // each fit is drawn
+
+        // Sorted by σ, by number; a row selects its histogram.
+        int column = -1;
+        for (int c = 0; c < table->columnCount(); ++c)
+            if (table->horizontalHeaderItem(c)->text() == QStringLiteral("σ")) column = c;
+        FV_CHECK(column > 0);
+        table->sortItems(column);
+        FV_CHECK(table->item(0, 0)->text() == "Layer A" && table->item(1, 0)->text() == "Layer C");
+        table->selectRow(1);
+        settle();
+        FV_CHECK(f.json()["source"] == "layer:C" && f.item("Layer C")->isSelected());
+
+        // It follows what is plotted and shown.
+        f.tick("Layer B", false);
+        FV_CHECK(table->rowCount() == 2);
+        f.view->setFrame(mosaic({{"A", noise(100, 4)}, {"C", fv::test::makeImage(10, 10, [](int, int) { return std::nan(""); })}}));
+        settle();
+        FV_CHECK(f.panel->fits().size() == 2 && !f.panel->fits()[1].fit && !f.panel->fits()[1].error.isEmpty());
+        FV_CHECK_NEAR(f.panel->fits()[0].fit->values[2], 4.0, 0.1);
+
+        for (auto* b : dialog->findChildren<QPushButton*>())
+            if (b->text() == "Copy") b->click();
+        const QStringList rows = QApplication::clipboard()->text().split('\n', Qt::SkipEmptyParts);
+        FV_CHECK(rows.size() == 4 && rows[1].startsWith("source\ttarget\ttotal\tarea\tarea_error\tmu"));
+        FV_CHECK(rows[2].count('\t') == rows[1].count('\t') && rows[3].count('\t') == rows[1].count('\t'));
+        dialog->close();
+        settle();
+        FV_CHECK(f.curves().size() == 2);
+
+        // Python: computed and fitted at once.
+        const auto r = f.host->callRemote("histogram", "fit_all", R"({"model": "lorentz", "bins": "fd"})");
+        const QJsonArray all = QJsonDocument::fromJson(QByteArray::fromStdString(r.json)).object()["fits"].toArray();
+        FV_CHECK(all.size() == 2 && all[0].toObject()["source"] == "layer:A" && all[0].toObject()["fit"].toObject()["model"] == "lorentz");
+        FV_CHECK(!all[1].toObject().contains("fit") && all[1].toObject()["total"] == 0);
+        FV_CHECK(array(r, "fit_covariance:0").size() == 9 && !dialog->isVisible());
+        FV_CHECK_THROWS(f.json({{"model", "none"}}), RemoteError);
+        FV_CHECK_THROWS(f.json({{"per_layer", 1}}), RemoteError);
     });
 
     return fv::test::report();

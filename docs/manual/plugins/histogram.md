@@ -1,7 +1,8 @@
 # Histogram
 
 Press **H** (Tools ▸ Histogram). The panel plots how often each pixel value occurs, in
-the whole image, the visible area or any ROI.
+the whole image, the visible area, any ROI or each layer, such as every amplifier of a
+mosaic.
 
 ```{figure} ../../images/histogram.png
 :alt: Density histograms of two ROIs over one another
@@ -31,6 +32,8 @@ lost.
 
 **Counts:** *Log* (on at first) gives a logarithmic axis, *Cumulative* running totals,
 and *Density* makes areas of different sizes comparable (see [below](#density)).
+*Same Bins* counts all the histograms plotted in the same bins
+(see [below](#same-bins)).
 
 **Copy** puts the histograms plotted on the clipboard as tab-separated text, and
 **Export…** saves them as CSV; with none ticked, they take the selected one.
@@ -44,18 +47,23 @@ and *Density* makes areas of different sizes comparable (see [below](#density)).
 - **Colour:** an ROI's histogram has the colour the ROI is drawn in.
   Double-click a name, or right-click ▸ *Colour…*, to change both. The whole
   image and the visible area have colours of their own.
-- **Delete** takes the selected ROIs' histograms off the list. The ROIs
-  themselves stay; right-click ▸ *List Deleted ROIs* brings their histograms
+- **Per Layer** lists and plots a histogram of each visible layer, for example
+  of every amplifier. Each counts all the pixels its layer shows. It is greyed
+  out if there is only one layer: open a file's HDUs together, as a mosaic, to
+  have several.
+- **Delete** takes the selected ROIs' and layers' histograms off the list. The
+  ROIs themselves stay; right-click ▸ *List Deleted* brings the histograms
   back. The whole image and the visible area are always listed.
 - **Bins** are chosen by the same rule for each histogram, but from its own
   pixels, so the automatic rules give a small ROI wider bins, and more counts
-  in each, than the whole image has. To compare histograms, tick *Density*.
+  in each, than the whole image has. To compare histograms, tick *Density*, or
+  *Same Bins*.
 
 ## Histograms of other targets
 
 The histograms follow the view at first: they are of the image it shows. To
 keep one on an image, or to compare several, select it and tick the targets in
-*On: …* above the plot. Each ticked target gets a histogram of its own in the
+*On: …* above the list. Each ticked target gets a histogram of its own in the
 list, whatever the view shows; the *Measured On* column names its target.
 Ticking the first one takes the histogram that follows the view off the plot;
 tick that again to have both.
@@ -79,6 +87,22 @@ to each value, ending at 1 if none lie above the range.
 A fit is still made to the counts, and its curve is drawn to match. *Copy* and
 *Export…* add the densities beside the counts. The Plot and FFT panels get what
 is plotted: densities while this is ticked.
+
+## Same bins
+
+Tick *Same Bins* to compare counts bin by bin. All the histograms plotted then
+have the same edges, from the lowest to the highest value of any of them, and
+bins as narrow as the narrowest that any would have alone. The bins of small
+ROIs are then narrower than suits them, so they look noisier.
+
+- *Fixed count* gives that number of bins over the whole range.
+- **Moving an ROI** keeps the bins as they are until you let go.
+- **Very different values,** such as a raw image and its corrected copy, can
+  need more than 100,000 bins. They are then made wider, and the line below the
+  plot says so; a *Manual* range gives narrower ones.
+- Counts still depend on the number of pixels: tick *Density* as well to
+  compare areas of different sizes.
+- One that is not plotted, or whose target is closed, keeps its own bins.
 
 ## Fitting
 
@@ -120,9 +144,36 @@ example a Gaussian to a bias frame, whose σ is the read noise in ADU (or
   saves a CSV that adds each bin's count, model and residual.
 
 The fit is drawn in red on the panel's plot, with its range shaded, and
-summarised below it, until *Clear Fit*. From Python,
+summarised below it, until *Clear Fit*. For all the histograms plotted at once,
+see [Fit All](#fit-all). From Python,
 `viewer.histogram(fit="gauss", fit_range=(lo, hi), params=...)` fits and
 returns the result, and `viewer.fit_models()` lists the models (see the
 Python guide). The model, statistic and options
 are kept as preferences; the range and parameters are also remembered with
 each file.
+
+## Fit All
+
+*Fit All* fits every histogram plotted and lists the results in a table, one row
+each. For the read noise of every amplifier from one bias frame:
+
+1. Open the file as a mosaic and tick *Per Layer*.
+2. Untick *Whole image* in the list.
+3. Click *Fit All*. With a Gaussian, the σ column is the read noise, in the
+   image's units (ADU).
+
+- **Model, statistic, range and parameters** are those of the Fit dialog;
+  *Fit Settings…* opens it. The start values are guessed from each histogram,
+  so only *Fixed* values and bounds are used from its table. A range applies to
+  all of them: leave it empty if their peaks are at different values.
+- **Hot pixels and gradients** widen a Gaussian fitted to every bin. The
+  statistic per degree of freedom (D/ndf or χ²/ndf) is then well above 1. Set a
+  range close around the peak, or choose *Least squares*: a few pixels far
+  from the peak pull the Poisson likelihood much more.
+- **Click a heading** to sort by it, and a row to select its histogram.
+- **Auto refit** keeps the table up to date while it is open: with the image,
+  and with what is ticked. Otherwise click *Fit Again*.
+- The fits are drawn over the histograms until the table is closed.
+- *Copy* and *Export…* give the values and their errors in full.
+
+From Python, `viewer.fit_histograms("gauss")` returns the same.
