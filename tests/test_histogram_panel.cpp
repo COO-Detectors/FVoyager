@@ -955,6 +955,41 @@ int main(int argc, char** argv) {
         FV_CHECK(!f.json().contains("fits") && list->topLevelItem(0)->checkState(0) == Qt::Unchecked);
     });
 
+    fv::test::run("the Fit window draws the histogram as the panel does", [] {
+        Fixture f;
+        f.json({{"bins", "integer"}});
+        f.rois = {f.roi("left", -0.5, 4.5), f.roi("right", 4.5, 9.5)};
+        f.rois[0].style.color = Rgba{10, 20, 30, 255};
+        f.rois[1].style.color = Rgba{40, 50, 60, 255};
+        f.host->notifyRoisChanged();
+        f.json({{"source", "left"}});
+        f.button(QStringLiteral("Fit…"))->click();
+        settle();
+        ui::SeriesPlot* window = nullptr;   // not the residuals
+        for (auto* p : f.panel->findChild<FitDialog*>()->findChildren<ui::SeriesPlot*>())
+            if (!p->curves().empty() && p->curves()[0].style == ui::CurveStyle::Steps) window = p;
+        FV_CHECK(window);
+        if (!window) return;
+        auto* plot = f.panel->findChild<ui::SeriesPlot*>();
+        const auto same = [&](const QColor& color) {   // colour and width
+            for (std::size_t i = 0; i < plot->curves().size(); ++i)
+                if (plot->curves()[i].color == color)
+                    return !window->curves().empty() && window->curves()[0].style == ui::CurveStyle::Steps && window->curves()[0].color == color &&
+                           window->drawnWidth(0) == plot->drawnWidth(i);
+            return false;
+        };
+        FV_CHECK(same(QColor(10, 20, 30)));
+        f.host->setRoiColor("left", QColor(1, 2, 3));   // while it is open
+        settle();
+        FV_CHECK(same(QColor(1, 2, 3)));
+        f.json({{"source", "right"}});
+        settle();
+        FV_CHECK(same(QColor(40, 50, 60)));
+        f.tick("ROI left");   // now one of several, so it stands out
+        settle();
+        FV_CHECK(same(QColor(40, 50, 60)) && window->drawnWidth(0) > 0.0);
+    });
+
     fv::test::run("Fit All with named fits", [] {
         Fixture f;
         f.view->setFrame(mosaic({{"A", peaks()}, {"B", peaks(5)}}));

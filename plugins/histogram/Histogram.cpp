@@ -1813,7 +1813,9 @@ void Panel::updateFitPlot() {
                                                                                              : std::nullopt);
     const std::vector<QString> selected = picked();
     std::vector<fv::ui::PlotCurve> curves;
+    std::optional<std::size_t> shown;   // the curve of the one fitted
     for (const Result* r : plottedResults()) {
+        if (r->key == settings_.source) shown = curves.size();
         curves.push_back({countSeries(*r, settings_.density), colors_[r->key], fv::ui::CurveStyle::Steps});
         curves.back().selected = std::find(selected.begin(), selected.end(), r->key) != selected.end();
     }
@@ -1842,6 +1844,10 @@ void Panel::updateFitPlot() {
     setFitLabels(*plot_, fitLabels_, labels);
     plot_->setCurves(std::move(curves));
     greyRois();
+    if (const Look look{colors_[settings_.source], shown ? plot_->drawnWidth(*shown) : 0.0}; look != look_) {
+        look_ = look;
+        emit lookChanged();
+    }
     fitInfo_->setVisible(anyShown);
     if (!anyShown) return;
     QStringList lines;

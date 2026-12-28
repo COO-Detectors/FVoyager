@@ -234,7 +234,7 @@ public:
 private:
     const PlotCurve& curve() const { return plot_.curves_[index_]; }
     bool standsOut() const { return plot_.standOut_ && curve().selected; }
-    double width() const { return standsOut() ? std::max(curve().width, kSelectedWidth) : curve().width; }
+    double width() const { return plot_.drawnWidth(index_); }
     QColor color() const {
         return plot_.standOut_ && !curve().selected && !curve().alone && SeriesPlot::greyOthers() ? kGrey : curve().color;
     }
@@ -443,6 +443,12 @@ void SeriesPlot::setSelected(const std::vector<std::size_t>& curves) {
     updateStanding();
     for (CurveItem* item : items_) item->setZOrder();
     replot();
+}
+
+double SeriesPlot::drawnWidth(std::size_t curve) const {
+    if (curve >= curves_.size()) return 0.0;
+    const PlotCurve& c = curves_[curve];
+    return standOut_ && c.selected ? std::max(c.width, kSelectedWidth) : c.width;
 }
 
 bool SeriesPlot::greyOthers() { return greyOthersNow(); }
