@@ -27,6 +27,7 @@ public:
 
     explicit LatestTask(QObject* parent = nullptr);
     /// A running job finishes in the background; its result is dropped.
+    /// Quitting waits for it, for a few seconds at most.
     ~LatestTask() override;
 
     void run(Job job);

@@ -94,9 +94,16 @@ void testExceptionAndDestruction() {
 } // namespace
 
 int main(int argc, char** argv) {
-    QCoreApplication app(argc, argv);
-    fv::test::run("order and latest request", testOrderAndLatest);
-    fv::test::run("cancel", testCancel);
-    fv::test::run("exceptions and destruction", testExceptionAndDestruction);
+    std::vector<int> applied;
+    std::atomic<int> ran{0};
+    {
+        QCoreApplication app(argc, argv);
+        fv::test::run("order and latest request", testOrderAndLatest);
+        fv::test::run("cancel", testCancel);
+        fv::test::run("exceptions and destruction", testExceptionAndDestruction);
+        LatestTask task;
+        task.run(job(1, applied, ran, nullptr, std::chrono::milliseconds(300)));
+    }
+    fv::test::run("quitting waits for a running job", [&] { FV_CHECK(ran == 1 && applied.empty()); });
     return fv::test::report();
 }

@@ -1,11 +1,54 @@
 #include "fv/ui/plugin/LatestTask.h"
 
+#include <QCoreApplication>
 #include <QThread>
 
+#include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <utility>
 
 namespace fv::ui {
+
+namespace {
+
+// Jobs outlive their LatestTask, but must not outlive the program's static
+// data, which is destroyed after the application object.
+struct Running {
+    std::mutex mutex;
+    std::condition_variable none;
+    int jobs = 0;
+};
+
+Running& running() {
+    static auto* r = new Running;   // never destroyed: a job may outlast the wait
+    return *r;
+}
+
+/// As the application object goes. Bounded, as a job may be waiting for a
+/// server that does not answer.
+void waitForJobs() {
+    Running& r = running();
+    std::unique_lock lock(r.mutex);
+    r.none.wait_for(lock, std::chrono::seconds(5), [&r] { return r.jobs == 0; });
+}
+
+void jobStarts() {
+    static std::once_flag once;
+    std::call_once(once, [] { qAddPostRoutine(waitForJobs); });
+    Running& r = running();
+    const std::lock_guard lock(r.mutex);
+    ++r.jobs;
+}
+
+void jobEnds() {
+    Running& r = running();
+    const std::lock_guard lock(r.mutex);
+    if (--r.jobs == 0) r.none.notify_all();
+}
+
+} // namespace
 
 LatestTask::LatestTask(QObject* parent) : QObject(parent) {}
 
@@ -39,6 +82,7 @@ void LatestTask::startNext() {
             *apply = job();
         } catch (...) {
         }
+        jobEnds();
     });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     connect(thread, &QThread::finished, this, [this, apply, generation] {
@@ -47,6 +91,7 @@ void LatestTask::startNext() {
         startNext();
         if (!busy()) emit busyChanged(false);
     });
+    jobStarts();
     thread->start();
 }
 
