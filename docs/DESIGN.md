@@ -4137,7 +4137,8 @@ transfer plugin (2026-12-28: for now better done by external batch tools,
 whose results can be plotted and fitted here as tables); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
-and S3, xrootd and the Keck Observatory Archive.
+and S3, xrootd and the Keck Observatory Archive; and an MCP server, so that
+AI assistants can use the viewer (§12).
 
 **Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
 Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
@@ -5368,6 +5369,28 @@ Steps:
   code (done, 2026-12-26); the registry, with today's formats behind it; the HTTP layer;
   Tiled as the first source plugin, which tests the interface with
   something that is not a file.
+- **An MCP server for AI assistants (agreed 2026-12-28; after 1.0, not
+  designed yet).** MCP (the Model Context Protocol) is how assistants are
+  given tools. With it, one could open a frame, measure it with FVoyager's
+  own statistics and fits, and leave ROIs and plots on screen for the user
+  to check. An assistant that can run Python can already do this with the
+  client (§9), so try that first, on a few real detector questions: MCP
+  is for those that cannot, and makes the features easier to find. A sketch:
+  - *Where:* an optional Python package over the client, with nothing added
+    to the C++ code; it works with the viewer and with `fvoyager-server`.
+  - *Tools:* 10 to 15 for whole tasks, not the API one to one: open a file,
+    list targets and layers, read a header, ROI statistics, histogram and
+    fit, PSD, set the display, add an ROI, a picture of the view, and pixels.
+  - *Pixels:* the values of a small area as numbers, with its coordinates and
+    blank pixels marked, for looking at a defect or checking a result. Limited
+    in size, as every value takes up the model's context; a larger area
+    is refused or, if asked for, downsampled, and the reply says which.
+    Whole arrays go to code through the Python client.
+  - *Safety:* off unless turned on, as pixels, headers and paths may go
+    to the model's provider. At first it reads, measures and changes the
+    display, but writes no files, and opens only folders the user allows.
+    Text in headers is not to be trusted: it could hold instructions for
+    the model.
 - Remote API: CURVE encryption + `authorized_keys` for direct remote
   connections; polygon ROIs; ship the Python client on PyPI.
   The SSH tunnel to a real host is in use (first tried 2026-12-17; in
