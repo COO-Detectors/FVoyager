@@ -380,12 +380,16 @@ B = { type = "sta" }
         // shared ones; a profile's own type still wins.
         write(user / "lris.toml", "version = 1\nid = \"lris\"\nname = \"Mine\"\n[match]\nheader.INSTRUME = \"LRIS*\"\n");
         write(user / "detectors" / "e2v.toml", "size = [2048, 4096]\npitch_um = 13.5\n");
+        write(user / "detectors" / "ccd.toml", "size = [1, 1]\npitch_um = 99\n");   // "deimos2" has its own
         write(user / "deimos-own.toml", std::string(kDeimos).replace(std::string(kDeimos).find("id = \"deimos\""),
                                                                     13, "id = \"deimos2\""));
         ProfileLibrary lib2({shipped, user});
         FV_CHECK(lib2.find("lris") && lib2.find("lris")->name() == "Mine");
         FV_CHECK(lib2.find("cam")->part(QStringLiteral("detector_types")).value(QStringLiteral("e2v")).toObject()
                      .value(QStringLiteral("pitch_um")).toDouble() == 13.5);
+        const Profile* own = lib2.find("deimos2");
+        FV_CHECK(own && own->part(QStringLiteral("detector_types")).value(QStringLiteral("ccd")).toObject()
+                                .value(QStringLiteral("pitch_um")).toInteger() == 15);
 
         // Best match: the strongest; equal scores are a tie.
         const Metadata primary = header({{"INSTRUME", "DEIMOS"}});
@@ -661,6 +665,14 @@ b1 = { type = "b", x_mm = 0.1 }
     });
 
     fv::test::run("defaults and writing profiles", [] {
+        // What the steps do, y up: (3, 1) mirrored, or turned about (0, 0).
+        const auto takes = [](const std::vector<std::string>& steps, double x, double y) {
+            const auto m = orientationFromSteps(steps);
+            return m && maps(*m, 3, 1, x, y);
+        };
+        FV_CHECK(takes({"flip_h"}, -3, 1) && takes({"flip_v"}, 3, -1));
+        FV_CHECK(takes({"left"}, -1, 3) && takes({"right"}, 1, -3));
+        FV_CHECK(takes({"left", "flip_v"}, -1, -3));   // in this order
         // Orientation steps: every orientation round-trips, in at most two steps.
         for (const auto& a : {"flip_h", "flip_v", "left", "right"})
             for (const auto& b : {"", "flip_h", "flip_v", "left", "right"}) {

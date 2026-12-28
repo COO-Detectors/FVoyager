@@ -332,7 +332,7 @@ add_test(NAME core.parse_number COMMAND test_parse_number)
 
 # The shared cache of open files (io::FileCache).
 add_executable(test_file_cache test_file_cache.cpp testing.h)
-target_link_libraries(test_file_cache PRIVATE fv::core fv::warnings)
+target_link_libraries(test_file_cache PRIVATE fv::core fv::cfitsio fv::warnings)
 add_test(NAME core.file_cache COMMAND test_file_cache)
 
 add_executable(test_config test_config.cpp testing.h)

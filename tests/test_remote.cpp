@@ -1302,11 +1302,14 @@ void testFrameSettings() {
     FV_CHECK(s.settings.trims && s.settings.trims->empty() && s.settings.turns && s.settings.world);
 
     // Invalid parts are refused and change nothing.
+    const FrameSettings kept = s.settings;
     const auto bad = [&](auto edit) {
         FrameSettingsCommand b;
         b.target = "ccd";
         edit(b.settings);
-        return errorCode([&] { store.setFrameSettings(b); });
+        const auto code = errorCode([&] { store.setFrameSettings(b); });
+        FV_CHECK(store.frameSettings("ccd").settings == kept);
+        return code;
     };
     using Code = RemoteError::Code;
     FV_CHECK(bad([](FrameSettings& f) { f.trims = std::vector<Trim>{{TrimMode::ShowOnly, ""}}; }) == Code::BadRequest);
@@ -1325,6 +1328,11 @@ void testFrameSettings() {
              }) == Code::BadRequest);
     FV_CHECK(bad([](FrameSettings& f) { f.world.emplace().profile = mmWorld(); }) == Code::BadRequest);
     FV_CHECK(bad([](FrameSettings& f) { f.world.emplace().headerAlt = 'a'; }) == Code::BadRequest);
+    FV_CHECK(bad([](FrameSettings& f) {   // nor are the good parts beside a bad one taken
+                 f.trims = std::vector<Trim>{{TrimMode::ShowOnly, "DATASEC"}};
+                 f.turns = std::map<std::string, Affine2D>{{"A", orientationStep(Orientation::FlipVertical)}};
+                 f.world.emplace().headerAlt = 'a';
+             }) == Code::BadRequest);
     FV_CHECK(store.frameSettings("ccd").settings.turns->size() == 1);
     FV_CHECK(errorCode([&] { store.frameSettings("nope"); }) == Code::NotFound);
 

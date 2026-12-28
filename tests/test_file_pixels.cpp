@@ -160,15 +160,18 @@ void testFilePixels() {
     v = await(*source, {2, 0, 0}, keep);
     FV_CHECK(v.valid() && v.width == 175 && v.height == 150);
     // Exact (level ≤ kExactLevels): the mean of the 4×4 block, not a sample.
-    for (int i = 0; i < 500; ++i) {
-        v = source->readyTile({2, 0, 0}, keep);
-        if (sampleAt(v, 10, 10) && *sampleAt(v, 10, 10) != value(40, 40, 1)) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
+    const auto settles = [&](const TileSource& tiles, double expected) {
+        for (int i = 0; i < 1000; ++i) {
+            const PlaneView t = tiles.readyTile({2, 0, 0}, keep);
+            if (sampleAt(t, 10, 10) && std::abs(*sampleAt(t, 10, 10) - expected) < 0.2) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return false;
+    };
     double mean = 0;
     for (long y = 40; y < 44; ++y)
         for (long x = 40; x < 44; ++x) mean += value(x, y, 1) / 16.0;
-    FV_CHECK(sampleAt(v, 10, 10) && std::abs(*sampleAt(v, 10, 10) - mean) < 1e-2 * std::abs(mean));
+    FV_CHECK(settles(*source, mean));
 
     // A cut-out, and the analyses through the layer.
     const auto cut = pixels->readCutout({4, 9, 6, 8}, 0);
@@ -252,6 +255,7 @@ void testFilePixels() {
     FV_CHECK(v.valid() && sampleAt(v, 3, 2) == fixed(259, 2, 1));
     v = await(*fixedTiles, {2, 0, 0}, keep);   // sampled first, then the mean: both corrected
     FV_CHECK(v.valid() && sampleAt(v, 10, 10) && std::abs(*sampleAt(v, 10, 10) - fixed(40, 40, 1)) < 2000);
+    FV_CHECK(settles(*fixedTiles, mean / 2 + 1));
     const auto fixedCut = corrected->readCutout({4, 9, 6, 8}, 0);
     FV_CHECK(sampleAt(planeView(*fixedCut), 0, 0) == fixed(4, 6, 0) && !sampleAt(planeView(*fixedCut), 1, 1));
     const auto fixedWhole = corrected->readWhole();

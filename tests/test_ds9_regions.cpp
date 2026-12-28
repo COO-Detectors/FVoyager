@@ -163,13 +163,19 @@ void testPhysical() {
 
 void checkSame(const Region& a, const Region& b, double tolerance) {
     FV_CHECK(a.shape == b.shape && a.name == b.name && a.style.showLabel == b.style.showLabel);
-    FV_CHECK(a.style.color == b.style.color);
+    FV_CHECK(a.style.color == b.style.color && a.style.lineWidth == b.style.lineWidth);
+    if (a.shape == RegionShape::Point || a.shape == RegionShape::Text) FV_CHECK(a.markerSize == b.markerSize);
     // ds9 has one dash pattern: dotted and dash-dot come back dashed.
     FV_CHECK((a.style.effectiveLine() == LineStyle::Solid) == (b.style.effectiveLine() == LineStyle::Solid));
     FV_CHECK_NEAR(a.xMin, b.xMin, tolerance);
     FV_CHECK_NEAR(a.xMax, b.xMax, tolerance);
     FV_CHECK_NEAR(a.yMin, b.yMin, tolerance);
     FV_CHECK_NEAR(a.yMax, b.yMax, tolerance);
+    FV_CHECK(a.points.size() == b.points.size());   // a polygon's or line's
+    for (std::size_t i = 0; i < std::min(a.points.size(), b.points.size()); ++i) {
+        FV_CHECK_NEAR(a.points[i].first, b.points[i].first, tolerance);
+        FV_CHECK_NEAR(a.points[i].second, b.points[i].second, tolerance);
+    }
     if (a.shape != RegionShape::Rectangle && a.shape != RegionShape::Polygon && a.shape != RegionShape::Line) {
         FV_CHECK_NEAR(a.cx, b.cx, tolerance);
         FV_CHECK_NEAR(a.cy, b.cy, tolerance);

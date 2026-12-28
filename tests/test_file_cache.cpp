@@ -4,11 +4,14 @@
 
 #include "fv/core/io/FileCache.h"
 
+#include <fitsio.h>
+
 #include <atomic>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <random>
 #include <string>
 #include <thread>
@@ -47,6 +50,21 @@ std::string writeNpy(const std::string& name, int rows, double value) {
     }
     const fs::path path = tempDir() / name;
     std::ofstream(path, std::ios::binary) << file;
+    return path.string();
+}
+
+/// A gzipped FITS image of 100 x 100 int16: 20000 bytes once decompressed.
+std::string writeGzip(const std::string& name) {
+    const fs::path path = tempDir() / name;
+    fitsfile* f = nullptr;
+    int status = 0;
+    long axes[2] = {100, 100};
+    std::vector<short> pixels(10000, 7);
+    fits_create_file(&f, ("!" + path.string()).c_str(), &status);
+    fits_create_img(f, SHORT_IMG, 2, axes, &status);
+    fits_write_img(f, TSHORT, 1, 10000, pixels.data(), &status);
+    fits_close_file(f, &status);
+    FV_CHECK(status == 0 && fs::file_size(path) < 5000);   // compressed
     return path.string();
 }
 
@@ -96,6 +114,22 @@ void testLimits() {
         threw = true;
     }
     FV_CHECK(threw && cache.openFiles() == 1);
+
+    // By what they hold in memory: two of these fit, not three.
+    FileCache held;
+    held.setLimits(16, 50000);
+    std::vector<std::string> gz;
+    for (int i = 0; i < 3; ++i) gz.push_back(writeGzip("m" + std::to_string(i) + ".fits.gz"));
+    FV_CHECK(FileCache::estimatedBytes(*held.open(gz[0])) == 20000);
+    held.open(gz[1]);
+    FV_CHECK(held.openFiles() == 2 && held.heldBytes() == 40000);
+    held.open(gz[2]);
+    FV_CHECK(held.openFiles() == 2 && held.heldBytes() == 40000);
+    const auto hits = held.hits();
+    held.open(gz[1]);
+    FV_CHECK(held.hits() == hits + 1);   // the oldest went, not this one
+    held.setLimits(16, 30000);           // a lower limit takes effect at once
+    FV_CHECK(held.openFiles() == 1 && held.heldBytes() == 20000);
 }
 
 void testThreads() {
@@ -121,6 +155,18 @@ void testThreads() {
     FV_CHECK(bad == 0);
     FV_CHECK(maxInside == 1);
     FV_CHECK(cache.openFiles() == 2);
+
+    // One file held here does not keep another thread from the other file.
+    std::future<double> other;
+    {
+        const FileCache::Lease mine = cache.open(a);
+        other = std::async(std::launch::async, [&] {
+            auto f = cache.open(b);
+            return first(f);
+        });
+        FV_CHECK(other.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+    }
+    FV_CHECK(other.get() == 5.0);
 }
 
 } // namespace

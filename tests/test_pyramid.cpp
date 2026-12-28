@@ -222,6 +222,37 @@ void testSampledHistogramKeepsDistribution() {
     FV_CHECK(s.max > 3.5 && s.min < -3.5);   // the tails are still there
 }
 
+/// The mean, but every tile waits until open(): keeps the workers busy.
+class Gate final : public Downsampler {
+public:
+    std::string name() const override { return "gate"; }
+    void downsample(const float* in, float* out, std::size_t w, std::size_t h) const override {
+        {
+            std::unique_lock lock(mutex_);
+            ++waiting_;
+            changed_.notify_all();
+            changed_.wait(lock, [&] { return open_; });
+        }
+        meanDownsampler()->downsample(in, out, w, h);
+    }
+    /// Whether `n` tiles came to wait here, within 20 s.
+    bool holds(std::size_t n) const {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, std::chrono::seconds(20), [&] { return waiting_ >= n; });
+    }
+    void open() const {
+        const std::lock_guard lock(mutex_);
+        open_ = true;
+        changed_.notify_all();
+    }
+
+private:
+    mutable std::mutex mutex_;
+    mutable std::condition_variable changed_;
+    mutable std::size_t waiting_ = 0;
+    mutable bool open_ = false;
+};
+
 void testBackgroundRequests() {
     TestPlane<float> a(2048, 2048);
     for (std::size_t y = 0; y < 2048; ++y)
@@ -255,17 +286,33 @@ void testBackgroundRequests() {
     FV_CHECK_NEAR(static_cast<const float*>(v.data)[5 * v.strideY + 3], sum / 16.0, 1e-3);
     FV_CHECK(p->cachedTile(3, 0, 0) != nullptr);
 
+    // Every worker held at a gate, so that what follows stays queued.
+    const std::size_t workers = Pyramid::workerCount();
+    std::vector<TileIndex> onePerWorker;
+    for (std::size_t i = 0; i < workers; ++i) onePerWorker.push_back({1, i % 4, i / 4});
+    FV_CHECK(workers <= 16);   // the tiles of level 1
+    const auto first = std::make_shared<const Gate>(), second = std::make_shared<const Gate>();
+    const auto busy = std::make_shared<const Pyramid>(a.view, a.pixels, first);
+    busy->request(onePerWorker, [] {});
+    FV_CHECK(first->holds(workers));
+
     // A pyramid that goes away with work queued: the jobs are skipped.
     auto q = std::make_shared<const Pyramid>(a.view, a.pixels);
-    auto late = std::make_shared<std::atomic<int>>(0);   // a job already started may outlast this function
+    const auto late = std::make_shared<std::atomic<int>>(0), cancelled = std::make_shared<std::atomic<int>>(0);
     q->request({{1, 0, 0}, {1, 1, 0}, {1, 2, 0}, {1, 3, 0}, {2, 0, 0}, {3, 0, 0}}, [late] { ++*late; });
     q.reset();
-    // An empty request cancels what is queued (whatever already started still finishes).
+    // An empty request cancels what is queued.
     auto r = std::make_shared<const Pyramid>(a.view, a.pixels);
-    r->request({{1, 0, 0}, {1, 1, 0}, {1, 2, 0}, {1, 3, 0}}, [] {});
+    r->request({{1, 0, 0}, {1, 1, 0}, {1, 2, 0}, {1, 3, 0}}, [cancelled] { ++*cancelled; });
     r->request({}, {});
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    FV_CHECK(late->load() <= 6);
+    // Once every worker is at the second gate, all that was queued before it is done.
+    const auto after = std::make_shared<const Pyramid>(a.view, a.pixels, second);
+    after->request(onePerWorker, [] {});
+    first->open();
+    FV_CHECK(second->holds(workers));
+    FV_CHECK(late->load() == 0);
+    FV_CHECK(cancelled->load() == 0 && !r->cachedTile(1, 0, 0));
+    second->open();
 
     // request needs shared ownership.
     const Pyramid onStack(a.view, a.pixels);
