@@ -165,6 +165,13 @@ public:
     /// The histogram shown, as it is (not recomputed): for the Fit dialog.
     const Result& shownResult() const { return result_; }
     bool logAxis() const { return settings_.log; }
+    /// How the panel's plot draws it, for the Fit dialog to do the same.
+    struct Look {
+        QColor color;
+        double width = 0.0;
+        friend bool operator==(const Look&, const Look&) = default;
+    };
+    const Look& shownLook() const { return look_; }
 
     // Fitting (the Fit dialog drives these).
     /// At least one. The functions after chooseFit() are about the chosen one.
@@ -215,6 +222,7 @@ public slots:
 
 signals:
     void histogramChanged();
+    void lookChanged();   ///< shownLook()
     void fitSettingsChanged();
     void fitChanged();
     void pickingChanged(bool picking);
@@ -332,6 +340,7 @@ private:
     std::set<QString> layersSeen_;          ///< listed before: those new are plotted
     std::vector<Kept> kept_;
     std::map<QString, QByteArray> stamps_;  ///< of the targets they are kept to, when last counted
+    Look look_;
     std::map<QString, QColor> colors_;   ///< by source; an ROI's is the ROI's own
     bool onScreen_ = false;
     QPointer<fv::ui::CanvasView> greyedOn_;   ///< the canvas with ROIs greyed

@@ -46,7 +46,8 @@ and *Density* makes areas of different sizes comparable (see [below](#density)).
   see [Selecting curves](index.md#selecting-curves).
 - **Colour:** an ROI's histogram has the colour the ROI is drawn in.
   Double-click a name, or right-click ▸ *Colour…*, to change both. The whole
-  image and the visible area have colours of their own.
+  image and the visible area have colours of their own. The Fit dialog draws
+  the histogram the same way.
 - **Per Layer** lists and plots a histogram of each visible layer, for example
   of every amplifier. Each counts all the pixels its layer shows. It is greyed
   out if there is only one layer: open a file's HDUs together, as a mosaic, to

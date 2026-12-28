@@ -63,6 +63,8 @@ public:
     /// Selects these curves (indices) and no others, without the cost of
     /// setCurves().
     void setSelected(const std::vector<std::size_t>& curves);
+    /// How wide a curve's lines are drawn now: thicker while it stands out.
+    double drawnWidth(std::size_t curve) const;
 
     /// While a curve shown is selected, it is thicker and above the others.
     /// With this on, for every plot (saved in the application settings), the

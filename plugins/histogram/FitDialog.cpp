@@ -404,6 +404,7 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
         updatePlot();
     });
     connect(&panel_, &Panel::histogramChanged, this, &FitDialog::updatePlot);
+    connect(&panel_, &Panel::lookChanged, this, &FitDialog::updatePlot);
     connect(&panel_, &Panel::fitChanged, this, [this] {
         updateResults();
         updatePlot();
@@ -596,7 +597,8 @@ void FitDialog::updatePlot() {
             fv::Series s;
             s.position = fv::Series::Bins{std::move(edges)};
             s.values = std::move(counts);
-            curves.push_back({std::move(s), kCountColour, fv::ui::CurveStyle::Steps});
+            curves.push_back({std::move(s), panel_.shownLook().color, fv::ui::CurveStyle::Steps});
+            curves.back().width = panel_.shownLook().width;
         }
     }
     const double width = usable ? (h.edges.back() - h.edges.front()) / static_cast<double>(h.counts.size()) : 0.0;
