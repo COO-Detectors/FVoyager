@@ -11,6 +11,8 @@
 #include "fv/ui/PixelValuesItem.h"
 
 #include <QApplication>
+#include <QByteArray>
+#include <QFont>
 #include <QImage>
 #include <QPainter>
 
@@ -79,7 +81,16 @@ constexpr QRgb kBlack = 0xff000000, kWhite = 0xffffffff;
 } // namespace
 
 int main(int argc, char** argv) {
+#ifdef Q_OS_WIN
+    // Offscreen, Qt has no fonts on Windows unless told where they are, and draws
+    // every character as the same box.
+    if (!qEnvironmentVariableIsSet("QT_QPA_FONTDIR"))
+        qputenv("QT_QPA_FONTDIR", qgetenv("SystemRoot") + "/Fonts");
     QApplication app(argc, argv);
+    QApplication::setFont(QFont(QStringLiteral("Arial"), 9));
+#else
+    QApplication app(argc, argv);
+#endif
 
     fv::test::run("text", [] {
         const double inf = std::numeric_limits<double>::infinity();
