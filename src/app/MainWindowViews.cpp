@@ -127,13 +127,11 @@ void MainWindow::connectView(ui::ImageView* view) {
                                      3000);
         else
             statusBar()->showMessage(tr("ROI %1  x %2–%3, y %4–%5  (%6 × %7)")
-                                         .arg(name)
-                                         .arg(std::llround(roi.xMin + 0.5))
-                                         .arg(std::llround(roi.xMax - 0.5))
-                                         .arg(std::llround(roi.yMin + 0.5))
-                                         .arg(std::llround(roi.yMax - 0.5))
-                                         .arg(w)
-                                         .arg(h),
+                                         .arg(name, QString::number(std::llround(roi.xMin + 0.5)),
+                                              QString::number(std::llround(roi.xMax - 0.5)),
+                                              QString::number(std::llround(roi.yMin + 0.5)),
+                                              QString::number(std::llround(roi.yMax - 0.5)), QString::number(w),
+                                              QString::number(h)),
                                      3000);
         // Live statistics while they are cheap: not from a server (a round
         // trip per mouse move); those update when the drag ends.
@@ -365,7 +363,7 @@ void MainWindow::createWindowMenu() {
         bool ok = false;
         const QString name = QInputDialog::getText(this, tr("Rename View"), tr("Name:"), QLineEdit::Normal,
                                                    pane->name(), &ok);
-        if (!ok || name.trimmed() == pane->name()) return;
+        if (!ok || name.trimmed().isEmpty() || name.trimmed() == pane->name()) return;
         if (!viewArea_->renameView(pane, name))
             statusBar()->showMessage(tr("A view called %1 exists already.").arg(name.trimmed()), 5000);
         updateTargetList();

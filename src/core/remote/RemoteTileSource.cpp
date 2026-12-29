@@ -200,6 +200,11 @@ std::string TileFetcher::lastError() const {
     return state_->lastError;
 }
 
+void TileFetcher::clearError() {
+    const std::lock_guard lock(state_->mutex);
+    state_->lastError.clear();
+}
+
 std::uint64_t TileFetcher::requestsSent() const {
     const std::lock_guard lock(state_->mutex);
     return state_->sent;

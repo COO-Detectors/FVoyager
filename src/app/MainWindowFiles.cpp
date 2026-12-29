@@ -144,15 +144,13 @@ bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace
         QString what = loaded.frame.empty() ? tr("Opened %1 (no image)").arg(fileName)
                        : loaded.frame.layers().size() > 1
                            ? tr("Opened %1: %2 layers, %3 x %4 pixels")
-                                 .arg(paths.size() > 1 ? tr("%n file(s) as one mosaic", "", int(paths.size())) : fileName)
-                                 .arg(loaded.frame.layers().size())
-                                 .arg(b.xMax - b.xMin)
-                                 .arg(b.yMax - b.yMin)
+                                 .arg(paths.size() > 1 ? tr("%n file(s) as one mosaic", "", int(paths.size())) : fileName,
+                                      QString::number(loaded.frame.layers().size()), QString::number(b.xMax - b.xMin),
+                                      QString::number(b.yMax - b.yMin))
                            : tr("Opened %1  (%2 x %3, %4 plane(s))")
-                                 .arg(QString::fromStdString(loaded.frame.layers().front().source.displayName()))
-                                 .arg(b.xMax - b.xMin)
-                                 .arg(b.yMax - b.yMin)
-                                 .arg(loaded.frame.planeCount());
+                                 .arg(QString::fromStdString(loaded.frame.layers().front().source.displayName()),
+                                      QString::number(b.xMax - b.xMin), QString::number(b.yMax - b.yMin),
+                                      QString::number(loaded.frame.planeCount()));
         if (changed) notes << tr("changed since it was last shown: its view and levels were not restored");
         if (show)
             nextTargetNote_ =
@@ -777,14 +775,18 @@ void MainWindow::reloadFileTarget(const QString& name, const QStringList& paths,
         }
     }
     fv::LoadContext context = loadContext(paths, entryFile);
-    pendingEntry_[name] = hdu;
+    const auto current = std::make_shared<QString>(name);   // follows a rename
+    pendingEntry_[name] = {hdu, current};
     const QPointer<MainWindow> self(this);
     auto work = [context, paths, hdu, entryFile, self](LoadOutcome& out, LoadSink& sink) {
         out.loaded.push_back(loadTarget(context, paths, hdu, entryFile, out.notes, /*plan=*/true));
         deliverThenRead(out, sink, self);
     };
-    auto done = [this, name, paths, hdu, forgetView, loaded = std::move(loaded)](LoadOutcome& out) {
-        finishReload(name, paths, hdu, forgetView, out, loaded);
+    auto done = [this, current, paths, hdu, forgetView, loaded = std::move(loaded)](LoadOutcome& out) {
+        // Renamed and then reloaded: the later load, under the new name, counts.
+        const auto pending = pendingEntry_.find(*current);
+        if (pending == pendingEntry_.end() || pending->second.target != current) return;
+        finishReload(*current, paths, hdu, forgetView, out, loaded);
     };
     // Stepping through HDUs quickly: only the last one asked for lands.
     const QString what = hdu ? tr("HDU %1 of %2").arg(*hdu).arg(QFileInfo(entryFile.isEmpty() ? paths.front() : entryFile).fileName())
@@ -871,7 +873,7 @@ void MainWindow::selectFileTargetHdu(int hdu) {
             header_->setMetadata(file ? file->readHeader(hdu) : io::FileCache::shared().open(t->file)->readHeader(hdu));
             headerDock_->show();
             const QString what = e->extName.empty() ? tr("HDU %1").arg(hdu) : QString::fromStdString(e->extName);
-            statusBar()->showMessage(e->isTable() ? tr("%1 is a table of %L2 rows; showing its header").arg(what).arg(e->tableRows)
+            statusBar()->showMessage(e->isTable() ? tr("%2 is a table of %L1 rows; showing its header").arg(e->tableRows).arg(what)
                                      : e->kindName == "group" || e->kindName == "struct"
                                          ? tr("%1 is a group; showing its attributes").arg(what)
                                          : tr("%1 has no image; showing its header").arg(what),
@@ -959,8 +961,8 @@ void MainWindow::showFileWithoutImage() {
         if (!e->isTable()) headerDock_->show();   // all there is to see of it
     }
     const QString message = e == listing->hdus.end() ? tr("%1 has no images").arg(name)
-                            : e->isTable()           ? tr("HDU %1 of %2 is a table of %L3 rows, with no image")
-                                                 .arg(hdu).arg(name).arg(e->tableRows)
+                            : e->isTable()           ? tr("HDU %1 of %3 is a table of %L2 rows, with no image")
+                                                 .arg(hdu).arg(e->tableRows).arg(name)
                                                      : tr("%1 of %2 has no image; showing its header")
                                                  .arg(e->extName.empty() ? tr("HDU %1").arg(hdu)
                                                                          : QString::fromStdString(e->extName), name);
@@ -1270,10 +1272,9 @@ void MainWindow::saveSettingsAsProfile() {
     for (const io::ImageFileEntry& entry : file->hdus()) {
         if (!entry.hasImageData() || entry.axes.size() < 2) continue;
         in.hdus << tr("HDU %1  EXTNAME = %2  %3 × %4")
-                       .arg(entry.index)
-                       .arg(entry.extName.empty() ? tr("(none)") : QString::fromStdString(entry.extName))
-                       .arg(entry.axes[0])
-                       .arg(entry.axes[1]);
+                       .arg(QString::number(entry.index),
+                            entry.extName.empty() ? tr("(none)") : QString::fromStdString(entry.extName),
+                            QString::number(entry.axes[0]), QString::number(entry.axes[1]));
     }
     SaveProfileDialog dialog(std::move(in), this);
     if (dialog.exec() != QDialog::Accepted) return;

@@ -73,14 +73,15 @@ void PlotNavigator::reset() {
     emit rangeChanged();
 }
 
-void PlotNavigator::setRange(double x1, double x2, double y1, double y2) {
+bool PlotNavigator::setRange(double x1, double x2, double y1, double y2) {
     if (!std::isfinite(x1) || !std::isfinite(x2) || !std::isfinite(y1) || !std::isfinite(y2) || x1 == x2 || y1 == y2)
-        return;
+        return false;
     plot_->setAxisScale(QwtAxis::XBottom, x1, x2);
     plot_->setAxisScale(QwtAxis::YLeft, y1, y2);
     zoomed_ = true;
     plot_->replot();
     emit rangeChanged();
+    return true;
 }
 
 void PlotNavigator::apply(QPointF pos) {
@@ -115,7 +116,7 @@ void PlotNavigator::zoomAt(QPointF pos, double xFactor, double yFactor) {
 void PlotNavigator::zoomToBand(const QRectF& band) {
     const QwtScaleMap xm = plot_->canvasMap(QwtAxis::XBottom);
     const QwtScaleMap ym = plot_->canvasMap(QwtAxis::YLeft);
-    history_.push_back({xm.s1(), xm.s2(), ym.s1(), ym.s2(), zoomed_});
+    const Range before{xm.s1(), xm.s2(), ym.s1(), ym.s2(), zoomed_};
     // A box thinner than the click slop zooms only the other axis.
     double x1 = xm.s1(), x2 = xm.s2(), y1 = ym.s1(), y2 = ym.s2();
     if (band.width() >= kClickSlopPixels) {
@@ -126,7 +127,7 @@ void PlotNavigator::zoomToBand(const QRectF& band) {
         y1 = ym.invTransform(band.bottom());   // screen y grows downwards
         y2 = ym.invTransform(band.top());
     }
-    setRange(std::min(x1, x2), std::max(x1, x2), std::min(y1, y2), std::max(y1, y2));
+    if (setRange(std::min(x1, x2), std::max(x1, x2), std::min(y1, y2), std::max(y1, y2))) history_.push_back(before);
 }
 
 void PlotNavigator::zoomBack() {

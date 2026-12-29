@@ -120,7 +120,7 @@ ImageMathPanel::ImageMathPanel(Host host, QWidget* parent) : QWidget(parent), ho
     edit_->setKeywordSource([this](const QString& label) {
         std::vector<std::pair<QString, QString>> out;
         const auto it = bindings_.find(label);
-        const std::string name = (it != bindings_.end() ? it->second : label).toStdString();
+        const std::string name = (it != bindings_.end() && !it->second.isEmpty() ? it->second : label).toStdString();
         const std::optional<math::Operand> op = host_.resolver()(name);
         if (!op || op->frame.empty()) return out;
         std::map<QString, bool> seen;
