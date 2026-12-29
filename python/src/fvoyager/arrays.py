@@ -61,9 +61,20 @@ def normalize_metadata(metadata: MetadataLike) -> List[Tuple[str, str, str]]:
     return out
 
 
+def _unmasked(array: "np.ma.MaskedArray") -> np.ndarray:
+    """A masked array's values, NaN where masked: integers with masked
+    pixels become float32, or float64 if they need it."""
+    if array.dtype.kind not in _SUPPORTED_KINDS or not np.ma.getmaskarray(array).any():
+        return np.asarray(array.data)
+    if array.dtype.kind in "biu":
+        array = array.astype(np.float32 if array.dtype.itemsize <= 2 else np.float64)
+    return np.asarray(array.filled(np.nan))
+
+
 def prepare(array: Any) -> np.ndarray:
-    """A C-contiguous array of a supported dtype (byte order may be either)."""
-    a = np.asarray(array)
+    """A C-contiguous array of a supported dtype (byte order may be either);
+    masked pixels become NaN."""
+    a = _unmasked(array) if isinstance(array, np.ma.MaskedArray) else np.asarray(array)
     if a.dtype.kind not in _SUPPORTED_KINDS:
         raise TypeError(f"unsupported dtype {a.dtype} (use bool, integer, float32/64 or complex64/128)")
     if a.dtype == np.float16:

@@ -3637,6 +3637,13 @@ package) has module-level functions over a **current viewer**:
   `$FVOYAGER`, else `fvoyager` on PATH, detached (it outlives Python),
   waited for by the pid in its connection file. Without `start`, the
   error says how to start one.
+- When the current viewer has ended (its process is gone, or its connection
+  file holds another key), the next call connects to the one now running
+  under its name. If there is none, the newest viewer takes over only when
+  the current one was picked the same way: one asked for by name is not
+  exchanged for another, which would show the image in the wrong window.
+- `levels()` takes the target by keyword only: `levels("zscale", "dark")`
+  once changed the target shown.
 - `show()` without a name reuses the last name `show()` used ("image"
   at first), so repeated `fv.show(a)` updates one target.
 - `get()`, `header()` and `roi()` default to what the current view
@@ -4118,7 +4125,8 @@ For 1.0 (each is described in §12 unless another section is named):
   histogram (written, 2026-12-28); splitting an image into its
   outputs (by a grid or a profile: written, 2026-12-28; not yet tried on
   a real file); fits of y against x by a model or a formula (one series at a
-  time; written, 2026-12-28);
+  time; written, 2026-12-28); histograms of a table column, with the same
+  fits (added 2026-12-29);
   what is left of instrument profiles: the plugin parts and instrument
   plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
   mosaic definitions.
@@ -4128,16 +4136,23 @@ For 1.0 (each is described in §12 unless another section is named):
 - *Viewer:* exporting data from every panel through one dialog; editing
   keyboard shortcuts; the overview panel; image moments; the interface in
   other languages (i18n).
-- *For others to build on:* the plugin SDK as a CMake package; CURVE for
+- *For others to build on:* the plugin SDK as a CMake package, with a way for
+  a plugin to hand over a table (added 2026-12-29); CURVE for
   direct remote connections (§8); the compatibility checks within a major
   version, which start with 1.0.
 
 After 1.0, in a 1.x release or 2.0 (not decided): the gain and photon
 transfer plugin (2026-12-28: for now better done by external batch tools,
-whose results can be plotted and fitted here as tables); radial cut lines;
+whose results can be plotted and fitted here as tables); Image Math on
+histograms, cut lines and table columns (§12); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
-and S3, xrootd and the Keck Observatory Archive.
+and S3, xrootd and the Keck Observatory Archive; and an MCP server, so that
+AI assistants can use the viewer (§12).
+
+Developed separately, once the plugin SDK is a CMake package, and so not tied
+to a release of the viewer: a plugin that masks cosmic rays and extracts them
+and Fe-55 hits as event lists (§12).
 
 **Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
 Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
@@ -4769,6 +4784,76 @@ Steps:
     = K·σ(bias₁ − bias₂)/√2. With one flat only, mean / variance (fixed
     pattern noise inflates the variance). Results per layer of a mosaic,
     from targets or files, and from Python.
+  - **A plugin for cosmic rays and X-ray hits (asked for 2026-12-29; not
+    designed).** Finds hits in a single exposure. It can mask them, or
+    extract them: an event list, a table with one row per hit. Both are
+    wanted: cosmic rays are mostly to be masked, but in dark frames they are
+    the signal, and Fe-55 hits are always to be measured. It is developed on
+    its own once the plugin SDK is a CMake package, so it is not part of a
+    viewer release. A sketch:
+    - *Two finders, one event list.* Cosmic rays and X-rays need different
+      ones: L.A.Cosmic looks for sharp edges and spares what is shaped like
+      a star, which an X-ray hit spread over a few pixels can resemble.
+      What comes after finding is shared: the columns, the overlay, the
+      export.
+    - *Cosmic rays:* L.A.Cosmic (van Dokkum 2001, PASP 113, 1420), written
+      from the paper with DIPlib operations, so there is no new dependency.
+      Double the size by repeating pixels, take the Laplacian, set
+      negative values to 0 and average back to the original size. Divided by
+      the expected noise (gain, read noise and a 5 × 5 median of the image),
+      and less its own 5 × 5 median, this is the significance. A pixel is hit
+      if that is above a limit and the Laplacian is large next to the
+      image's fine structure (a 3 × 3 median less its 7 × 7 median), which
+      spares stars. Neighbours are added at a lower limit, hits are
+      replaced by the median of the good pixels around them, and it repeats
+      until nothing new is found, 4 times at most.
+    - *X-rays (Fe-55):* pixels that are the highest of their neighbours and
+      above a limit in units of the noise, each with a 3 × 3 or 5 × 5 window.
+      The event's charge is the sum of the window's pixels above a second,
+      lower limit; which pixels those are gives how the charge was split
+      (single, two pixels, more), as for X-ray CCD event grades.
+    - *From mask to events:* connected hit pixels are one event
+      (`dip::Label`, diagonals included), measured with
+      `dip::MeasurementTool`. The charge is summed over the original image
+      less its local background, over the hit pixels and a border around them,
+      as the finder leaves out the faint edges.
+    - *Columns:* layer, position (charge-weighted, and the highest pixel),
+      charge in ADU and in e⁻ if the gain is known, highest value, number of
+      pixels, length and angle (tracks), split type, and flags: touches an
+      edge or blank pixels, saturated, or probably several hits in one.
+    - *Then, with what the viewer has or plans:* a histogram of the charge
+      with Fe-55's Kα and Kβ fitted gives the gain; charge against column or
+      row in the Plot panel gives the charge transfer inefficiency; choosing
+      single-pixel events only gives the narrowest peaks. Rows and marks on
+      the image should select each other.
+    - *Needed from the viewer first (both for 1.0, decided 2026-12-29):*
+      - A plugin can hand over images and series but not a table.
+        `fv::TableReader` can be implemented over memory, so what is missing
+        is a way to give one to the Table panel, to the exports and to
+        Python. To be designed with the SDK package.
+      - The Histogram panel takes only images and ROIs. It and its fits
+        should take a numeric table column too, from a file or a plugin.
+    - *DIPlib's limits:* its median filter takes no mask, so blank pixels
+      need filling first, and the median of good pixels only needs code of
+      its own.
+    - *Input:* one output at a time, with overscan subtracted and trimmed,
+      so that no edge between amplifiers looks like a hit. Gain and read
+      noise per output, from the header, a profile or typed in.
+    - *Mask output:* the mask as a target of its own and drawn over the image,
+      the number of hits and the fraction of pixels per layer, and a cleaned
+      copy with the hits as NaN (which statistics already ignore) or
+      replaced. The original is never changed.
+    - *To settle:* whether the mask belongs to the image as a separate mask
+      (§3, ImageDocument), so that statistics, histograms and fits can leave
+      hits out without a copy; events of many exposures in one list, which
+      Fe-55 usually needs for enough counts; a preview on the visible area
+      while the limits are changed; images read in parts or on a server;
+      saturated stars and their bleed trails; and spectra, where sky lines and
+      the object's trace are to be fitted and subtracted first, as the paper
+      does.
+    - *Checking it:* made-up images with hits of known place and charge, stars
+      and noise, for the mask and the event list; and a comparison with
+      astroscrappy on real frames.
   - **More DIPlib-based plugins:** contours (iso-level lines drawn over the
     image, levels from the display levels or listed), image moments of an
     ROI (centroid, second moments, size, ellipticity and angle; DIPlib's
@@ -5125,6 +5210,26 @@ Steps:
       value with its error is written.
     - A curve marked `alone` (a fit) is not in a plot's exported text, nor
       picked by the mouse.
+  - **Image Math on 1-D data (asked for 2026-12-28; after 1.0; not
+    designed).** Image Math (§7) takes only images, numbers, header values
+    and statistics. Histograms, cut lines and table columns should be
+    operands too, and so any `fv::Series`: overscan profiles and curves in
+    the Plot panel. Examples: one cut line divided by another, the
+    difference of two histograms, a column made from two others. The
+    functions and spelling stay the same, and the result is a new curve,
+    listed in the Plot panel. To settle:
+    - *Different x:* two series may have different positions or bins.
+      Either refuse unless they match, or interpolate; counts in bins
+      would have to be rebinned, not interpolated.
+    - *Names:* how a formula names a series, next to targets and layers.
+    - *Mixing with images:* a series with a number or a statistic is
+      plain. With an image (a profile taken from every row) it needs a
+      rule for which axis it runs along.
+    - *Errors and units:* whether they are carried through.
+    - *Following:* whether the result is computed again when its sources
+      change, as a cut line's curve does.
+    - *Where:* the Image Math panel, or the Plot panel, which today never
+      makes curves of its own but from table columns.
   - **Splitting an image into its outputs (asked for 2026-12-26; by a
     grid written 2026-12-28, §7).** A layer is taken to be one output of the
     detector. A file whose one image holds several (the amplifiers of a
@@ -5368,6 +5473,28 @@ Steps:
   code (done, 2026-12-26); the registry, with today's formats behind it; the HTTP layer;
   Tiled as the first source plugin, which tests the interface with
   something that is not a file.
+- **An MCP server for AI assistants (agreed 2026-12-28; after 1.0, not
+  designed yet).** MCP (the Model Context Protocol) is how assistants are
+  given tools. With it, one could open a frame, measure it with FVoyager's
+  own statistics and fits, and leave ROIs and plots on screen for the user
+  to check. An assistant that can run Python can already do this with the
+  client (§9), so try that first, on a few real detector questions: MCP
+  is for those that cannot, and makes the features easier to find. A sketch:
+  - *Where:* an optional Python package over the client, with nothing added
+    to the C++ code; it works with the viewer and with `fvoyager-server`.
+  - *Tools:* 10 to 15 for whole tasks, not the API one to one: open a file,
+    list targets and layers, read a header, ROI statistics, histogram and
+    fit, PSD, set the display, add an ROI, a picture of the view, and pixels.
+  - *Pixels:* the values of a small area as numbers, with its coordinates and
+    blank pixels marked, for looking at a defect or checking a result. Limited
+    in size, as every value takes up the model's context; a larger area
+    is refused or, if asked for, downsampled, and the reply says which.
+    Whole arrays go to code through the Python client.
+  - *Safety:* off unless turned on, as pixels, headers and paths may go
+    to the model's provider. At first it reads, measures and changes the
+    display, but writes no files, and opens only folders the user allows.
+    Text in headers is not to be trusted: it could hold instructions for
+    the model.
 - Remote API: CURVE encryption + `authorized_keys` for direct remote
   connections; polygon ROIs; ship the Python client on PyPI.
   The SSH tunnel to a real host is in use (first tried 2026-12-17; in

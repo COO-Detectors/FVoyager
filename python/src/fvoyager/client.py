@@ -117,6 +117,54 @@ def _line_style(name: str) -> str:
     return _LINE_STYLES[key]
 
 
+Rgba = Tuple[int, int, int, int]
+#: A name, "#rrggbb", (r, g, b) or (r, g, b, a); values 0-255.
+ColorLike = Union[str, Sequence[int]]
+
+# As the viewer reads them from region files (src/core/Ds9Regions.cpp).
+_COLORS = {
+    "green": (0, 255, 0), "white": (255, 255, 255), "black": (0, 0, 0), "red": (255, 0, 0), "blue": (0, 0, 255),
+    "cyan": (0, 255, 255), "magenta": (255, 0, 255), "yellow": (255, 255, 0), "orange": (255, 165, 0),
+    "pink": (255, 192, 203), "purple": (160, 32, 240), "gray": (190, 190, 190), "grey": (190, 190, 190),
+}
+_DEFAULT_COLOR: Rgba = (0, 255, 0, 255)
+_FILL_ALPHA = 64
+
+
+def _rgba(color: ColorLike, alpha: int = 255) -> Rgba:
+    """`color` as (r, g, b, a), with `alpha` if it has none of its own."""
+    if isinstance(color, str):
+        text = color.strip().lower()
+        if text in _COLORS:
+            return (*_COLORS[text], alpha)
+        if len(text) == 7 and text[0] == "#" and all(c in "0123456789abcdef" for c in text[1:]):
+            return (int(text[1:3], 16), int(text[3:5], 16), int(text[5:7], 16), alpha)
+        raise ValueError(f"unknown colour {color!r}: use \"#rrggbb\", (r, g, b) or one of {', '.join(_COLORS)}")
+    c = list(color)
+    if any(isinstance(v, (float, np.floating)) for v in c):
+        raise ValueError(f"a colour has whole numbers 0-255, not {tuple(c)}; from 0-1, multiply by 255 and round")
+    c = [int(v) for v in c]
+    if len(c) == 3:
+        c.append(alpha)
+    if len(c) != 4 or not all(0 <= v <= 255 for v in c):
+        raise ValueError("a colour is a name, \"#rrggbb\", (r, g, b) or (r, g, b, a) with values 0-255")
+    return (c[0], c[1], c[2], c[3])
+
+
+def _roi_color(color: ColorLike) -> Rgba:
+    """A colour chosen for an ROI. The viewer takes a region's default green
+    to mean "none chosen", so that one is sent a shade less opaque."""
+    c = _rgba(color)
+    return (*c[:3], 254) if c == _DEFAULT_COLOR else c
+
+
+def _fill_color(fill: Union[bool, ColorLike], outline: Rgba) -> Rgba:
+    """True: the outline's colour; False: none (opacity 0)."""
+    if fill is False:
+        return (0, 0, 0, 0)
+    return (*outline[:3], _FILL_ALPHA) if fill is True else _rgba(fill, _FILL_ALPHA)
+
+
 @dataclass
 class Region:
     """A region in frame coordinates (pixel centres at integers, so pixel
@@ -135,13 +183,16 @@ class Region:
     `marker` and `marker_size` a point's look (screen pixels) or a text's
     font size (points, 0 = default); a text region writes its `name`.
 
-    Style: `color` of the outline; `line_style` "solid", "dashed",
+    Style: `color` of the outline: a name ("red", "orange", ...),
+    "#rrggbb", (r, g, b) or (r, g, b, a) with values 0-255, read back as
+    (r, g, b, a); `line_style` "solid", "dashed",
     "dotted" or "dash-dot" ("" = default: dashed if `dashed`, which marks a
     region in another coordinate frame, else solid); `line_width` in screen
-    pixels (0 = default); `fill` (r, g, b, a) shades the inside, `a` being
-    the opacity (None = no fill). Updating an ROI keeps its line style,
+    pixels (0 = default); `fill` shades the inside: a colour, whose `a` is
+    the opacity (64, a quarter, if not given), or True for the outline's
+    colour (None = no fill). Updating an ROI keeps its line style,
     width and fill where these are left at their defaults; to remove a fill,
-    give one with a = 0."""
+    give False."""
 
     name: str
     x_min: float
@@ -151,12 +202,12 @@ class Region:
     source: str = "remote"
     description: str = ""
     layer: str = ""
-    color: Tuple[int, int, int, int] = (0, 255, 0, 255)
+    color: ColorLike = (0, 255, 0, 255)
     visible: bool = True
     dashed: bool = False
     line_style: str = ""
     line_width: float = 0.0
-    fill: Optional[Tuple[int, int, int, int]] = None
+    fill: Union[None, bool, ColorLike] = None
     shape: str = "rectangle"
     cx: float = 0.0
     cy: float = 0.0
@@ -168,6 +219,11 @@ class Region:
     marker_size: float = 0.0
     arrow_start: bool = False
     arrow_end: bool = False
+
+    def __post_init__(self) -> None:
+        self.color = _rgba(self.color)
+        if self.fill is not None:
+            self.fill = _fill_color(self.fill, self.color)
 
     _SHAPES = ("rectangle", "circle", "ellipse", "polygon", "point", "line", "text", "vector")
     _MARKERS = ("circle", "box", "diamond", "cross", "x", "arrow", "boxcircle")
@@ -320,7 +376,7 @@ class Region:
         return cls(name, xa - 0.5, xb + 0.5, ya - 0.5, yb + 0.5, **kwargs)
 
     def _to_pb(self, out: "pb.Region") -> None:
-        r, g, b, a = (int(v) & 0xFF for v in self.color)
+        r, g, b, a = color = _rgba(self.color)      # again: it may have been set since
         out.name = self.name
         out.source = self.source
         out.description = self.description
@@ -332,7 +388,7 @@ class Region:
         out.line_style = _line_style(self.line_style)
         out.line_width = float(self.line_width)
         if self.fill is not None:
-            fr, fg, fb, fa = (int(v) & 0xFF for v in self.fill)
+            fr, fg, fb, fa = _fill_color(self.fill, color)
             # A fill with no opacity says "remove it"; 0 itself would mean "keep".
             out.fill_rgba = ((fr << 24) | (fg << 16) | (fb << 8) | fa) or 0x00000100
         if self.shape not in self._SHAPES:
@@ -1601,7 +1657,7 @@ AreaLike = Union[Region, "Roi", Tuple[int, int, int, int]]
 
 
 ArrayLike = Any
-ShowData = Union[ArrayLike, Mapping[str, ArrayLike], Sequence[Layer]]
+ShowData = Union[ArrayLike, Mapping[str, ArrayLike], Sequence[ArrayLike], Sequence[Layer]]
 EventCallback = Callable[[Event], None]
 
 
@@ -1615,14 +1671,38 @@ def _with_labels(layers: List[Layer], labels: Optional[Mapping[str, str]]) -> Li
     return [dataclasses.replace(l, label=str(labels[l.name])) if l.name in labels else l for l in layers]
 
 
-def _layers_from(data: ShowData, origin: str, metadata: MetadataLike) -> List[Layer]:
+def _is_image(x: Any) -> bool:
+    """An array of images, not a row of numbers or a nested list."""
+    return hasattr(x, "__array__") and getattr(x, "ndim", 0) >= 2
+
+
+def _warn_if_color(data: Any) -> None:
+    """(rows, columns, 3) is read as a cube of `rows` thin planes: say so."""
+    shape = getattr(data, "shape", ())
+    if len(shape) == 3 and shape[2] in (3, 4) and min(shape[:2]) > 4:
+        warnings.warn(
+            f"an array of shape {tuple(shape)} is shown as {shape[0]} planes of {shape[1]} x {shape[2]} pixels. "
+            f"If it is a colour image, np.moveaxis(a, -1, 0) shows each colour as a plane",
+            UserWarning, stacklevel=4)
+
+
+def _layers_from(data: ShowData, origin: Optional[str], metadata: MetadataLike) -> List[Layer]:
     if isinstance(data, Layer):
-        return [data]
-    if isinstance(data, Mapping):
-        return [Layer(data=v, name=str(k), origin=origin) for k, v in data.items()]
-    if isinstance(data, (list, tuple)) and data and all(isinstance(x, Layer) for x in data):
+        data = [data]
+    if isinstance(data, (list, tuple)) and any(isinstance(x, Layer) for x in data):
+        if not all(isinstance(x, Layer) for x in data):
+            raise TypeError("give either arrays or Layers in a list, not both")
+        for key, value in (("origin", origin), ("metadata", metadata)):
+            if value is not None:
+                raise ValueError(f"{key}= does not apply to Layers: give each its own, fv.Layer(a, {key}=...)")
         return list(data)
-    return [Layer(data=data, origin=origin, metadata=arrays.normalize_metadata(metadata))]
+    if isinstance(data, (list, tuple)) and data and all(_is_image(x) for x in data):
+        data = {str(i): x for i, x in enumerate(data)}
+    named = data if isinstance(data, Mapping) else {"": data}
+    for a in named.values():
+        _warn_if_color(a)
+    return [Layer(data=a, name=str(k), origin=origin or "lower", metadata=arrays.normalize_metadata(metadata))
+            for k, a in named.items()]
 
 
 class Viewer:
@@ -1732,7 +1812,7 @@ class Viewer:
         data: ShowData,
         name: str = "image",
         *,
-        origin: str = "lower",
+        origin: Optional[str] = None,
         metadata: MetadataLike = None,
         layout: Optional[str] = None,
         reset_view: bool = False,
@@ -1747,9 +1827,14 @@ class Viewer:
         `view`: show it in that view of the window (see views()), which
         becomes current; None or "": the current view. A viewer only.
 
-        `data` is an array, a {layer name: array} mapping, or a list of
+        `data` is an array, a {layer name: array} mapping, a list of arrays
+        (layers "0", "1", ...; np.stack() them for a cube), or a list of
         `Layer` objects (with transforms/crops). An existing target is
-        updated in place, keeping view and levels unless reset.
+        updated in place, keeping view and levels unless reset. The masked
+        pixels of a masked array are shown as NaN.
+        `origin`: "lower" (the default: row 0 at the bottom) or "upper", and
+        `metadata`, header records: for every array given. A Layer has its
+        own.
         `labels` {layer name: label} gives layers short labels, drawn in
         their outlines (Regions panel ▸ Layers) instead of their names; a
         Layer's own `label` does the same.
@@ -1767,7 +1852,8 @@ class Viewer:
             target._set_frame_settings(world=world, trims=trims, turns=turns)
         return target
 
-    def stream(self, data: ShowData, name: str = "stream", *, origin: str = "lower", metadata: MetadataLike = None,
+    def stream(self, data: ShowData, name: str = "stream", *, origin: Optional[str] = None,
+               metadata: MetadataLike = None,
                layout: Optional[str] = None, labels: Optional[Mapping[str, str]] = None) -> None:
         """Like show(), but fire-and-forget over the data socket: if frames
         come faster than the viewer shows them, older ones are dropped."""
@@ -3305,11 +3391,11 @@ class Target:
         y0: int,
         y1: int,
         name: str = "",
-        color: Optional[Tuple[int, ...]] = None,
+        color: Optional[ColorLike] = None,
         *,
         line_style: Optional[str] = None,
         line_width: Optional[float] = None,
-        fill: Union[None, bool, Tuple[int, ...]] = None,
+        fill: Union[None, bool, ColorLike] = None,
         opacity: Optional[float] = None,
     ) -> "Roi":
         """ROI over pixels [x0, x1] x [y0, y1] (0-based, inclusive; y = 0 is the
@@ -3318,7 +3404,7 @@ class Target:
         one the others do not have. Style as in Roi.set_style()."""
         region = Region.from_pixels(name, x0, x1, y0, y1, source="roi")
         if color is not None:
-            region.color = _rgba(color)
+            region.color = _roi_color(color)
         if line_style is not None:
             region.line_style = _line_style(line_style) or "solid"
         if line_width is not None:
@@ -3454,20 +3540,21 @@ class Roi:
 
     def set_style(
         self,
-        color: Optional[Tuple[int, ...]] = None,
+        color: Optional[ColorLike] = None,
         line_style: Optional[str] = None,
         line_width: Optional[float] = None,
-        fill: Union[None, bool, Tuple[int, ...]] = None,
+        fill: Union[None, bool, ColorLike] = None,
         opacity: Optional[float] = None,
     ) -> "Roi":
         """Changes how the ROI is drawn; arguments left as None stay as
         they are. `line_style` "solid", "dashed", "dotted" or "dash-dot";
-        `line_width` in screen pixels; `fill` an (r, g, b) or (r, g, b, a)
-        colour, True for the outline's colour, or False for none; `opacity`
-        (0 to 1) of the fill (default 0.25 when a fill is first set)."""
+        `line_width` in screen pixels; `color` and `fill` a name, "#rrggbb",
+        (r, g, b) or (r, g, b, a); `fill` also True for the outline's
+        colour, or False for none; `opacity` (0 to 1) of the fill (default
+        0.25 when a fill is first set)."""
         region = self.region()
         if color is not None:
-            region.color = _rgba(color)
+            region.color = _roi_color(color)
         if line_style is not None:
             region.line_style = _line_style(line_style) or "solid"
         if line_width is not None:
@@ -3481,17 +3568,8 @@ class Roi:
         self.target.remove_roi(self.name)
 
 
-def _rgba(color: Sequence[int], alpha: int = 255) -> Tuple[int, int, int, int]:
-    c = [int(v) for v in color]
-    if len(c) == 3:
-        c.append(alpha)
-    if len(c) != 4 or not all(0 <= v <= 255 for v in c):
-        raise ValueError("a colour is (r, g, b) or (r, g, b, a) with values 0-255")
-    return (c[0], c[1], c[2], c[3])
-
-
 def _fill(
-    region: Region, fill: Union[None, bool, Sequence[int]], opacity: Optional[float]
+    region: Region, fill: Union[None, bool, ColorLike], opacity: Optional[float]
 ) -> Optional[Tuple[int, int, int, int]]:
     """The fill for set_style/add_roi: None keeps `region.fill`; False
     removes it (alpha 0); True is the outline colour."""
@@ -3504,11 +3582,11 @@ def _fill(
         if region.fill is None or alpha is None:
             return region.fill if alpha is None else (*region.color[:3], alpha)
         return (*region.fill[:3], alpha)
-    base = region.color[:3] if fill is True else _rgba(fill)[:3]
     if alpha is None:
-        given = _rgba(fill)[3] if fill is not True and len(fill) == 4 else None
-        alpha = given if given is not None else (region.fill[3] if region.fill else 64)
-    return (base[0], base[1], base[2], alpha)
+        alpha = region.fill[3] if region.fill else _FILL_ALPHA
+    elif fill is not True:
+        fill = _rgba(fill)[:3]
+    return _rgba(region.color[:3] if fill is True else fill, alpha)
 
 
 def _plane(plane: int) -> int:

@@ -25,7 +25,7 @@ dark = fv.get("dark")
 name = fv.open("/data/flat1.fits") # a file into the viewer, shown; returns its name
 fv.open("/data/flat1.fits[AMPE]")  # one entry, as ds9 takes it ([2], [/entry/data])
 fv.header()["EXPTIME"]             # header records, without the pixels; h.get(), "KEY" in h
-fv.levels(0, 1000)                 # or fv.levels("zscale"), stretch=, colormap=
+fv.levels(0, 1000)                 # or fv.levels("zscale"), name=, stretch=, colormap=
 fv.rois(); cut = fv.roi()          # ROI names; the pixels of the last one drawn
 fv.targets(); fv.close("dark")
 ```
@@ -44,6 +44,9 @@ fv.targets(); fv.close("dark")
 - `fv.connect(...)` returns a full `Viewer` and makes it the current one,
   and `fv.viewer()` hands over the current one, so the two styles mix.
   `fv.use(v)` switches to another viewer.
+- **After a restart** of the viewer, these functions connect to it again. One you picked, as
+  with `fv.connect("NAME")`, is never exchanged for another: they raise
+  `ConnectionError` until it runs again or you call `fv.connect()`.
 
 ## The full interface
 
@@ -66,6 +69,7 @@ with all its arguments.
 v.show(a, "dark")                          # new, or new pixels for "dark"
 v.show(a, "dark", origin="upper")          # row 0 at the top
 v.show({"amp0": a0, "amp1": a1}, "ccd")    # several arrays: a mosaic, in a grid
+v.show([a0, a1], "ccd")                    # the same, as layers "0" and "1"
 v.show([fv.Layer(a0, "amp0", metadata=[("DETSEC", "[1:1024,1:2048]", "")]),
         fv.Layer(a1, "amp1", metadata=[("DETSEC", "[1025:2048,1:2048]", "")])],
        "ccd")                              # the same, placed by DETSEC
@@ -78,7 +82,12 @@ for frame in camera:                       # live data: newer frames replace
 
 - **Arrays** are `(rows, columns)` with row 0 at the **bottom** (the FITS convention,
   like matplotlib's `origin="lower"`). Any integer, float32, float64, complex or bool
-  dtype works, in either byte order.
+  dtype works, in either byte order. Masked pixels of a numpy masked array become NaN, which
+  makes an integer image float.
+- **Several arrays** in a list or dict are a mosaic; `np.stack()` them for a cube.
+  `metadata=` and `origin=` then go for all of them, but a `Layer` has its own.
+- **Colour images** are not shown in colour: `np.moveaxis(rgb, -1, 0)` shows each colour as a
+  plane.
 - **Showing to an existing name** updates it in place, keeping zoom, pan and levels. The
   window shows the target shown last; the **Targets** panel (Ctrl+T) lists them all.
 
@@ -210,6 +219,8 @@ vals = ring.data()[ring.mask()]              # the pixels inside
   edges (`x0 - 0.5` … `x1 + 0.5`).
 - **An existing name** moves that ROI. A new one gets a colour of its own unless you give
   one.
+- **Colours,** here and for regions, are a name ("red", "orange", …), `"#ffaa00"`,
+  `(r, g, b)` or `(r, g, b, a)`, with values from 0 to 255.
 - **Circles and ellipses:** the centre and radii snap to half pixels, and a pixel is inside
   when its centre is. `stats()` counts only those. `data()` is the bounding box's cut-out,
   and `mask()` a bool array of the same rows and columns. Move one with `set_roi`;

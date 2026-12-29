@@ -127,6 +127,15 @@ void testSnapping() {
     FV_CHECK(c.rx == 0.5);
     const Region e = snappedToPixels(Region::ellipse(4.3, 4.6, 2.2, 0.9, 30));
     FV_CHECK(e.cx == 4.5 && e.cy == 4.5 && e.rx == 2 && e.ry == 1 && e.angle == 30);
+    // A rectangle's centre follows its edges, as after a drag, which leaves it behind.
+    Region r = Region::pixelRect("", 1, 3, 0, 1);
+    r.xMin = 10.2;
+    r.xMax = 14.9;
+    r.yMin = 7.6;
+    r.yMax = 3.4;
+    r = snappedToPixels(r);
+    FV_CHECK(r.xMin == 10.5 && r.xMax == 14.5 && r.yMin == 3.5 && r.yMax == 7.5);
+    FV_CHECK(r.cx == 12.5 && r.cy == 5.5);
 }
 
 void testRoiShapes() {
