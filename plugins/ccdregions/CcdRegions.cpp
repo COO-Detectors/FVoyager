@@ -3,6 +3,7 @@
 #include "fv/core/Frame.h"
 #include "fv/core/Geometry.h"
 #include "fv/core/remote/RemoteApi.h"
+#include "fv/ui/RemoteReply.h"
 #include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
@@ -13,7 +14,6 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -533,7 +533,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
 
     const auto reply = [this] {
         fv::remote::PluginResult out;
-        out.json = QJsonDocument(panel_->stateJson()).toJson(QJsonDocument::Compact).toStdString();
+        out.json = fv::ui::jsonText(panel_->stateJson());
         return out;
     };
     // Python: viewer.ccd_regions() -> the settings and each layer's layout.

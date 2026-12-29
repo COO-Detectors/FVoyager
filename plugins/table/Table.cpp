@@ -5,6 +5,7 @@
 #include "fv/core/Error.h"
 #include "fv/core/io/ImageFile.h"
 #include "fv/core/remote/RemoteApi.h"
+#include "fv/ui/RemoteReply.h"
 #include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
@@ -17,7 +18,6 @@
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -714,7 +714,7 @@ fv::remote::PluginResult Panel::get(const QJsonObject& params) const {
     json["masked"] = masked;
     json["strings"] = strings;
     json["lists"] = lists;
-    result.json = QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
+    result.json = fv::ui::jsonText(json);
     return result;
 }
 
@@ -745,8 +745,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         for (auto it = params.begin(); it != params.end(); ++it)
             if (it.key() != "entry") badRequest("unknown parameter '" + it.key().toStdString() + "'");
         const auto [reader, entry] = panel_->resolve(params);
-        return fv::remote::PluginResult{
-            QJsonDocument(panel_->infoJson(reader, entry)).toJson(QJsonDocument::Compact).toStdString(), {}};
+        return fv::remote::PluginResult{fv::ui::jsonText(panel_->infoJson(reader, entry)), {}};
     });
     host.addRemoteMethod("table", "get", [this](const QJsonObject& params) { return panel_->get(params); });
     // Python: viewer.show_table(entry) puts a table of the file shown in the panel.
@@ -756,8 +755,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         panel_->showEntry(entry);
         dock->show();
         dock->raise();
-        return fv::remote::PluginResult{
-            QJsonDocument(panel_->infoJson(reader, entry)).toJson(QJsonDocument::Compact).toStdString(), {}};
+        return fv::remote::PluginResult{fv::ui::jsonText(panel_->infoJson(reader, entry)), {}};
     });
 }
 

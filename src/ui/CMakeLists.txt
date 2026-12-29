@@ -20,6 +20,7 @@ add_library(fvui SHARED
   include/fv/ui/RoiPanel.h
   include/fv/ui/CurveList.h
   include/fv/ui/FitWidgets.h
+  include/fv/ui/RemoteReply.h
   include/fv/ui/PlotNavigator.h
   include/fv/ui/PlotRange.h
   include/fv/ui/SeriesPlot.h

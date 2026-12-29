@@ -6,6 +6,7 @@
 #include "fv/core/Metadata.h"
 #include "fv/ui/CanvasView.h"
 #include "fv/ui/ImageView.h"
+#include "fv/ui/RemoteReply.h"
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/plugin/PluginHost.h"
 
@@ -15,7 +16,6 @@
 #include <QDockWidget>
 #include <QHBoxLayout>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QPushButton>
 #include <QSpinBox>
@@ -131,12 +131,6 @@ fv::Metadata axesHeader(const Result& r, const QString& component) {
     m.append({"FFTSRCX0", std::to_string(r.x0), "frame x of the transformed area's first pixel"});
     m.append({"FFTSRCY0", std::to_string(r.y0), "frame y of the transformed area's first pixel"});
     return m;
-}
-
-fv::remote::LayerData vectorArray(const std::string& name, const std::vector<double>& values) {
-    dip::Image image({std::max<std::size_t>(values.size(), 1)}, 1, dip::DT_DFLOAT);
-    std::copy(values.begin(), values.end(), static_cast<double*>(image.Origin()));
-    return {name, image, {}, {}, {}};
 }
 
 } // namespace
@@ -896,17 +890,17 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         fv::remote::PluginResult out;
         const QJsonObject json = panel_->resultJson();   // computes if needed
         const Result& r = panel_->result();
-        out.json = QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
+        out.json = fv::ui::jsonText(json);
         if (!r.error.isEmpty()) return out;
         if (r.twoD) {
             out.arrays.push_back({"real", dip::Image(dip::Real(r.spectrum)).Copy(), {}, {}, {}});
             out.arrays.push_back({"imag", dip::Image(dip::Imaginary(r.spectrum)).Copy(), {}, {}, {}});
-            out.arrays.push_back(vectorArray("fx", fv::fftFrequencies(r.spectrum.Size(0))));
-            out.arrays.push_back(vectorArray("fy", fv::fftFrequencies(r.spectrum.Size(1))));
+            out.arrays.push_back(fv::ui::vectorArray("fx", fv::fftFrequencies(r.spectrum.Size(0))));
+            out.arrays.push_back(fv::ui::vectorArray("fy", fv::fftFrequencies(r.spectrum.Size(1))));
         } else {
-            out.arrays.push_back(vectorArray("real", r.series.real));
-            out.arrays.push_back(vectorArray("imag", r.series.imag));
-            out.arrays.push_back(vectorArray("frequency", r.series.frequency));
+            out.arrays.push_back(fv::ui::vectorArray("real", r.series.real));
+            out.arrays.push_back(fv::ui::vectorArray("imag", r.series.imag));
+            out.arrays.push_back(fv::ui::vectorArray("frequency", r.series.frequency));
         }
         return out;
     });
@@ -920,18 +914,18 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
             fv::remote::PluginResult out;
             const QJsonObject json = panel_->resultJson();   // computes if needed
             const Result& r = panel_->result();
-            out.json = QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
+            out.json = fv::ui::jsonText(json);
             if (!r.error.isEmpty()) return out;
             const bool psd = form == Form::Psd;
             if (!r.twoD) {
-                out.arrays.push_back(vectorArray("values", r.spectral.values));
-                out.arrays.push_back(vectorArray(psd ? "frequency" : "lag", r.spectral.axis));
+                out.arrays.push_back(fv::ui::vectorArray("values", r.spectral.values));
+                out.arrays.push_back(fv::ui::vectorArray(psd ? "frequency" : "lag", r.spectral.axis));
                 return out;
             }
             const dip::Image& v = r.estimate.values;
             out.arrays.push_back({"values", v, {}, {}, {}});
-            out.arrays.push_back(vectorArray(psd ? "fx" : "lag_x", psd ? fv::fftFrequencies(v.Size(0)) : fv::spectralLags(v.Size(0))));
-            out.arrays.push_back(vectorArray(psd ? "fy" : "lag_y", psd ? fv::fftFrequencies(v.Size(1)) : fv::spectralLags(v.Size(1))));
+            out.arrays.push_back(fv::ui::vectorArray(psd ? "fx" : "lag_x", psd ? fv::fftFrequencies(v.Size(0)) : fv::spectralLags(v.Size(0))));
+            out.arrays.push_back(fv::ui::vectorArray(psd ? "fy" : "lag_y", psd ? fv::fftFrequencies(v.Size(1)) : fv::spectralLags(v.Size(1))));
             return out;
         });
 }

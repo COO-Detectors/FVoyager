@@ -5,6 +5,7 @@
 #include "fv/ui/CurveList.h"
 #include "fv/ui/ImageView.h"
 #include "fv/ui/PlotNavigator.h"
+#include "fv/ui/RemoteReply.h"
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/TargetPicker.h"
 #include "fv/ui/plugin/PluginHost.h"
@@ -21,7 +22,6 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
@@ -85,15 +85,6 @@ std::optional<std::size_t> layerUnder(const fv::Frame& frame, const CutLine& l) 
 }
 
 QString reduceName(fv::ProfileReduce r) { return r == fv::ProfileReduce::Median ? "median" : "mean"; }
-
-/// Adds a 1-D array to a reply; empty ones are left out (images cannot be
-/// empty; the Python client fills them in).
-void addArray(fv::remote::PluginResult& result, const std::string& name, const std::vector<double>& values) {
-    if (values.empty()) return;
-    dip::Image image({values.size()}, 1, dip::DT_DFLOAT);
-    std::copy(values.begin(), values.end(), static_cast<double*>(image.Origin()));
-    result.arrays.push_back({name, image, {}, {}, {}});
-}
 
 bool contains(const std::vector<QString>& list, const QString& name) {
     return std::find(list.begin(), list.end(), name) != list.end();
@@ -1133,10 +1124,10 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
             QJsonArray copies;
             for (const Copy& c : l.copies) {
                 const std::string n = QStringLiteral("%1.copy%2").arg(l.name).arg(copies.size()).toStdString();
-                addArray(result, n + ".distance", c.profile.distance);
-                addArray(result, n + ".value", c.profile.value);
-                addArray(result, n + ".x", c.profile.x);
-                addArray(result, n + ".y", c.profile.y);
+                fv::ui::addArray(result, n + ".distance", c.profile.distance);
+                fv::ui::addArray(result, n + ".value", c.profile.value);
+                fv::ui::addArray(result, n + ".x", c.profile.x);
+                fv::ui::addArray(result, n + ".y", c.profile.y);
                 copies.append(QJsonObject{{"layer", c.layer ? c.name : c.under},
                                           {"target", c.target.isEmpty() ? l.target : c.target},
                                           {"closed", c.closed},
@@ -1164,17 +1155,15 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
                                      {"targets", QJsonArray::fromStringList({l.targets.begin(), l.targets.end()})},
                                      {"copies", copies}});
             const std::string n = l.name.toStdString();
-            addArray(result, n + ".distance", l.profile.distance);
-            addArray(result, n + ".value", l.profile.value);
-            addArray(result, n + ".x", l.profile.x);
-            addArray(result, n + ".y", l.profile.y);
+            fv::ui::addArray(result, n + ".distance", l.profile.distance);
+            fv::ui::addArray(result, n + ".value", l.profile.value);
+            fv::ui::addArray(result, n + ".x", l.profile.x);
+            fv::ui::addArray(result, n + ".y", l.profile.y);
         }
         const fv::ui::PluginHost& h = *host_;
-        result.json = QJsonDocument(QJsonObject{{"plane", static_cast<qint64>(h.plane())},
-                                                {"selected", model_.selected()},
-                                                {"lines", lines}})
-                          .toJson(QJsonDocument::Compact)
-                          .toStdString();
+        result.json = fv::ui::jsonText(QJsonObject{{"plane", static_cast<qint64>(h.plane())},
+                                                   {"selected", model_.selected()},
+                                                   {"lines", lines}});
         return result;
     });
 }

@@ -8,6 +8,7 @@
 #include "fv/ui/CurveList.h"
 #include "fv/ui/ImageView.h"
 #include "fv/ui/PlotNavigator.h"
+#include "fv/ui/RemoteReply.h"
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/TargetPicker.h"
 #include "fv/ui/plugin/PluginHost.h"
@@ -22,7 +23,6 @@
 #include <QDoubleValidator>
 #include <QHBoxLayout>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -38,7 +38,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <stdexcept>
 #include <tuple>
@@ -106,15 +105,6 @@ bool sameSpec(const std::optional<fv::CommonBins>& a, const std::optional<fv::Co
     if (!a || !b) return !a && !b;
     return a->spec.low == b->spec.low && a->spec.high == b->spec.high && a->spec.bins.rule == b->spec.bins.rule &&
            a->spec.bins.count == b->spec.bins.count && a->spec.bins.width == b->spec.bins.width;
-}
-
-/// Adds a 1-D array to a reply; empty ones are left out (images cannot be
-/// empty; the Python client fills them in).
-void addArray(fv::remote::PluginResult& result, const std::string& name, const std::vector<double>& values) {
-    if (values.empty()) return;
-    dip::Image image({values.size()}, 1, dip::DT_DFLOAT);
-    std::copy(values.begin(), values.end(), static_cast<double*>(image.Origin()));
-    result.arrays.push_back({name, image, {}, {}, {}});
 }
 
 double number(const QJsonValue& v, const char* key) {
@@ -1778,11 +1768,11 @@ fv::remote::PluginResult Panel::fitAllRemote(const QJsonObject& params) {
                         {"error", f.error}};
         if (f.fit) {
             row["fit"] = fitJson(*f.fit);
-            addArray(result, "fit_covariance:" + std::to_string(rows.size()), f.fit->covariance);
+            fv::ui::addArray(result, "fit_covariance:" + std::to_string(rows.size()), f.fit->covariance);
         }
         rows.append(row);
     }
-    result.json = QJsonDocument(QJsonObject{{"fits", rows}}).toJson(QJsonDocument::Compact).toStdString();
+    result.json = fv::ui::jsonText(QJsonObject{{"fits", rows}});
     return result;
 }
 
@@ -2182,9 +2172,9 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         fv::remote::PluginResult result;
         const QJsonObject json = panel_->resultJson();   // computes if needed
         const fv::ValueHistogram& h = panel_->result().histogram;
-        result.json = QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
-        addArray(result, "edges", h.edges);
-        addArray(result, "counts", h.counts);
+        result.json = fv::ui::jsonText(json);
+        fv::ui::addArray(result, "edges", h.edges);
+        fv::ui::addArray(result, "counts", h.counts);
         // Each fit shown: its curve as counts per bin, and its covariance.
         if (!h.counts.empty() && !h.cumulative) {
             const double width = (h.edges.back() - h.edges.front()) / static_cast<double>(h.counts.size());
@@ -2196,9 +2186,9 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
                     x.push_back(curve.at(i));
                     y.push_back(curve.values[i]);
                 }
-                addArray(result, "fit_x" + suffix, x);
-                addArray(result, "fit_y" + suffix, y);
-                addArray(result, "fit_covariance" + suffix, fit.covariance);
+                fv::ui::addArray(result, "fit_x" + suffix, x);
+                fv::ui::addArray(result, "fit_y" + suffix, y);
+                fv::ui::addArray(result, "fit_covariance" + suffix, fit.covariance);
             };
             if (panel_->fitShown() && panel_->fitResult()) add(*panel_->fitResult(), {});
             int index = 0;
@@ -2218,7 +2208,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     // Python: viewer.fit_models() -> the models and their parameters.
     host.addRemoteMethod("histogram", "models", [](const QJsonObject&) {
         fv::remote::PluginResult result;
-        result.json = QJsonDocument(modelsJson()).toJson(QJsonDocument::Compact).toStdString();
+        result.json = fv::ui::jsonText(modelsJson());
         return result;
     });
 }
