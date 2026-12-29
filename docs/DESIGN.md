@@ -26,7 +26,7 @@ Status (2026-12-27), by milestone (§11):
   layer its readout and saves the current settings as a profile; files on
   a server and Python's `profile=` get the same. The DEIMOS DTU science
   CCDs are the first profile, tried on a real exposure. Left: the plugin
-  parts and instrument plugins.
+  parts (instrument plugins wait until after 1.0).
 - **Under way:** milestone 7, large files. The file cache, loading in the
   background, mosaics that fill in as they are read, and partial
   reads in the viewer are written; partial reads on the server are next.
@@ -658,7 +658,9 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
    core.file_load); (b) the server, what it sends back, Image ▸ Profile
    and Python. (Written: see "As written (step 6)".)
 7. Instrument plugins registering layout providers, section syntaxes,
-   groupers and profiles. (Not started.)
+   groupers and profiles. (Not started; after 1.0, decided 2026-12-29: the
+   main need for them now, correcting values, is met by a profile's
+   expression.)
 
 As written (step 6):
 - `OpenFileRequest` carries the viewer's library as TOML texts
@@ -3046,8 +3048,33 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
       (`SourceRef`); the window's look is captured once
       (`captureShownLook`) and only the last one is shown.
 - On Windows plugins must be built with the same compiler, Qt and DIPlib as
-  the application. The SDK is not yet exported as a CMake package for
-  out-of-tree plugins (see §12).
+  the application.
+- **The SDK as a CMake package** (written 2026-12-29; `cmake/FVSdk.cmake`):
+  `find_package(FVoyager)` gives plugins built elsewhere `fv::ui`, `fv::core`
+  and `fv_add_plugin()`, as in this tree. `examples/plugin` is a small one to
+  start from.
+  - *A component of its own,* `Development`, left out of a plain install: the
+    packages are made from one, and their users have no need of headers. The
+    macOS bundle has no SDK, since files added to it would break its
+    signature; there, `FV_MACOS_BUNDLE=OFF`.
+  - *One helper:* `fv_add_plugin()` and `fv_stamp_plugin()` are in
+    `cmake/FVoyagerPlugin.cmake`, which this tree includes and the package
+    installs, so both build and stamp plugins the same way. The package's
+    config holds the interface and the version to stamp.
+  - *Checked when configuring:* another DIPlib or Qwt version than the
+    viewer was built with is refused, as the stamp only repeats what the
+    package says and such a plugin would load, and might crash. Another
+    compiler gives a warning.
+  - *Every public header is installed* but `ConfigCli.h`, which needs CLI11.
+    So plugins can use `CanvasView` and `ImageView`, which `PluginHost` hands
+    out, but these stay outside the promised surface
+    (`tools/plugin_surface.h`): they follow what the canvas needs.
+  - *Tested* by `sdk.plugin`: installs the build, builds the example and
+    `tools/plugin_surface.h` against that alone, and has the installed viewer
+    load the example, from `$FV_PLUGIN_PATH` and from its plugins' folder.
+  - *Open:* a folder of the user's own for plugins, as a Flatpak or a system
+    install cannot be written to; an SDK for the packages, which need the same
+    Qt, Qwt and DIPlib as they carry.
 - **Compatibility** (asked for 2026-12-26). From 1.0 on, the source of a
   plugin written for one version compiles with every later one of the same
   major version: the API grows, but nothing in it is removed or changed. This
@@ -3065,9 +3092,6 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     field changes a size they were compiled with.
   - Until then the loader refuses a plugin built against another interface
     ("Built for this viewer", above).
-  - *Open:* external plugins need the headers and a CMake package installed.
-    `CanvasView` and `ImageView`, which `PluginHost` hands out, are not in the
-    surface; decide that when the package is made.
 
 ## 8. Remote API
 
@@ -4047,10 +4071,11 @@ src/server/           fvoyager-server (headless, fvcore only)
 plugins/              cutline, histogram, fft, table, plot, overscan, spacenav, ccdregions, split, archon
 profiles/             shipped instrument profiles (TOML)
 python/src/fvoyager/  Python client package (tests, tools, examples beside it)
+examples/plugin/      a plugin built outside the tree, with the installed SDK
 tests/                ctest tests, fvoyager-test-server
 ```
 Planned and not there yet: the processing graph and the embedded Python
-console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
+console (fvcore/fvui), a node editor, and instrument plugins (after 1.0).
 
 ## 11. Milestones
 
@@ -4097,8 +4122,8 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    (`io::unreadableHeaderSections`). *(Profiles steps 1–3, 5 and 6
    written: the format, the library, placement and world coordinates, the
    window, several files at once, and files on a server with Python's
-   `profile=`. Left: the plugin parts, instrument plugins (§3, steps 4
-   and 7), and saving mosaic definitions.)*
+   `profile=`. Left: the plugin parts (§3, step 4) and saving mosaic
+   definitions; instrument plugins (step 7) after 1.0.)*
 7. Tile pyramid for local files, a file cache, background loading and
    partial reads, so large mosaics (ZTF, DEIMOS at full resolution) stay
    interactive. *(Formerly "3c", then 6. The pyramid came with milestone
@@ -4136,26 +4161,27 @@ For 1.0 (each is described in §12 unless another section is named):
   histogram (written, 2026-12-28); splitting an image into its
   outputs (by a grid or a profile: written, 2026-12-28; not yet tried on
   a real file); fits of y against x by a model or a formula (one series at a
-  time; written, 2026-12-28); histograms of a table column, with the same
-  fits (added 2026-12-29);
-  what is left of instrument profiles: the plugin parts and instrument
-  plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
-  mosaic definitions.
+  time; written, 2026-12-28);
+  what is left of instrument profiles: the plugin parts (§3, step 4),
+  *Open Whole Exposure* on a server, and saved mosaic definitions.
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
   and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
   keyboard shortcuts; the overview panel; image moments; the interface in
   other languages (i18n).
-- *For others to build on:* the plugin SDK as a CMake package, with a way for
-  a plugin to hand over a table (added 2026-12-29); CURVE for
+- *For others to build on:* the plugin SDK as a CMake package (§7; written,
+  2026-12-29), and a way for a plugin to hand over a table (added 2026-12-29);
+  CURVE for
   direct remote connections (§8); the compatibility checks within a major
   version, which start with 1.0.
 
 After 1.0, in a 1.x release or 2.0 (not decided): the gain and photon
 transfer plugin (2026-12-28: for now better done by external batch tools,
-whose results can be plotted and fitted here as tables); Image Math on
-histograms, cut lines and table columns (§12); radial cut lines;
+whose results can be plotted and fitted here as tables); instrument plugins
+(§3, step 7; 2026-12-29: a profile's expression meets the main need for now);
+histograms of a table column, with the same fits (§12; 2026-12-29); Image Math
+on histograms, cut lines and table columns (§12); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
 and S3, xrootd and the Keck Observatory Archive; and an MCP server, so that
@@ -4836,13 +4862,14 @@ Steps:
       row in the Plot panel gives the charge transfer inefficiency; choosing
       single-pixel events only gives the narrowest peaks. Rows and marks on
       the image should select each other.
-    - *Needed from the viewer first (both for 1.0, decided 2026-12-29):*
-      - A plugin can hand over images and series but not a table.
+    - *Needed from the viewer:*
+      - First, for 1.0: a plugin can hand over images and series but not a table.
         `fv::TableReader` can be implemented over memory, so what is missing
         is a way to give one to the Table panel, to the exports and to
-        Python. To be designed with the SDK package.
-      - The Histogram panel takes only images and ROIs. It and its fits
-        should take a numeric table column too, from a file or a plugin.
+        Python.
+      - Later, after 1.0: the Histogram panel takes only images and ROIs. It
+        and its fits should take a numeric table column too, from a file or a
+        plugin. Until then the charge can be binned and fitted in Python.
     - *DIPlib's limits:* its median filter takes no mask, so blank pixels
       need filling first, and the median of good pixels only needs code of
       its own.
@@ -5275,8 +5302,8 @@ Steps:
     condition holds). Builds on several views in one window and the
     layer list; rendering would move toward the GPU (OpenGL or QRhi) for
     speed. Exporting the composite follows the rendered-image export.
-- Plugins: export the SDK as a CMake package (`find_package(FVoyager)`) for
-  out-of-tree plugins; cut-line drawing/editing from Python. (Saving
+- Plugins: tables handed over by plugins; a folder of the user's own for
+  plugins; cut-line drawing/editing from Python. (Saving
   plugin settings between runs: designed in §5, Settings and memory
   between runs.)
 - Image Math (§7, written): fetching whole frames of a server's targets to
@@ -5292,8 +5319,8 @@ Steps:
 - Auto levels (§5): for a remote layer, an ROI or box uses its overview
   rather than the most detailed level already loaded.
 - Trimming: saving trimmed data.
-- Instrument profiles (§3; steps 4 and 7 left: the plugin parts and
-  instrument plugins; *Open Whole Exposure* on a server), and their open
+- Instrument profiles (§3; step 4 left, the plugin parts, and *Open Whole
+  Exposure* on a server; step 7, instrument plugins, after 1.0), and their open
   questions: the DEIMOS DTU focus CCDs, display defaults, an editor,
   tilted detectors.
 - Several views in one window (§5, written): restoring the views between

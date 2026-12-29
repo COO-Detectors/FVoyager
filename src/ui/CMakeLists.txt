@@ -76,7 +76,7 @@ generate_export_header(fvui
 target_include_directories(fvui PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<BUILD_INTERFACE:${FV_UI_GENERATED_INCLUDE}>"
-  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/fvoyager>")
 
 target_compile_definitions(fvui PRIVATE FV_PLUGIN_RELATIVE_DIRS="${FV_PLUGIN_RELATIVE_DIRS}")
 
@@ -88,10 +88,14 @@ target_link_libraries(fvui
   PUBLIC
     fv::core
     Qt6::Widgets
-    fv::qwt
+    # Installed, the target cmake/FVoyagerConfig.cmake.in makes: Qwt's own
+    # name depends on where it came from.
+    "$<BUILD_INTERFACE:fv::qwt>"
+    "$<INSTALL_INTERFACE:FVoyager::Qwt>"
   PRIVATE
     fv::warnings)
 
-install(TARGETS fvui
+install(TARGETS fvui EXPORT FVoyagerTargets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development EXCLUDE_FROM_ALL)   # Windows' import library

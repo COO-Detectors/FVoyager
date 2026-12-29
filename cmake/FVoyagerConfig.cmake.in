@@ -1,0 +1,64 @@
+# find_package(FVoyager): what plugins are built with
+# (docs/developer/plugins.md).
+#
+#   fv::ui, fv::core                the libraries, with Qt, Qwt and DIPlib
+#   fv_add_plugin()                 builds a plugin (FVoyagerPlugin.cmake)
+#   FVoyager_FULL_VERSION           the version, e.g. 0.1.0.post3+gabc1234
+#   FV_PLUGIN_INSTALL_DIR           where this FVoyager looks for plugins,
+#                                   relative to its prefix
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+set(FVoyager_FULL_VERSION "@FV_VERSION@")
+set(FV_VERSION "${FVoyager_FULL_VERSION}")
+set(FV_PLUGIN_INTERFACE "@FV_PLUGIN_INTERFACE@")
+
+find_dependency(Qt6 6.4 COMPONENTS Core Gui Widgets)
+
+# FVoyager may have installed its own DIPlib beside itself.
+list(APPEND CMAKE_PREFIX_PATH "${PACKAGE_PREFIX_DIR}")
+find_dependency(DIPlib CONFIG)
+list(POP_BACK CMAKE_PREFIX_PATH)
+
+# Qwt brings no CMake package, but for Conan's: FindQwt.cmake is here.
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
+find_dependency(Qwt)
+list(POP_BACK CMAKE_MODULE_PATH)
+if(NOT TARGET FVoyager::Qwt)
+  add_library(FVoyager::Qwt INTERFACE IMPORTED)
+  if(TARGET Qwt::Qwt)
+    target_link_libraries(FVoyager::Qwt INTERFACE Qwt::Qwt)
+  else()
+    target_link_libraries(FVoyager::Qwt INTERFACE qwt::qwt)
+  endif()
+endif()
+
+# The viewer checks a plugin's stamp, not what it really links. So another
+# version of a library whose types cross between them is refused here: it
+# would load, and might crash.
+foreach(fv_lib IN ITEMS "DIPlib;@FV_SDK_DIPLIB_VERSION@" "Qwt;@Qwt_VERSION@")
+  list(GET fv_lib 0 fv_name)
+  list(GET fv_lib 1 fv_wanted)
+  if(NOT "${${fv_name}_VERSION}" VERSION_EQUAL "${fv_wanted}")
+    set(FVoyager_FOUND FALSE)
+    set(FVoyager_NOT_FOUND_MESSAGE
+      "FVoyager ${FVoyager_FULL_VERSION} was built with ${fv_name} ${fv_wanted}, but ${fv_name} ${${fv_name}_VERSION} was found.")
+    return()
+  endif()
+endforeach()
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "@CMAKE_CXX_COMPILER_ID@")
+  message(WARNING "FVoyager was built with @CMAKE_CXX_COMPILER_ID@; a plugin built with "
+                  "${CMAKE_CXX_COMPILER_ID} may not load, or may crash the viewer.")
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/FVoyagerTargets.cmake")
+
+# Built plugins go to one folder, for $FV_PLUGIN_PATH.
+if(NOT DEFINED FV_PLUGIN_BUILD_DIR)
+  set(FV_PLUGIN_BUILD_DIR "${CMAKE_BINARY_DIR}/plugins")
+endif()
+if(NOT DEFINED FV_PLUGIN_INSTALL_DIR)
+  set(FV_PLUGIN_INSTALL_DIR "@FV_PLUGIN_INSTALL_DIR@")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/FVoyagerPlugin.cmake")

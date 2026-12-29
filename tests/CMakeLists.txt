@@ -325,6 +325,18 @@ if(FV_BUILD_VIEWER)
       PASS_REGULAR_EXPRESSION "${_fv_all_loaded}"
       FAIL_REGULAR_EXPRESSION "FAILED")
   endif()
+
+  # A plugin built outside this tree, against an install of it (cmake/FVSdk.cmake;
+  # the macOS bundle has no SDK).
+  if(NOT FV_APP_BUNDLE)
+    add_test(NAME sdk.plugin COMMAND "${CMAKE_COMMAND}"
+      -D "SOURCE=${PROJECT_SOURCE_DIR}" -D "BUILD=${PROJECT_BINARY_DIR}" -D "WORK=${CMAKE_CURRENT_BINARY_DIR}/sdk"
+      -D "CONFIG=$<CONFIG>" -D "BINDIR=${CMAKE_INSTALL_BINDIR}" -D "CXX=${CMAKE_CXX_COMPILER}"
+      -D "GENERATOR=${CMAKE_GENERATOR}" -D "PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+      -D "TOOLCHAIN=${CMAKE_TOOLCHAIN_FILE}" -D "PREFIX_PATH=${CMAKE_PREFIX_PATH}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/check_sdk.cmake")
+    set_tests_properties(sdk.plugin PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endif()
 endif()
 
 add_executable(test_profile test_profile.cpp testing.h)

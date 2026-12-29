@@ -5,8 +5,8 @@ that implements `fv::ui::Plugin`. FVoyager loads every plugin it finds at
 start-up; in `initialize()` the plugin adds what it offers through the
 `fv::ui::PluginHost` it is given: docks, menu and toolbar actions, canvas
 tools, regions, targets, data series and methods for the Python API. The
-bundled plugins in `plugins/` are complete examples; `plugins/histogram` is
-a small one.
+bundled plugins in `plugins/` are complete examples, and `examples/plugin` is
+a small one to start from.
 
 ## The class and its metadata
 
@@ -38,15 +38,63 @@ Help ▸ Plugins… and `fvoyager --list-plugins` show why.
 
 ## Building
 
-Inside the FVoyager tree, `cmake/FVPlugins.cmake` provides a helper that
-builds the library, links it to `fv::ui` and installs it with the others:
+A plugin is built against an installed FVoyager, which it finds as a CMake
+package:
 
 ```cmake
+cmake_minimum_required(VERSION 3.25)
+project(MyPlugin LANGUAGES CXX)
+
+find_package(FVoyager REQUIRED)
+
 fv_add_plugin(myplugin SOURCES MyPlugin.h MyPlugin.cpp myplugin.json)
 ```
 
-Plugins must be built against the same FVoyager, Qt and compiler as the
-viewer.
+`fv_add_plugin()` builds the library, links it to `fv::ui` (which brings
+`fv::core`, Qt, Qwt and DIPlib) and installs it where the viewer looks. Other
+libraries go after `LIBRARIES`. The target is `fvplugin_myplugin`, for
+anything else you want to set on it. Plugins in FVoyager's own tree are built
+by the same call.
+
+### Installing the SDK
+
+The headers and the CMake package are a component of their own,
+`Development`, which a plain install leaves out. From a
+[build of FVoyager](../BUILDING.md), with a folder of your choice:
+
+```bash
+cmake --install build/linux-release --prefix ~/fvoyager
+```
+
+```bash
+cmake --install build/linux-release --prefix ~/fvoyager --component Development
+```
+
+The packages (Flatpak, Windows, macOS) do not contain it, and plugins built with
+another FVoyager do not load in them. On macOS, configure FVoyager with
+`-DFV_MACOS_BUNDLE=OFF`: the application bundle has no place for the SDK.
+
+### Trying the example
+
+```bash
+cmake -S examples/plugin -B build/example -DCMAKE_PREFIX_PATH=$HOME/fvoyager
+```
+
+```bash
+cmake --build build/example
+```
+
+```bash
+FV_PLUGIN_PATH=$PWD/build/example/plugins ~/fvoyager/bin/fvoyager --list-plugins
+```
+
+Built plugins are in `plugins/` of the build folder (`plugins/Release` with
+Visual Studio). `cmake --install build/example --prefix ~/fvoyager` puts the
+plugin with the bundled ones, and the viewer then finds it by itself.
+
+Plugins must be built with the same Qt, Qwt, DIPlib and compiler as the viewer.
+`find_package(FVoyager)` stops if it finds another version of DIPlib or Qwt,
+and warns about another compiler; Qt refuses a plugin built with a newer Qt.
 
 ### Built for this FVoyager
 
@@ -75,8 +123,9 @@ to the plugin API, but not removed or changed. Until 1.0 anything may change.
 
 - **What counts** as the plugin API is listed in `tools/plugin_surface.h`: the
   plugin SDK, `SeriesPlot`, and the core types in the
-  [core API reference](core-api.md). Other headers may change at any time, and
-  so may the parts of `PluginHost` that only the viewer calls.
+  [core API reference](core-api.md). Other headers are installed too, and may
+  change at any time (`CanvasView.h` and `ImageView.h` among them), as may the
+  parts of `PluginHost` that only the viewer calls.
 - **A built plugin** still has to be rebuilt for each FVoyager version, even
   when its source needs no change; the viewer refuses it when the
   [interface](#built-for-this-fvoyager) differs. Keeping built plugins working
