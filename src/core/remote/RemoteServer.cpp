@@ -191,6 +191,21 @@ Outgoing makeInternalError(const Envelope& env, std::uint64_t id, const std::exc
     return makeReply(env, reply);
 }
 
+/// The reply to a request that threw; call it in a catch block.
+Outgoing makeCaughtError(const Envelope& env, std::uint64_t id) {
+    try {
+        throw;
+    } catch (const RemoteError& e) {
+        if (e.reportable()) return makeInternalError(env, id, e);
+        return makeError(env, id, toPb(e.code()), e.what());
+    } catch (const ArrayError& e) {
+        return makeError(env, id, fvpb::Error::UNSUPPORTED, e.what());
+    } catch (const std::exception& e) {
+        if (!isReportable(e)) return makeError(env, id, fvpb::Error::BAD_REQUEST, e.what());
+        return makeInternalError(env, id, e);
+    }
+}
+
 // State shared with tasks queued on the host thread; may outlive the server.
 struct Shared {
     zmq::context_t context;
@@ -251,6 +266,7 @@ struct RemoteServer::Impl {
 
     void run();
     void handleCommand();
+    void serve(const Envelope& env, const fvpb::Request& req, std::vector<zmq::message_t>& frames, std::size_t body);
     void drainData();
     void startShow(const std::string& target);
     void flushOutbox();
@@ -277,14 +293,8 @@ struct RemoteServer::Impl {
                 std::vector<zmq::message_t> buffers;
                 fn(reply, buffers);
                 return makeReply(env, reply, std::move(buffers));
-            } catch (const RemoteError& e) {
-                if (e.reportable()) return makeInternalError(env, id, e);
-                return makeError(env, id, toPb(e.code()), e.what());
-            } catch (const ArrayError& e) {
-                return makeError(env, id, fvpb::Error::UNSUPPORTED, e.what());
-            } catch (const std::exception& e) {
-                if (!isReportable(e)) return makeError(env, id, fvpb::Error::BAD_REQUEST, e.what());
-                return makeInternalError(env, id, e);
+            } catch (const std::exception&) {
+                return makeCaughtError(env, id);
             }
         });
     }
@@ -463,7 +473,18 @@ void RemoteServer::Impl::handleCommand() {
         }
 
         env.request = requestName(req);
-        RemoteApi* a = &api;
+        serve(env, req, frames, body);
+    }
+}
+
+/// Answers one request, whose message is frames[body]. Nothing wrong with a
+/// request may end this thread, and with it the program: what is thrown
+/// while reading it is told to its sender.
+void RemoteServer::Impl::serve(const Envelope& env, const fvpb::Request& req, std::vector<zmq::message_t>& frames,
+                               std::size_t body) {
+    const std::uint64_t id = req.id();
+    RemoteApi* a = &api;
+    try {
         switch (req.body_case()) {
         case fvpb::Request::kHello: {
             fvpb::Reply reply;
@@ -507,13 +528,7 @@ void RemoteServer::Impl::handleCommand() {
             break;
         }
         case fvpb::Request::kShow: {
-            ShowCommand cmd;
-            try {
-                cmd = decodeShow(req.show(), frames, body + 1);
-            } catch (const RemoteError& e) {
-                sendNow(makeError(env, id, toPb(e.code()), e.what()));
-                break;
-            }
+            ShowCommand cmd = decodeShow(req.show(), frames, body + 1);
             hostCall(env, id, [a, cmd = std::move(cmd)](fvpb::Reply& r, std::vector<zmq::message_t>&) mutable {
                 a->show(std::move(cmd));
                 r.mutable_ack();
@@ -640,12 +655,7 @@ void RemoteServer::Impl::handleCommand() {
         case fvpb::Request::kSetFrameSettings: {
             FrameSettingsCommand cmd;
             cmd.target = req.set_frame_settings().target();
-            try {
-                cmd.settings = fromPb(req.set_frame_settings().settings());
-            } catch (const RemoteError& e) {
-                sendNow(makeError(env, id, toPb(e.code()), e.what()));
-                break;
-            }
+            cmd.settings = fromPb(req.set_frame_settings().settings());
             hostCall(env, id, [a, cmd](fvpb::Reply& r, std::vector<zmq::message_t>&) {
                 a->setFrameSettings(cmd);
                 toPb(a->frameSettings(cmd.target), r.mutable_frame_settings());
@@ -839,6 +849,10 @@ void RemoteServer::Impl::handleCommand() {
             sendNow(makeError(env, id, fvpb::Error::UNSUPPORTED, "unknown request"));
             break;
         }
+    } catch (const zmq::error_t&) {
+        throw;   // the socket, not the request: for run()
+    } catch (const std::exception&) {
+        sendNow(makeCaughtError(env, id));
     }
 }
 
@@ -873,8 +887,9 @@ void RemoteServer::Impl::startShow(const std::string& target) {
     ShowCommand cmd;
     try {
         cmd = decodeShow(pending.request.show(), pending.frames, 1);
-    } catch (const RemoteError&) {
-        ++rejected;
+    } catch (const std::exception& e) {
+        ++rejected;   // nobody to tell, as below
+        if (isReportable(e)) notifyInternalError({className(e), e.what(), "show", fv::version()});
         return;
     }
     inflight.insert(target);
