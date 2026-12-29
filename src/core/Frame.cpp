@@ -3,6 +3,8 @@
 #include "fv/core/FrameServer.h"
 #include "fv/core/TileSource.h"
 
+#include "RegionGeometry.h"
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -49,39 +51,19 @@ Region transformed(Region region, const Affine2D& t) {
         region.yMax = mapped.yMax;
         return region;
     }
-    // A direction `angle` degrees from +x through t's linear part: its new
-    // angle, and how much a unit length along it grows.
-    constexpr double degree = 3.14159265358979323846 / 180.0;
-    const auto direction = [&t](double angle) {
-        const double ux = std::cos(angle * degree), uy = std::sin(angle * degree);
-        const double vx = t.a * ux + t.b * uy, vy = t.c * ux + t.d * uy;
-        return std::pair{std::atan2(vy, vx) / degree, std::hypot(vx, vy)};
-    };
+    using detail::kDegree;
+    using detail::mapDirection;
     const auto mapPoint = [&t](double& x, double& y) { std::tie(x, y) = t.apply(x, y); };
     switch (region.shape) {
-    case RegionShape::Rectangle: {   // rotated: centre, sides and angle
-        double mx = (region.xMin + region.xMax) / 2.0, my = (region.yMin + region.yMax) / 2.0;
-        mapPoint(mx, my);
-        const auto [angle, alongX] = direction(region.angle);
-        const double alongY = direction(region.angle + 90.0).second;
-        const double w = region.width() * alongX, h = region.height() * alongY;
-        region.xMin = mx - w / 2.0;
-        region.xMax = mx + w / 2.0;
-        region.yMin = my - h / 2.0;
-        region.yMax = my + h / 2.0;
-        region.cx = mx;
-        region.cy = my;
-        region.angle = angle;
-        return region;
-    }
+    case RegionShape::Rectangle: return detail::mapBox(std::move(region), t);   // rotated
     case RegionShape::Circle:
         mapPoint(region.cx, region.cy);
         region.rx = region.ry = region.rx * std::sqrt(std::abs(t.determinant()));
         break;
     case RegionShape::Ellipse: {   // exact for turns, flips and even scales; sheared, approximate
         mapPoint(region.cx, region.cy);
-        const auto [angle, alongX] = direction(region.angle);
-        region.ry *= direction(region.angle + 90.0).second;
+        const auto [angle, alongX] = mapDirection(t, region.angle);
+        region.ry *= mapDirection(t, region.angle + 90.0).second;
         region.rx *= alongX;
         region.angle = angle;
         break;
@@ -93,15 +75,15 @@ Region transformed(Region region, const Affine2D& t) {
     case RegionShape::Point: mapPoint(region.cx, region.cy); break;
     case RegionShape::Text:
         mapPoint(region.cx, region.cy);
-        region.angle = direction(region.angle).first;
+        region.angle = mapDirection(t, region.angle).first;
         break;
     case RegionShape::Vector: {
-        const double c = std::cos(region.angle * degree), s = std::sin(region.angle * degree);
+        const double c = std::cos(region.angle * kDegree), s = std::sin(region.angle * kDegree);
         double ex = region.cx + region.rx * c, ey = region.cy + region.rx * s;
         mapPoint(region.cx, region.cy);
         mapPoint(ex, ey);
         region.rx = std::hypot(ex - region.cx, ey - region.cy);
-        region.angle = std::atan2(ey - region.cy, ex - region.cx) / degree;
+        region.angle = std::atan2(ey - region.cy, ex - region.cx) / kDegree;
         break;
     }
     }

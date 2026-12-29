@@ -1,6 +1,8 @@
 #include "fv/core/Ds9Regions.h"
 
 #include "ParseNumber.h"
+#include "RegionGeometry.h"
+#include "Text.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/Wcs.h"
 #include "fv/core/World.h"
@@ -20,13 +22,9 @@ namespace fv {
 
 namespace {
 
-constexpr double kDegree = 3.14159265358979323846 / 180.0;
+using detail::lower;
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
+using detail::kDegree;
 
 std::string_view trim(std::string_view s) {
     while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
@@ -291,27 +289,10 @@ double pixelsPerDegree(const Affine2D& t) { return std::sqrt(std::abs(t.determin
 
 // --- geometry -------------------------------------------------------------------------
 
-/// A rectangle mapped through `t` as a box: centre, sides and angle, so an
-/// unrotated box under a rotation turns rather than growing to its
-/// bounding box. Other shapes go through transformed().
+/// A rectangle mapped as a box (detail::mapBox); other shapes go through
+/// transformed().
 Region mapRegion(Region r, const Affine2D& t) {
-    if (r.shape != RegionShape::Rectangle) return transformed(std::move(r), t);
-    const auto direction = [&t](double angle) {
-        const double ux = std::cos(angle * kDegree), uy = std::sin(angle * kDegree);
-        const double vx = t.a * ux + t.b * uy, vy = t.c * ux + t.d * uy;
-        return std::pair{std::atan2(vy, vx) / kDegree, std::hypot(vx, vy)};
-    };
-    auto [mx, my] = t.apply((r.xMin + r.xMax) / 2.0, (r.yMin + r.yMax) / 2.0);
-    const auto [angle, alongX] = direction(r.angle);
-    const double w = r.width() * alongX, h = r.height() * direction(r.angle + 90.0).second;
-    r.xMin = mx - w / 2.0;
-    r.xMax = mx + w / 2.0;
-    r.yMin = my - h / 2.0;
-    r.yMax = my + h / 2.0;
-    r.cx = mx;
-    r.cy = my;
-    r.angle = angle;
-    return r;
+    return r.shape == RegionShape::Rectangle ? detail::mapBox(std::move(r), t) : transformed(std::move(r), t);
 }
 
 /// A box turned by a multiple of 90° (to rounding) as an unrotated one, so

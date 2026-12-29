@@ -10,6 +10,7 @@
 #include <CLI/CLI.hpp>
 
 #include <iostream>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,8 +27,7 @@ struct CliOptions {
         std::string key;
         std::string text;
     };
-    std::vector<Mapped*> mapped;
-    std::vector<std::unique_ptr<Mapped>> storage;
+    std::vector<std::unique_ptr<Mapped>> mapped;   ///< each stays put: CLI11 writes to its text
 };
 
 /// Adds --config, --set and --print-config. handleParseError() puts the
@@ -40,7 +40,6 @@ inline void addConfigOptions(CLI::App& app, CliOptions& o, const Config& config)
         ->type_name("KEY=VALUE")
         ->allow_extra_args(false);
     app.add_flag("--print-config", o.printConfig, "print every key's value and where it came from, and exit");
-    (void)config;
 }
 
 /// For a CLI::ParseError from app.parse(): prints help (with the
@@ -60,8 +59,7 @@ inline CLI::Option* addKeyOption(CLI::App& app, CliOptions& o, const std::string
     auto m = std::make_unique<CliOptions::Mapped>();
     m->key = key;
     m->option = app.add_option(flag, m->text, help + " (key " + key + ")")->type_name(typeName);
-    o.mapped.push_back(m.get());
-    o.storage.push_back(std::move(m));
+    o.mapped.push_back(std::move(m));
     return o.mapped.back()->option;
 }
 
@@ -71,7 +69,7 @@ inline CLI::Option* addKeyOption(CLI::App& app, CliOptions& o, const std::string
 inline bool loadConfig(Config& config, const CliOptions& o, const Locations& locations = Locations::platform()) {
     config.load(locations, o.configFile);
     bool ok = true;
-    for (const CliOptions::Mapped* m : o.mapped)
+    for (const auto& m : o.mapped)
         if (m->option->count()) ok = config.setFromCommandLine(m->key, m->text, m->option->get_name()) && ok;
     for (const std::string& s : o.sets) {
         const std::size_t eq = s.find('=');

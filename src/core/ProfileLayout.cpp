@@ -58,6 +58,42 @@ std::array<long long, 2> twoInts(const QJsonObject& o, const char* key, std::arr
     return {static_cast<long long>(a[0].toDouble()), static_cast<long long>(a[1].toDouble())};
 }
 
+/// Fails if `o` has a setting that is not among `known`.
+void checkSettings(const QJsonObject& o, const QStringList& known, const std::string& where) {
+    for (auto it = o.begin(); it != o.end(); ++it)
+        if (!known.contains(it.key()))
+            fail(where, "unknown setting \"" + it.key().toStdString() + "\" (" + known.join(qs(", ")).toStdString() + ")");
+}
+
+/// The profile's table `key`, whose settings are all among `known`; nullopt
+/// if there is none.
+std::optional<QJsonObject> section(const Profile& profile, const char* key, const QStringList& known) {
+    const QJsonValue v = profile.data().value(qs(key));
+    if (v.isUndefined()) return std::nullopt;
+    const std::string where = profile.id() + ": " + key;
+    if (!v.isObject()) fail(where, "must be a table");
+    const QJsonObject o = v.toObject();
+    checkSettings(o, known, where);
+    return o;
+}
+
+/// Whether `from`'s fast_axis is y; `otherwise` if it names none.
+bool fastAxisIsY(const QJsonObject& from, bool otherwise, const std::string& where) {
+    const QJsonValue given = from.value(qs("fast_axis"));
+    if (given.isUndefined()) return otherwise;
+    const QString axis = given.toString().trimmed().toLower();
+    if (axis != QLatin1String("x") && axis != QLatin1String("y")) fail(where, "fast_axis must be \"x\" or \"y\"");
+    return axis == QLatin1String("y");
+}
+
+/// The value of `keyword` in `header`, else in `primary`; either may be null.
+std::optional<std::string> headerValue(const Metadata* header, const Metadata* primary, const std::string& keyword) {
+    for (const Metadata* m : {header, primary})
+        if (m)
+            if (auto value = m->value(keyword)) return value;
+    return std::nullopt;
+}
+
 /// A FITS (or plain) boolean: T, F, true, false, 1, 0, yes, no.
 std::optional<bool> asBool(const QString& s) {
     const QString v = s.trimmed().toLower();
@@ -131,10 +167,7 @@ std::optional<HeaderTemplate::Expanded> HeaderTemplate::expand(const Metadata* h
             out.text += seg.text;
             continue;
         }
-        const std::string keyword = seg.text.toStdString();
-        std::optional<std::string> value;
-        if (header) value = header->value(keyword);
-        if (!value && primary) value = primary->value(keyword);
+        const std::optional<std::string> value = headerValue(header, primary, seg.text.toStdString());
         if (!value) return std::nullopt;
         const QString v = QString::fromStdString(*value).trimmed();
         if (seg.glob.pattern().isEmpty()) {   // {KEYWORD}: the whole value
@@ -237,14 +270,7 @@ ProfileLayout::ProfileLayout(const Profile& profile) : name_(profile.name().empt
         t.pitchUm = number(o, "pitch_um", 0.0, at);
         if (t.pitchUm <= 0.0) fail(at, "needs pitch_um > 0");
         // The fast axis: the type's, unless an output gives its own.
-        auto fastAxis = [](const QJsonObject& from, bool otherwise, const std::string& place) {
-            const QJsonValue given = from.value(qs("fast_axis"));
-            if (given.isUndefined()) return otherwise;
-            const QString axis = given.toString().trimmed().toLower();
-            if (axis != QLatin1String("x") && axis != QLatin1String("y")) fail(place, "fast_axis must be \"x\" or \"y\"");
-            return axis == QLatin1String("y");
-        };
-        const bool fastAlongY = fastAxis(o, false, at);
+        const bool fastAlongY = fastAxisIsY(o, false, at);
         const QJsonValue outs = o.value(qs("outputs"));
         if (!outs.isUndefined() && !outs.isObject()) fail(at, "outputs must be a table keyed by output name");
         const QJsonObject outputs = outs.toObject();
@@ -277,7 +303,7 @@ ProfileLayout::ProfileLayout(const Profile& profile) : name_(profile.name().empt
                     fail(ow, "corner must be bottom-left, bottom-right, top-left or top-right");
                 }
             }
-            out.fastAlongY = fastAxis(oo, fastAlongY, ow);
+            out.fastAlongY = fastAxisIsY(oo, fastAlongY, ow);
             out.serialPrescan = integer(oo, "serial_prescan", 0, ow);
             out.parallelPrescan = integer(oo, "parallel_prescan", 0, ow);
             if (out.serialPrescan < 0 || out.parallelPrescan < 0) fail(ow, "prescans cannot be negative");
@@ -477,10 +503,7 @@ std::optional<Placement> ProfileLayout::placeOne(const LayoutInput& input, const
     // Whether the source stores an axis against readout order.
     auto holds = [&](const Flag& flag) -> std::optional<bool> {
         if (flag.keyword.isEmpty()) return flag.fixed;
-        const std::string keyword = flag.keyword.toStdString();
-        std::optional<std::string> value;
-        if (input.header) value = input.header->value(keyword);
-        if (!value && input.primary) value = input.primary->value(keyword);
+        const std::optional<std::string> value = headerValue(input.header, input.primary, flag.keyword.toStdString());
         if (!value) return flag.fallback;
         const std::optional<bool> b = asBool(QString::fromStdString(*value));
         if (!b) return std::nullopt;
@@ -664,14 +687,10 @@ QJsonObject draftProfile(const ProfileDraft& draft) {
 }
 
 std::optional<ProfileSections> ProfileSections::of(const Profile& profile) {
-    const QJsonValue v = profile.data().value(qs("sections"));
-    if (v.isUndefined()) return std::nullopt;
+    const auto sections = section(profile, "sections", {qs("ignore")});
+    if (!sections) return std::nullopt;
     const std::string where = profile.id() + ": sections";
-    if (!v.isObject()) fail(where, "must be a table");
-    const QJsonObject sections = v.toObject();
-    for (auto it = sections.begin(); it != sections.end(); ++it)
-        if (it.key() != qs("ignore")) fail(where, "unknown setting \"" + it.key().toStdString() + "\" (ignore)");
-    const QJsonValue ignore = sections.value(qs("ignore"));
+    const QJsonValue ignore = sections->value(qs("ignore"));
     const std::string what = "must be a list of header keywords such as [\"BIASSEC\"]";
     if (!ignore.isArray()) fail(where + ".ignore", what);
     ProfileSections out;
@@ -684,15 +703,10 @@ std::optional<ProfileSections> ProfileSections::of(const Profile& profile) {
 }
 
 std::optional<ProfileValues> ProfileValues::of(const Profile& profile) {
-    const QJsonValue v = profile.data().value(qs("values"));
-    if (v.isUndefined()) return std::nullopt;
+    const auto values = section(profile, "values", {qs("expression")});
+    if (!values) return std::nullopt;
     const std::string where = profile.id() + ": values";
-    if (!v.isObject()) fail(where, "must be a table");
-    const QJsonObject values = v.toObject();
-    for (auto it = values.begin(); it != values.end(); ++it)
-        if (it.key() != qs("expression"))
-            fail(where, "unknown setting \"" + it.key().toStdString() + "\" (expression)");
-    const QString expression = values.value(qs("expression")).toString().trimmed();
+    const QString expression = values->value(qs("expression")).toString().trimmed();
     if (expression.isEmpty()) fail(where + ".expression", "must be an expression such as \"x / 65536\"");
     try {
         return ProfileValues{math::PixelExpression(expression.toStdString()).text()};
@@ -702,16 +716,11 @@ std::optional<ProfileValues> ProfileValues::of(const Profile& profile) {
 }
 
 std::optional<ProfileSplit> ProfileSplit::of(const Profile& profile) {
-    const QJsonValue v = profile.data().value(qs("split"));
-    if (v.isUndefined()) return std::nullopt;
+    const auto given = section(profile, "split", {qs("columns"), qs("rows"), qs("x_order"), qs("y_order"),
+                                                  qs("fast_axis"), qs("names"), qs("images")});
+    if (!given) return std::nullopt;
+    const QJsonObject& split = *given;
     const std::string where = profile.id() + ": split";
-    if (!v.isObject()) fail(where, "must be a table");
-    const QJsonObject split = v.toObject();
-    static const QStringList known{qs("columns"),   qs("rows"),  qs("x_order"), qs("y_order"),
-                                   qs("fast_axis"), qs("names"), qs("images")};
-    for (auto it = split.begin(); it != split.end(); ++it)
-        if (!known.contains(it.key()))
-            fail(where, "unknown setting \"" + it.key().toStdString() + "\" (" + known.join(qs(", ")).toStdString() + ")");
     ProfileSplit out;
     out.grid.columns = integer(split, "columns", 1, where);
     out.grid.rows = integer(split, "rows", 1, where);
@@ -726,11 +735,7 @@ std::optional<ProfileSplit> ProfileSplit::of(const Profile& profile) {
     };
     out.grid.x = order("x_order");
     out.grid.y = order("y_order");
-    if (split.contains(qs("fast_axis"))) {
-        const QString axis = split.value(qs("fast_axis")).toString().trimmed().toLower();
-        if (axis != QLatin1String("x") && axis != QLatin1String("y")) fail(where, "fast_axis must be \"x\" or \"y\"");
-        out.grid.fastAlongY = axis == QLatin1String("y");
-    }
+    out.grid.fastAlongY = fastAxisIsY(split, out.grid.fastAlongY, where);
     if (split.contains(qs("names"))) {
         out.grid.names = split.value(qs("names")).toString().trimmed().toStdString();
         if (out.grid.names.empty()) fail(where, "names must be text such as \"out{n}\"");
@@ -754,14 +759,10 @@ bool ProfileSplit::applies(const Metadata& header) const {
 }
 
 std::optional<ProfileLabels> ProfileLabels::of(const Profile& profile) {
-    const QJsonValue v = profile.data().value(qs("labels"));
-    if (v.isUndefined()) return std::nullopt;
+    const auto labels = section(profile, "labels", {qs("layer")});
+    if (!labels) return std::nullopt;
     const std::string where = profile.id() + ": labels";
-    if (!v.isObject()) fail(where, "must be a table");
-    const QJsonObject labels = v.toObject();
-    for (auto it = labels.begin(); it != labels.end(); ++it)
-        if (it.key() != qs("layer")) fail(where, "unknown setting \"" + it.key().toStdString() + "\" (layer)");
-    const QJsonValue layer = labels.value(qs("layer"));
+    const QJsonValue layer = labels->value(qs("layer"));
     if (!layer.isString()) fail(where + ".layer", "must be a template such as \"{DTU_POS}{EXTNAME:AMP*}\"");
     try {
         return ProfileLabels{HeaderTemplate(layer.toString())};
@@ -781,9 +782,7 @@ std::optional<ProfileGroup> ProfileGroup::of(const Profile& profile) {
     if (group.isEmpty()) return std::nullopt;
     const std::string where = profile.id() + ": group";
     ProfileGroup out;
-    for (auto it = group.begin(); it != group.end(); ++it)
-        if (it.key() != qs("files") && it.key() != qs("same"))
-            fail(where, "unknown setting \"" + it.key().toStdString() + "\" (files, same)");
+    checkSettings(group, {qs("files"), qs("same")}, where);
     if (group.contains(qs("files"))) {
         if (!group.value(qs("files")).isString() || group.value(qs("files")).toString().trimmed().isEmpty())
             fail(where, "files must be a file-name glob");
@@ -889,13 +888,10 @@ std::vector<std::string> orientationSteps(const Affine2D& linear) {
 }
 
 std::optional<ProfileDefaults> ProfileDefaults::of(const Profile& profile) {
-    if (!profile.data().contains(qs("defaults"))) return std::nullopt;
+    const auto given = section(profile, "defaults", {qs("trims"), qs("turns"), qs("hidden")});
+    if (!given) return std::nullopt;
+    const QJsonObject& d = *given;
     const std::string where = profile.id() + ": defaults";
-    if (!profile.data().value(qs("defaults")).isObject()) fail(where, "must be a table");
-    const QJsonObject d = profile.part(qs("defaults"));
-    for (auto it = d.begin(); it != d.end(); ++it)
-        if (it.key() != qs("trims") && it.key() != qs("turns") && it.key() != qs("hidden"))
-            fail(where, "unknown setting \"" + it.key().toStdString() + "\" (trims, turns, hidden)");
     ProfileDefaults out;
     if (d.contains(qs("trims"))) {
         if (!d.value(qs("trims")).isArray()) fail(where, "trims must be a list such as [{ only = \"DATASEC\" }]");

@@ -1,5 +1,6 @@
 #include "fv/core/io/FilePixels.h"
 
+#include "../Statistics.h"
 #include "../TileCache.h"
 
 #include "fv/core/Error.h"
@@ -442,25 +443,15 @@ private:
             out.low = mn;
             out.high = mx;
         }
-        if (spec.low) out.low = *spec.low;
-        if (spec.high) out.high = *spec.high;
-        if (out.low > out.high) std::swap(out.low, out.high);
-        if (out.low == out.high) {
-            out.low -= 0.5;
-            out.high += 0.5;
-        }
-        const Binning b = chooseBinning(sample, out.low, out.high, spec.bins);
-        out.low = b.low;
-        out.high = b.high;
-        out.widened = b.widened;
+        const std::size_t bins = fv::detail::chooseRange(out, sample, spec);
         // Pass 2: count into those bins, strip by strip.
-        ValueHistogram h = valueHistogram({}, out.low, out.high, b.bins, false);
+        ValueHistogram h = valueHistogram({}, out.low, out.high, bins, false);
         std::vector<double> values;
         forEachStrip(frame, plane, area, [&](const float* v, std::size_t count) {
             values.clear();
             for (std::size_t i = 0; i < count; ++i)
                 if (!std::isnan(v[i])) values.push_back(v[i]);
-            const ValueHistogram part = valueHistogram(values, out.low, out.high, b.bins, false);
+            const ValueHistogram part = valueHistogram(values, out.low, out.high, bins, false);
             h.total += part.total;
             h.below += part.below;
             h.above += part.above;

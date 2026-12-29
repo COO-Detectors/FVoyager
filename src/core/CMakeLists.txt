@@ -30,6 +30,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/Layout.h
   include/fv/core/Metadata.h
   include/fv/core/Ds9Regions.h
+  include/fv/core/QtPath.h
   include/fv/core/Region.h
   include/fv/core/Render.h
   include/fv/core/Roi.h
@@ -67,6 +68,9 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/remote/RemoteTileSource.h
   include/fv/core/remote/TargetStore.h
   PlaneAccess.h
+  RegionGeometry.h
+  Statistics.h
+  Text.h
   BuildInfo.cpp
   ColorMap.cpp
   ColorMapFile.cpp
@@ -113,6 +117,7 @@ add_library(fvcore ${_fv_core_type}
   io/ImageFile.cpp
   io/Mosaic.cpp
   io/NpyFile.cpp
+  io/TableCommon.h
   remote/ArrayCodec.cpp
   remote/ConnectionFile.cpp
   remote/InternalError.cpp

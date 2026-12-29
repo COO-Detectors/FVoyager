@@ -1,7 +1,9 @@
 #include "fv/core/ColorMapLibrary.h"
 
+#include "Text.h"
 #include "fv/core/Error.h"
 #include "fv/core/ColorMapFile.h"
+#include "fv/core/QtPath.h"
 
 #include <QFile>
 #include <QStandardPaths>
@@ -25,21 +27,12 @@ constexpr std::string_view kReversed = "_r";
 /// Every format readColorMap() reads by extension; other files are left alone.
 bool isColorMapFile(const fs::path& file) {
     static const std::vector<std::string> kExtensions{".json", ".sao", ".lut", ".cpt", ".txt", ".csv", ".tsv", ".dat"};
-    std::string ext = file.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const std::string ext = detail::lower(file.extension().string());
     return std::find(kExtensions.begin(), kExtensions.end(), ext) != kExtensions.end();
 }
 
 bool endsWithReversed(std::string_view name) {
     return name.size() > kReversed.size() && name.substr(name.size() - kReversed.size()) == kReversed;
-}
-
-fs::path toPath(const QString& s) {
-#ifdef _WIN32
-    return fs::path(s.toStdWString());
-#else
-    return fs::path(QFile::encodeName(s).toStdString());
-#endif
 }
 
 /// A file name for a map's name: characters that are not safe in file

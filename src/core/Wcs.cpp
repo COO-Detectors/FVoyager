@@ -9,6 +9,7 @@
 #include "fv/core/Wcs.h"
 
 #include "ParseNumber.h"
+#include "Text.h"
 
 #include <algorithm>
 #include <cctype>
@@ -231,8 +232,7 @@ std::string skySystem(const wcsprm& w) {
     if (type == "GLON") return "galactic";
     if (type == "ELON") return "ecliptic";
     if (type != "RA") return "the " + type + " system";
-    std::string frame = trimmed(w.radesys);
-    for (char& c : frame) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const std::string frame = detail::lower(trimmed(w.radesys));
     const bool noEquinox = undefined(w.equinox);
     if (frame == "icrs") return "icrs";
     if (frame == "fk5" && (noEquinox || w.equinox == 2000.0)) return "fk5";

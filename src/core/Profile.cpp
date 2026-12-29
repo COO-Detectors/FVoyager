@@ -1,7 +1,9 @@
 #include "fv/core/Profile.h"
 
+#include "Text.h"
 #include "fv/core/Error.h"
 #include "fv/core/Metadata.h"
+#include "fv/core/QtPath.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -27,14 +29,6 @@ namespace fv {
 namespace fs = std::filesystem;
 
 namespace {
-
-fs::path toPath(const QString& s) {
-#ifdef _WIN32
-    return fs::path(s.toStdWString());
-#else
-    return fs::path(QFile::encodeName(s).toStdString());
-#endif
-}
 
 QString qstr(std::string_view s) { return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size())); }
 
@@ -394,11 +388,9 @@ ProfileLibrary::ProfileLibrary(const std::vector<fs::path>& folders) {
         std::error_code ec;
         if (!fs::is_directory(folder, ec)) return files;
         for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-            const fs::directory_entry& entry = *it;
-            std::string ext = entry.path().extension().string();
-            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
+            const std::string ext = detail::lower(it->path().extension().string());
             std::error_code e;
-            if (ext == ".toml" && entry.is_regular_file(e)) files.push_back(entry.path());
+            if (ext == ".toml" && it->is_regular_file(e)) files.push_back(it->path());
         }
         std::sort(files.begin(), files.end());
         return files;

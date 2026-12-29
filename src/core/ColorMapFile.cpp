@@ -1,6 +1,8 @@
 #include "fv/core/ColorMapFile.h"
 
+#include "Text.h"
 #include "fv/core/Error.h"
+#include "fv/core/QtPath.h"
 
 #include <QByteArray>
 #include <QFile>
@@ -25,6 +27,8 @@ namespace {
 
 namespace fs = std::filesystem;
 
+using detail::lower;
+
 /// r, g, b, a in colour levels (0..255), unrounded.
 using Channels = std::array<double, 4>;
 
@@ -32,22 +36,9 @@ constexpr qint64 kMaxFileSize = 8 * 1024 * 1024;
 
 [[noreturn]] void bad(const std::string& what) { throw InvalidInput(what); }
 
-std::string lower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return s;
-}
-
 std::string extensionOf(std::string_view fileName) { return lower(fs::path(std::string(fileName)).extension().string()); }
 
 std::string stemOf(std::string_view fileName) { return fs::path(std::string(fileName)).stem().string(); }
-
-QString toQString(const fs::path& p) {
-#ifdef _WIN32
-    return QString::fromStdWString(p.wstring());
-#else
-    return QFile::decodeName(QByteArray::fromStdString(p.string()));
-#endif
-}
 
 std::uint8_t level(double v) { return static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L)); }
 

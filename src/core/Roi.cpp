@@ -3,6 +3,8 @@
 #include "fv/core/FrameServer.h"
 #include "fv/core/ImagePlane.h"
 
+#include "Statistics.h"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -114,22 +116,11 @@ RoiStats roiStats(const Frame& frame, const Region& roi, std::size_t plane) {
         fourths += d2 * d2;
     }
 
-    const std::size_t mid = values.size() / 2;
-    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid), values.end());
-    double median = values[mid];
-    if (values.size() % 2 == 0) {
-        const double below = *std::max_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid));
-        median = 0.5 * (median + below);
-    }
+    const double median = detail::medianInPlace(values.begin(), values.end());
 
     // MAD: median of |v - median|, reusing the buffer (order no longer needed).
     for (double& v : values) v = std::abs(v - median);
-    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid), values.end());
-    double mad = values[mid];
-    if (values.size() % 2 == 0) {
-        const double below = *std::max_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid));
-        mad = 0.5 * (mad + below);
-    }
+    const double mad = detail::medianInPlace(values.begin(), values.end());
 
     stats.sum = sum;
     stats.mean = mean;

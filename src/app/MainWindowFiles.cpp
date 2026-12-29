@@ -13,6 +13,7 @@
 #include "fv/core/FileLoad.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImageMath.h"
+#include "fv/core/QtPath.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
 #include "fv/core/io/HeaderSections.h"
@@ -59,14 +60,6 @@ std::filesystem::path fsPathOf(const std::string& narrow) {
 }
 
 QString decoded(const std::string& narrow) { return QFile::decodeName(QByteArray::fromStdString(narrow)); }
-
-QString fromFs(const std::filesystem::path& path) {
-#ifdef _WIN32
-    return QString::fromStdWString(path.wstring());
-#else
-    return QFile::decodeName(QByteArray::fromStdString(path.string()));
-#endif
-}
 
 bool samePath(const QString& a, const QString& b) {
     std::error_code e;
@@ -582,7 +575,7 @@ void MainWindow::saveFileState(const std::string& path) {
     memory.untrimmed = it->second.untrimmed;
     if (!viewMemory_->save(std::move(memory)))
         qWarning("Could not remember how %s was shown (in %s)", path.c_str(),
-                 qPrintable(fromFs(viewMemory_->directory())));
+                 qPrintable(fv::toQString(viewMemory_->directory())));
 }
 
 std::string MainWindow::entryKeyIn(const remote::HduListing& listing, int hdu) {
@@ -1174,14 +1167,14 @@ void MainWindow::fillProfileMenu() {
     save->setToolTip(tr("Write a profile to your profile folder with the trims, turns, hidden layers and world "
                         "coordinates shown, and the layout of the profile in use"));
     profileMenu_->addAction(tr("Open Profile &Folder"), this, [] {
-        QDesktopServices::openUrl(QUrl::fromLocalFile(fromFs(fv::ProfileLibrary::userDirectory())));
+        QDesktopServices::openUrl(QUrl::fromLocalFile(fv::toQString(fv::ProfileLibrary::userDirectory())));
     });
     profileMenu_->addAction(tr("&Reload Profiles"), this, [this] { reloadProfiles(/*relayout=*/true); });
     if (profiles_ && !profiles_->problems().empty()) {
         profileMenu_->addAction(tr("Profile &Problems (%1)…").arg(profiles_->problems().size()), this, [this] {
             QStringList lines;
             for (const auto& problem : profiles_->problems())
-                lines << fromFs(problem.file) + QStringLiteral(":\n") + QString::fromStdString(problem.message);
+                lines << fv::toQString(problem.file) + QStringLiteral(":\n") + QString::fromStdString(problem.message);
             QMessageBox::warning(this, tr("Profiles not read"), lines.join(QStringLiteral("\n\n")));
         });
     }

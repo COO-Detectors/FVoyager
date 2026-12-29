@@ -1,5 +1,7 @@
 #include "fv/core/io/ArchonRawFile.h"
 
+#include "../Text.h"
+
 #include <bit>
 #include <cctype>
 #include <cerrno>
@@ -35,10 +37,7 @@ bool parseSize(std::string_view text, long long& width, long long& height) {
 }
 
 bool endsWithRaw(std::string_view name) {
-    if (name.size() < 4) return false;
-    std::string ext(name.substr(name.size() - 4));
-    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return ext == ".raw";
+    return name.size() >= 4 && fv::detail::lower(name.substr(name.size() - 4)) == ".raw";
 }
 
 std::string systemError(const std::string& what, const std::string& path) {

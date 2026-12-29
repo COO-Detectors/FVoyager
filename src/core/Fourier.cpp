@@ -5,6 +5,8 @@
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Roi.h"
 
+#include "Statistics.h"
+
 #include <diplib/multithreading.h>
 #include <diplib/transform.h>
 
@@ -196,11 +198,7 @@ public:
             for (std::size_t i = 0; i < n; ++i) {
                 const auto first = block.begin() + static_cast<std::ptrdiff_t>(i * count_);
                 const auto last = first + static_cast<std::ptrdiff_t>(count_);
-                const auto mid = first + static_cast<std::ptrdiff_t>(count_ / 2);
-                std::nth_element(first, mid, last);
-                double m = *mid;
-                if (count_ % 2 == 0) m = (m + *std::max_element(first, mid)) / 2.0;
-                middle[from + i] = m * scale;
+                middle[from + i] = detail::medianInPlace(first, last) * scale;
             }
         }
         dip::Image out = zeros(w_, h_);

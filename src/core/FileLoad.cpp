@@ -72,18 +72,37 @@ void readNow(Frame& planned, const std::vector<io::ImageFile*>& files) {
     }
 }
 
+/// The headers of the files' first entries, by path.
+class PrimaryHeaders {
+public:
+    explicit PrimaryHeaders(const std::vector<io::ImageFile*>& files) {
+        for (io::ImageFile* f : files)
+            if (auto header = primaryHeader(*f)) byPath_[f->path()] = std::move(*header);
+    }
+
+    /// The one of the layer's file; null if there is none.
+    const Metadata* of(const Layer& layer) const {
+        const auto p = byPath_.find(layer.source.path);
+        return p != byPath_.end() ? &p->second : nullptr;
+    }
+
+private:
+    std::map<std::string, Metadata> byPath_;
+};
+
 /// The layers' `[labels]`, from each one's header, then its file's primary.
-void labelLayers(Frame& frame, const Profile& profile, const std::vector<io::ImageFile*>& files) {
-    const auto labels = ProfileLabels::of(profile);
-    if (!labels) return;
-    std::map<std::string, Metadata> primaries;
-    for (io::ImageFile* f : files)
-        if (auto header = primaryHeader(*f)) primaries[f->path()] = std::move(*header);
-    for (Layer& layer : frame.layers()) {
-        const auto p = primaries.find(layer.source.path);
-        if (const auto label = labels->layerLabel(layer.hasPixels() ? &layer.metadata() : nullptr,
-                                                  p != primaries.end() ? &p->second : nullptr))
-            layer.label = *label;
+/// Labels that cannot be used are noted.
+void labelLayers(Frame& frame, const Profile& profile, const std::vector<io::ImageFile*>& files, Notes& notes) {
+    try {
+        const auto labels = ProfileLabels::of(profile);
+        if (!labels) return;
+        const PrimaryHeaders primaries(files);
+        for (Layer& layer : frame.layers())
+            if (const auto label =
+                    labels->layerLabel(layer.hasPixels() ? &layer.metadata() : nullptr, primaries.of(layer)))
+                layer.label = *label;
+    } catch (const std::exception& e) {
+        notes.push_back(std::string("layer labels not used: ") + e.what());
     }
 }
 
@@ -130,14 +149,10 @@ bool splitImages(Frame& frame, const ProfileSplit& split, const ProfileLayout* l
 
 /// Places the frame's layers by the profile's layout, if it knows them all.
 void placeOutputs(Frame& frame, const ProfileLayout& layout, const std::vector<io::ImageFile*>& files) {
-    std::map<std::string, Metadata> primaries;
-    for (io::ImageFile* f : files)
-        if (auto header = primaryHeader(*f)) primaries[f->path()] = std::move(*header);
+    const PrimaryHeaders primaries(files);
     std::vector<LayoutInput> inputs;
-    for (const Layer& layer : frame.layers()) {
-        const auto p = primaries.find(layer.source.path);
-        inputs.push_back({&layer.metadata(), layer.width(), layer.height(), p != primaries.end() ? &p->second : nullptr});
-    }
+    for (const Layer& layer : frame.layers())
+        inputs.push_back({&layer.metadata(), layer.width(), layer.height(), primaries.of(layer)});
     const auto placed = layout.place(inputs);
     if (!placed) return;
     for (std::size_t i = 0; i < placed->size(); ++i) {
@@ -215,13 +230,7 @@ LoadedMosaic loadMosaic(const std::vector<io::ImageFile*>& files, const Profile*
             notes.emplace_back("outputs shown whole and spread apart, so no focal-plane coordinates");
         }
     }
-    if (profile) {
-        try {
-            labelLayers(out.frame, *profile, files);
-        } catch (const std::exception& e) {
-            notes.push_back(std::string("layer labels not used: ") + e.what());
-        }
-    }
+    if (profile) labelLayers(out.frame, *profile, files, notes);
     out.profile = profile;
     return out;
 }
@@ -279,11 +288,7 @@ std::optional<ProfileWorld> splitEntry(Frame& frame, io::ImageFile& file, const 
     const bool known = frame.layers().front().scan.has_value();   // whole, it is one of the layout's outputs
     if (!splitImages(frame, *split, layout ? &*layout : nullptr, notes)) return std::nullopt;
     if (layout) placeOutputs(frame, *layout, {&file});
-    try {
-        labelLayers(frame, profile, {&file});
-    } catch (const std::exception& e) {
-        notes.push_back(std::string("layer labels not used: ") + e.what());
-    }
+    labelLayers(frame, profile, {&file}, notes);
     const bool placed = layout && frame.layoutName() == layout->name();
     if (layout && !placed && !known) notes.push_back("profile " + profile.name() + " does not fit this file");
     if (!placed || !world) return std::nullopt;   // shown as it would be whole: its header's coordinates

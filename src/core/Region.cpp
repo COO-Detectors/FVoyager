@@ -1,8 +1,11 @@
 #include "fv/core/Region.h"
 
+#include "RegionGeometry.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace fv {
@@ -18,10 +21,20 @@ const char* lineStyleName(LineStyle style) {
     return "default";
 }
 
-std::optional<LineStyle> parseLineStyle(std::string_view name) {
+namespace {
+
+/// Lower case, without '-', '_' and spaces: names are read whichever way they are written.
+std::string normalName(std::string_view name) {
     std::string n;
     for (char c : name)
         if (c != '-' && c != '_' && c != ' ') n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return n;
+}
+
+} // namespace
+
+std::optional<LineStyle> parseLineStyle(std::string_view name) {
+    const std::string n = normalName(name);
     if (n.empty() || n == "default") return LineStyle::Default;
     if (n == "solid") return LineStyle::Solid;
     if (n == "dashed" || n == "dash") return LineStyle::Dashed;
@@ -32,14 +45,7 @@ std::optional<LineStyle> parseLineStyle(std::string_view name) {
 
 namespace {
 
-std::string normalName(std::string_view name) {
-    std::string n;
-    for (char c : name)
-        if (c != '-' && c != '_' && c != ' ') n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return n;
-}
-
-constexpr double kDegree = 3.14159265358979323846 / 180.0;
+using detail::kDegree;
 
 } // namespace
 
@@ -104,7 +110,7 @@ std::vector<std::pair<double, double>> Region::outline(int segments) const {
         const double b = shape == RegionShape::Circle ? rx : ry;
         const int n = std::max(8, segments);
         for (int i = 0; i < n; ++i) {
-            const double t = 2.0 * 3.14159265358979323846 * i / n;
+            const double t = 2.0 * std::numbers::pi * i / n;
             const double dx = rx * std::cos(t), dy = b * std::sin(t);
             out.emplace_back(cx + dx * c - dy * s, cy + dx * s + dy * c);
         }
