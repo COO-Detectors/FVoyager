@@ -54,6 +54,11 @@ QString humanSize(std::uint64_t bytes) {
     return u == 0 ? QStringLiteral("%1 B").arg(bytes) : QStringLiteral("%1 %2").arg(v, 0, 'f', v < 10 ? 1 : 0).arg(units[u]);
 }
 
+/// A line saying how a listing went, not an entry: it cannot be clicked.
+void addNote(QTreeWidgetItem* parent, const QString& text) {
+    (new QTreeWidgetItem(parent, {text}))->setDisabled(true);
+}
+
 /// A server path's child: the server resolves it (either separator works on Windows).
 QString childPath(const QString& dir, const QString& name) {
     return dir.endsWith(QLatin1Char('/')) || dir.endsWith(QLatin1Char('\\')) ? dir + name : dir + QLatin1Char('/') + name;
@@ -335,8 +340,7 @@ void ServerPanel::loadDirectory(QTreeWidgetItem* item) {
     if (!c) return;
     item->setData(0, kLoadedRole, true);
     qDeleteAll(item->takeChildren());
-    auto* loading = new QTreeWidgetItem(item, {tr("Listing…")});
-    loading->setDisabled(true);
+    addNote(item, tr("Listing…"));
     const QString path = item->data(0, kPathRole).toString();
     c->inBackground(this, std::chrono::seconds(15),
                     [this, c = QPointer<ServerConnection>(c), path](remote::RemoteClient& client) -> std::function<void()> {
@@ -356,20 +360,12 @@ void ServerPanel::loadDirectory(QTreeWidgetItem* item) {
 void ServerPanel::fillDirectory(ServerConnection* connection, const QString& path, const remote::FileListing& listing,
                                 const QString& error) {
     // The item may have gone (refresh, collapse and re-list): find it again.
-    QTreeWidgetItem* item = nullptr;
-    std::vector<QTreeWidgetItem*> stack;
-    if (QTreeWidgetItem* files = filesItem(connection)) stack.push_back(files);
-    while (!stack.empty() && !item) {
-        QTreeWidgetItem* it = stack.back();
-        stack.pop_back();
-        if (it->data(0, kKindRole).toInt() == Directory && it->data(0, kPathRole).toString() == path) item = it;
-        for (int i = 0; i < it->childCount(); ++i) stack.push_back(it->child(i));
-    }
-    if (!item) return;
+    const std::vector<QTreeWidgetItem*> found = fileItems(connection, Directory, path);
+    if (found.empty()) return;
+    QTreeWidgetItem* item = found.front();
     qDeleteAll(item->takeChildren());
     if (!error.isEmpty()) {
-        auto* e = new QTreeWidgetItem(item, {tr("(%1)").arg(error)});
-        e->setDisabled(true);
+        addNote(item, tr("(%1)").arg(error));
         item->setData(0, kLoadedRole, false);   // try again on the next expand
         return;
     }
@@ -390,14 +386,8 @@ void ServerPanel::fillDirectory(ServerConnection* connection, const QString& pat
                                 .arg(full, QDateTime::fromSecsSinceEpoch(f.modified).toString(
                                                QStringLiteral("yyyy-MM-dd HH:mm"))));
     }
-    if (listing.truncated) {
-        auto* more = new QTreeWidgetItem(item, {tr("… (more entries not shown)")});
-        more->setDisabled(true);
-    }
-    if (listing.entries.empty()) {
-        auto* empty = new QTreeWidgetItem(item, {tr("(empty)")});
-        empty->setDisabled(true);
-    }
+    if (listing.truncated) addNote(item, tr("… (more entries not shown)"));
+    if (listing.entries.empty()) addNote(item, tr("(empty)"));
 }
 
 std::vector<QTreeWidgetItem*> ServerPanel::fileItems(ServerConnection* connection, int kind, const QString& path,
@@ -421,8 +411,7 @@ void ServerPanel::loadHdus(QTreeWidgetItem* item) {
     if (!c) return;
     item->setData(0, kLoadedRole, true);
     qDeleteAll(item->takeChildren());
-    auto* loading = new QTreeWidgetItem(item, {tr("Reading…")});
-    loading->setDisabled(true);
+    addNote(item, tr("Reading…"));
     const QString path = item->data(0, kPathRole).toString();
     c->inBackground(this, std::chrono::seconds(30),
                     [this, c = QPointer<ServerConnection>(c), path](remote::RemoteClient& client) -> std::function<void()> {
@@ -444,8 +433,7 @@ void ServerPanel::fillHdus(ServerConnection* connection, const QString& path, co
     for (QTreeWidgetItem* item : fileItems(connection, File, path)) {
         qDeleteAll(item->takeChildren());
         if (!error.isEmpty()) {
-            auto* e = new QTreeWidgetItem(item, {tr("(%1)").arg(error)});
-            e->setDisabled(true);
+            addNote(item, tr("(%1)").arg(error));
             item->setData(0, kLoadedRole, false);   // try again on the next expand
             continue;
         }
@@ -463,10 +451,7 @@ void ServerPanel::fillHdus(ServerConnection* connection, const QString& path, co
                                                 : tr("No image data: double-click to show its header"));
             }
         }
-        if (listing.hdus.empty()) {
-            auto* empty = new QTreeWidgetItem(item, {tr("(no entries)")});
-            empty->setDisabled(true);
-        }
+        if (listing.hdus.empty()) addNote(item, tr("(no entries)"));
     }
 }
 
