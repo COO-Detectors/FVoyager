@@ -386,6 +386,29 @@ std::string listText(const std::vector<T>& values) {
     return out.str();
 }
 
+/// Frees the variable-length data HDF5 allocated for `buffer`.
+void reclaim(hid_t type, hid_t space, void* buffer) {
+#if H5_VERSION_GE(1, 12, 0)
+    H5Treclaim(type, space, H5P_DEFAULT, buffer);
+#else
+    H5Dvlen_reclaim(type, space, H5P_DEFAULT, buffer);
+#endif
+}
+
+/// A fixed-size string: up to its first NUL, without trailing blanks.
+std::string fixedText(const char* data, std::size_t size) {
+    std::string s(data, size);
+    s = s.substr(0, s.find('\0'));
+    s.erase(s.find_last_not_of(' ') + 1);
+    return s;
+}
+
+/// The name of an enum's value; "?" if it has none.
+std::string enumText(hid_t type, const void* value) {
+    char name[256] = {};
+    return H5Tenum_nameof(type, value, name, sizeof name) >= 0 ? name : "?";
+}
+
 std::vector<std::string> readStrings(hid_t attr, hid_t type, hid_t space, std::size_t count) {
     std::vector<std::string> out;
     if (H5Tis_variable_str(type) > 0) {
@@ -393,11 +416,7 @@ std::vector<std::string> readStrings(hid_t attr, hid_t type, hid_t space, std::s
         Id mem = checked(H5Tcopy(type), H5Tclose, "copying string type");
         checked(H5Aread(attr, mem.get(), buffer.data()), "reading string attribute");
         for (char* s : buffer) out.emplace_back(s ? s : "");
-#if H5_VERSION_GE(1, 12, 0)
-        H5Treclaim(mem.get(), space, H5P_DEFAULT, buffer.data());
-#else
-        H5Dvlen_reclaim(mem.get(), space, H5P_DEFAULT, buffer.data());
-#endif
+        reclaim(mem.get(), space, buffer.data());
         return out;
     }
     const std::size_t size = H5Tget_size(type);
@@ -405,10 +424,7 @@ std::vector<std::string> readStrings(hid_t attr, hid_t type, hid_t space, std::s
     Id mem = checked(H5Tcopy(type), H5Tclose, "copying string type");
     checked(H5Aread(attr, mem.get(), buffer.data()), "reading string attribute");
     for (std::size_t i = 0; i < count; ++i) {
-        std::string s(buffer.data() + i * size, size);
-        s = s.substr(0, s.find('\0'));
-        s.erase(s.find_last_not_of(' ') + 1);
-        out.push_back(std::move(s));
+        out.push_back(fixedText(buffer.data() + i * size, size));
     }
     return out;
 }
@@ -455,10 +471,7 @@ std::pair<std::string, std::string> attributeText(hid_t attr) {
         std::vector<unsigned char> raw(size * count);
         checked(H5Aread(attr, mem.get(), raw.data()), "reading attribute");
         std::vector<std::string> names;
-        for (std::size_t i = 0; i < count; ++i) {
-            char name[256] = {};
-            names.emplace_back(H5Tenum_nameof(mem.get(), raw.data() + i * size, name, sizeof name) >= 0 ? name : "?");
-        }
+        for (std::size_t i = 0; i < count; ++i) names.push_back(enumText(mem.get(), raw.data() + i * size));
         H5Eclear2(H5E_DEFAULT);
         return {listText(names), description};
     }
@@ -558,7 +571,6 @@ void addDataset(Scan& scan, hid_t dataset, const std::string& name) {
     info.pixel = classify(type.get());
 
     ImageFileEntry entry;
-    entry.index = static_cast<int>(scan.entries.size());
     entry.extName = "/" + name;
     entry.kind = info.pixel.image ? EntryKind::Image : EntryKind::Other;
     entry.kindName = info.pixel.image ? "dataset" : info.pixel.kind;
@@ -574,6 +586,7 @@ void addDataset(Scan& scan, hid_t dataset, const std::string& name) {
         }
     }
 
+    entry.axes.assign(info.dims.rbegin(), info.dims.rend());
     if (scan.matlab) {
         info.matlabClass = stringAttribute(dataset, "MATLAB_class");
         if (info.matlabClass == "logical" && info.pixel.image && info.pixel.type.SizeOf() == 1)
@@ -594,10 +607,7 @@ void addDataset(Scan& scan, hid_t dataset, const std::string& name) {
         // MATLAB writes its dimensions reversed: dims (N, M) is an M x N
         // matrix, and (P, N, M) is M x N x P. Columns (N) go along x, rows
         // along y, as readImage() turns them.
-        for (std::size_t i = info.dims.size(); i-- > 0;) entry.axes.push_back(static_cast<long long>(info.dims[i]));
         if (entry.axes.size() >= 2) std::swap(entry.axes[0], entry.axes[1]);
-    } else {
-        for (std::size_t i = info.dims.size(); i-- > 0;) entry.axes.push_back(static_cast<long long>(info.dims[i]));
     }
 
     scan.entries.push_back(std::move(entry));
@@ -615,7 +625,6 @@ bool addMatlabGroup(Scan& scan, hid_t group, const std::string& name) {
     info.objectPath = name;
     info.matlabClass = matlabClass;
     ImageFileEntry entry;
-    entry.index = static_cast<int>(scan.entries.size());
     entry.extName = "/" + name;
     entry.kind = EntryKind::Other;
     entry.kindName = sparse ? "sparse " + matlabClass : matlabClass;
@@ -632,7 +641,6 @@ void addGroup(Scan& scan, hid_t group, const std::string& name) {
     info.objectPath = name.empty() ? "." : name;
     if (scan.matlab) info.matlabClass = stringAttribute(group, "MATLAB_class");
     ImageFileEntry entry;
-    entry.index = static_cast<int>(scan.entries.size());
     entry.extName = "/" + name;
     entry.kind = EntryKind::Other;
     entry.kindName = scan.matlab && info.matlabClass == "struct" ? "struct" : "group";
@@ -839,25 +847,14 @@ public:
 
         const std::size_t total = rows * perRow;
         auto at = [&](std::size_t i) { return buffer.data() + (i / perRow) * rowSize + (i % perRow) * elementSize; };
+        const auto copy = [&](auto& out) {
+            out.resize(total);
+            for (std::size_t i = 0; i < total; ++i) std::memcpy(&out[i], at(i), sizeof out[i]);
+        };
         switch (col.type) {
-        case ColumnType::Int: {
-            auto& out = std::get<std::vector<std::int64_t>>(block.values);
-            out.resize(total);
-            for (std::size_t i = 0; i < total; ++i) std::memcpy(&out[i], at(i), sizeof(std::int64_t));
-            break;
-        }
-        case ColumnType::UInt: {
-            auto& out = std::get<std::vector<std::uint64_t>>(block.values);
-            out.resize(total);
-            for (std::size_t i = 0; i < total; ++i) std::memcpy(&out[i], at(i), sizeof(std::uint64_t));
-            break;
-        }
-        case ColumnType::Float: {
-            auto& out = std::get<std::vector<double>>(block.values);
-            out.resize(total);
-            for (std::size_t i = 0; i < total; ++i) std::memcpy(&out[i], at(i), sizeof(double));
-            break;
-        }
+        case ColumnType::Int: copy(std::get<std::vector<std::int64_t>>(block.values)); break;
+        case ColumnType::UInt: copy(std::get<std::vector<std::uint64_t>>(block.values)); break;
+        case ColumnType::Float: copy(std::get<std::vector<double>>(block.values)); break;
         case ColumnType::Complex: {
             auto& out = std::get<std::vector<std::complex<double>>>(block.values);
             out.resize(total);
@@ -884,17 +881,13 @@ public:
             const bool isEnum = H5Tget_class(element.get()) == H5T_ENUM;
             for (std::size_t i = 0; i < total; ++i) {
                 if (isEnum) {
-                    char name[256] = {};
-                    out.emplace_back(H5Tenum_nameof(element.get(), at(i), name, sizeof name) >= 0 ? name : "?");
+                    out.push_back(enumText(element.get(), at(i)));
                 } else if (variableString) {
                     char* text = nullptr;
                     std::memcpy(&text, at(i), sizeof text);
                     out.emplace_back(text ? text : "");
                 } else {
-                    std::string text(reinterpret_cast<const char*>(at(i)), elementSize);
-                    text = text.substr(0, text.find('\0'));
-                    text.erase(text.find_last_not_of(' ') + 1);
-                    out.push_back(std::move(text));
+                    out.push_back(fixedText(reinterpret_cast<const char*>(at(i)), elementSize));
                 }
             }
             H5Eclear2(H5E_DEFAULT);
@@ -902,13 +895,7 @@ public:
         }
         case ColumnType::Other: break;
         }
-        if (variableString) {
-#if H5_VERSION_GE(1, 12, 0)
-            H5Treclaim(memType.get(), memSpace.get(), H5P_DEFAULT, buffer.data());
-#else
-            H5Dvlen_reclaim(memType.get(), memSpace.get(), H5P_DEFAULT, buffer.data());
-#endif
-        }
+        if (variableString) reclaim(memType.get(), memSpace.get(), buffer.data());
         return block;
     }
 
