@@ -6,6 +6,8 @@
 
 #include "fv/core/Series.h"
 
+#include <diplib/statistics.h>
+
 #include <qwt_scale_div.h>
 #include <qwt_text.h>
 
@@ -91,7 +93,7 @@ int main(int argc, char** argv) {
         settle(300);
         FV_CHECK(f.targets.count("fft.magnitude") == 1);
         const auto peak = [&] {
-            return dip::Maximum(f.targets.at("fft.magnitude").frame.layers().at(0).document->image()).As<double>();
+            return dip::MaximumAndMinimum(f.targets.at("fft.magnitude").frame.layers().at(0).document->image()).Maximum();
         };
         const double before = peak();
         FV_CHECK(f.shown.startsWith("fft."));   // the fixture shows what a plugin makes
