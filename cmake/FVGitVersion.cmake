@@ -3,7 +3,9 @@
 # scheme "node-and-date"), so the viewer and the client report the same:
 #
 #   on a tag vX.Y.Z (or X.Y.Z)    X.Y.Z
-#   N commits after it            X.Y.Z.postN+g<hash>
+#   on a pre-release tag          X.Y.ZaN, X.Y.ZbN or X.Y.ZrcN, however the tag
+#                                 spells it: v0.1.0-alpha.1 is 0.1.0a1
+#   N commits after it            X.Y.Z.postN+g<hash>  (X.Y.Za1.postN+g<hash>)
 #   uncommitted changes           X.Y.Z.postN+g<hash>.dYYYYMMDD (post0 on the tag)
 #   no tag yet                    0.0.postN+g<hash>   (N: all commits)
 #
@@ -16,13 +18,15 @@
 #
 # sets, in the caller's scope:
 #   FV_VERSION          the full string above
-#   FV_VERSION_NUMERIC  the tag as MAJOR.MINOR.PATCH, for project(VERSION)
+#   FV_VERSION_NUMERIC  the tag as MAJOR.MINOR.PATCH, for project(VERSION),
+#                       which takes numbers only: no pre-release part
 # and makes CMake reconfigure when HEAD, the branch or the tags move. It
 # needs no project() (call it before, to pass the number to project()).
 
 function(fv_version_from_git source_dir)
   set(full "")
   set(tag "")
+  set(pre "")
 
   if(DEFINED FV_VERSION AND NOT FV_VERSION STREQUAL "")
     set(full "${FV_VERSION}")
@@ -103,7 +107,11 @@ function(fv_version_from_git source_dir)
 
     # The version in the tag, e.g. fvoyager-v1.2.0 -> 1.2.0.
     if(tag MATCHES "([0-9]+(\\.[0-9]+)*)[^/]*$")
-      string(REGEX MATCH "[0-9]+(\\.[0-9]+)*" tag "${CMAKE_MATCH_0}")
+      set(name "${CMAKE_MATCH_0}")
+      string(REGEX MATCH "^[0-9]+(\\.[0-9]+)*" tag "${name}")
+      string(LENGTH "${tag}" length)
+      string(SUBSTRING "${name}" ${length} -1 suffix)
+      _fv_version_pre_release("${suffix}" pre)
     elseif(node STREQUAL "")
       set(tag "")
     else()
@@ -115,12 +123,12 @@ function(fv_version_from_git source_dir)
       set(tag "0.0.0")
       message(STATUS "FVoyager version: no git tags or archive information; using 0.0.0")
     elseif(count STREQUAL "0" AND NOT dirty)
-      set(full "${tag}")
+      set(full "${tag}${pre}")
     else()
       if(count STREQUAL "")
         set(count 0)
       endif()
-      set(full "${tag}.post${count}+g${node}")
+      set(full "${tag}${pre}.post${count}+g${node}")
       if(dirty)
         string(TIMESTAMP today "%Y%m%d" UTC)
         string(APPEND full ".d${today}")
@@ -140,6 +148,30 @@ function(fv_version_from_git source_dir)
 
   set(FV_VERSION "${full}" PARENT_SCOPE)
   set(FV_VERSION_NUMERIC "${numeric}" PARENT_SCOPE)
+endfunction()
+
+# What follows the numbers in a tag, as Python (PEP 440) writes it: "-alpha.1"
+# is a1, "-beta" b0, "rc2" and "-RC.2" rc2. Anything else is left out.
+function(_fv_version_pre_release suffix out)
+  set(pre "")
+  string(TOLOWER "${suffix}" suffix)
+  if(suffix MATCHES "^[-_.]?(alpha|a|beta|b|preview|pre|rc|c)[-_.]?([0-9]*)$")
+    set(kind "${CMAKE_MATCH_1}")
+    set(number "${CMAKE_MATCH_2}")
+    if(kind MATCHES "^a")
+      set(kind "a")
+    elseif(kind MATCHES "^b")
+      set(kind "b")
+    else()
+      set(kind "rc")
+    endif()
+    if(number STREQUAL "")
+      set(number 0)
+    endif()
+    math(EXPR number "${number}")   # no leading zeros
+    set(pre "${kind}${number}")
+  endif()
+  set(${out} "${pre}" PARENT_SCOPE)
 endfunction()
 
 # Reconfigure when a commit, checkout or tag changes what describe says.

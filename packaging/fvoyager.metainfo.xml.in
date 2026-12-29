@@ -55,6 +55,6 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="@PROJECT_VERSION@" date="@FV_RELEASE_DATE@"/>
+    <release version="@FV_RELEASE_VERSION@" type="@FV_RELEASE_TYPE@" date="@FV_RELEASE_DATE@"/>
   </releases>
 </component>

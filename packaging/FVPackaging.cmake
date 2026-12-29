@@ -37,6 +37,8 @@ if(WIN32)
   set(CPACK_GENERATOR "NSIS;ZIP")
   # The full version, so that packages of untagged commits can be told apart.
   set(CPACK_PACKAGE_FILE_NAME "FVoyager-${FV_VERSION}-windows-x86_64")
+  # The full version in Windows' list of installed apps too.
+  set(CPACK_PACKAGE_VERSION "${FV_VERSION}")
   set(CPACK_NSIS_DISPLAY_NAME "FVoyager")
   set(CPACK_NSIS_PACKAGE_NAME "FVoyager")
   set(CPACK_NSIS_MUI_ICON "${PROJECT_SOURCE_DIR}/packaging/icons/fvoyager.ico")

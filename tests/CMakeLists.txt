@@ -290,6 +290,12 @@ add_test(NAME python.proto_current
           "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/proto_current"
           -P "${PROJECT_SOURCE_DIR}/cmake/FVCheckPythonProto.cmake")
 
+# The version made from final and pre-release git tags.
+add_test(NAME cmake.git_version
+  COMMAND "${CMAKE_COMMAND}"
+          "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/git_version"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/check_git_version.cmake")
+
 # Smoke tests of the binaries; none needs a display.
 add_test(NAME server.version COMMAND fvoyager-server --version)
 add_test(NAME server.selftest COMMAND fvoyager-server --self-test)
