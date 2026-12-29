@@ -397,6 +397,7 @@ void ServerConnection::tunnelBack() {
     reconnecting_ = false;
     attempts_ = 0;
     lastError_.clear();
+    fetcher_->clearError();   // from while the tunnel was down
     poll_->start(200);
     emit reconnected(restarted);
 }

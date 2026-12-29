@@ -34,7 +34,8 @@ Zero frequency is in the centre of an image; 1-D plots run from 0 up. Untick *Ph
 **In the main window:** 2-D results are also targets, `fft.magnitude` and `fft.phase` (or
 `fft.real` and `fft.imag`). *Show … in Viewer* puts one there, with the usual levels and
 tools; its header gives the frequency axes in cycles per pixel. The panel's own images pan
-and zoom like the main one.
+and zoom like the main one. While the main window shows such a spectrum, the panel goes on
+transforming the image shown before it.
 
 An area over 64 million pixels, such as a large mosaic's *Whole image*, is refused, and
 the panel says why. Use the *Visible area* or an ROI, or show one layer.

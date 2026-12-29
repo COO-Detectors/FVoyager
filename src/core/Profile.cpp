@@ -387,9 +387,10 @@ ProfileLibrary::ProfileLibrary(const std::vector<fs::path>& folders) {
         std::vector<fs::path> files;
         std::error_code ec;
         if (!fs::is_directory(folder, ec)) return files;
-        for (const fs::directory_entry& entry : fs::directory_iterator(folder, ec)) {
-            const std::string ext = detail::lower(entry.path().extension().string());
-            if (ext == ".toml" && entry.is_regular_file(ec)) files.push_back(entry.path());
+        for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string ext = detail::lower(it->path().extension().string());
+            std::error_code e;
+            if (ext == ".toml" && it->is_regular_file(e)) files.push_back(it->path());
         }
         std::sort(files.begin(), files.end());
         return files;

@@ -18,6 +18,7 @@
 #include <QApplication>
 #include <QDockWidget>
 #include <QElapsedTimer>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -30,6 +31,7 @@
 #include <qwt_plot.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -82,6 +84,20 @@ inline void key(QWidget* on, int code) {
         QKeyEvent e(type, code, Qt::NoModifier);
         QApplication::sendEvent(on, &e);
     }
+}
+
+/// Whether `color`, or nearly, is drawn within 3 pixels of `at`.
+inline bool drawnAt(QWidget* canvas, QPointF at, const QColor& color) {
+    const QImage image = canvas->grab().toImage();
+    const QPoint centre = at.toPoint();
+    const auto near = [](int a, int b) { return std::abs(a - b) <= 30; };
+    for (int y = centre.y() - 3; y <= centre.y() + 3; ++y)
+        for (int x = centre.x() - 3; x <= centre.x() + 3; ++x) {
+            if (!image.rect().contains(x, y)) continue;
+            const QColor c = image.pixelColor(x, y);
+            if (near(c.red(), color.red()) && near(c.green(), color.green()) && near(c.blue(), color.blue())) return true;
+        }
+    return false;
 }
 
 /// `P` is the plugin, `Panel` its panel's class.

@@ -89,9 +89,6 @@ public:
 signals:
     /// A target on the server was added, updated, removed or displayed.
     void targetEvent(const QString& target, remote::TargetEvent event);
-    /// The tunnel closed (ssh exited); the connection is unusable. (Not
-    /// sent for an SSH tunnel, which is reopened: see reconnectScheduled.)
-    void lost(const QString& why);
     /// The SSH tunnel dropped or could not be reopened (`why`); the next try
     /// is in `seconds` s. Tries go on, backing off to a minute, until one
     /// works or the connection is deleted (docs/DESIGN.md §8, Headless server).

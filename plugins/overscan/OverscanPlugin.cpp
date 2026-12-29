@@ -549,14 +549,14 @@ void Panel::updateDisplay() {
 
     const std::size_t corrected =
         std::size_t(std::count_if(r.layers.begin(), r.layers.end(), [](const LayerResult& x) { return x.corrected; }));
-    QString text = tr("%1 of %2: %3 of %L4 px in [%5:%6, %7:%8]")
-                       .arg(l.region, l.name == r.title || r.layers.size() == 1 ? r.title : l.name)
-                       .arg(methodText(settings_.options, m.perRow))
+    QString text = tr("%6 of %7: %8 of %L1 px in [%2:%3, %4:%5]")
                        .arg(m.pixelsUsed)
                        .arg(m.used.x0 + 1)
                        .arg(m.used.x1 + 1)
                        .arg(m.used.y0 + 1)
-                       .arg(m.used.y1 + 1);
+                       .arg(m.used.y1 + 1)
+                       .arg(l.region, l.name == r.title || r.layers.size() == 1 ? r.title : l.name,
+                            methodText(settings_.options, m.perRow));
     if (settings_.options.skip > 0)
         text += tr(" (skipping %1 %2 next to the data)").arg(settings_.options.skip).arg(m.perRow ? tr("columns") : tr("rows"));
     text += tr("; mean level %1, rms %2 about the model").arg(m.level, 0, 'g', 7).arg(m.rms, 0, 'g', 4);

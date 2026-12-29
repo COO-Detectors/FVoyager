@@ -256,6 +256,14 @@ client tests, install
 the client into a virtual environment of an ordinary Python (not Conan's)
 and point `FVOYAGER_TEST_SERVER` at `build/Release/bin/fvoyager-test-server`.
 
+## Skipped tests
+
+Some tests need more than the build does: wcslib, or an installed locale with a
+decimal comma (Fedora: `glibc-langpack-de`). Without it they are skipped, and
+`ctest` names their executable as *Skipped*, though its other tests did run;
+`ctest -V` says which was skipped and why. With `FV_TEST_NO_SKIPS=1` in the
+environment, as in CI, a skipped test fails instead.
+
 ## Checks
 
 Beside the tests, CI's *Checks* job looks for mistakes in four ways, and
@@ -619,7 +627,7 @@ crash on purpose, if reports are on (`--set reports.send=yes`,
 `FV_SENTRY_DSN_VIEWER=http://viewer@127.0.0.1:8797/1` and
 `FV_SENTRY_DSN_SERVER=http://server@127.0.0.1:8797/2`: `ctest` then also runs
 `reporting.crashes` (`tests/check_crash_reports.py`), which receives them on this
-computer and checks what is in them.
+computer and checks what is in them. CI's Linux job builds this way.
 
 **The packages.** The *Packages* workflow takes these from the repository's
 settings (Secrets and variables ▸ Actions). With none set, the packages are

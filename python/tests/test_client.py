@@ -188,12 +188,18 @@ def test_display_errors(viewer):
         assert err.value.code == "bad_request"
 
 
-def test_contrast_bias(viewer):
+def test_contrast_bias(viewer, display_requests):
     t = viewer.show(np.zeros((5, 5)), "cb")
     t.set_display(color_contrast=2.5, color_bias=0.3)
     t.set_display(color_bias=0.7)  # contrast alone stays
     t.set_contrast_bias(1.8, 0.4)
     t.set_contrast_bias()  # reset
+    assert display_requests == [
+        {"color_contrast": 2.5, "color_bias": 0.3},
+        {"color_bias": 0.7},
+        {"color_contrast": 1.8, "color_bias": 0.4},
+        {"color_contrast": 1.0, "color_bias": 0.5},
+    ]
     for kwargs in (
         {"color_contrast": 0},
         {"color_contrast": -1},
@@ -804,3 +810,45 @@ def test_overscan_from_reply():
     except ValueError:
         pass
 
+
+
+def test_close_from_a_callback(server):
+    v = fv.connect(runtime_dir=server, timeout=5)
+    closed = threading.Event()
+
+    def on_event(_event):
+        v.close()
+        closed.set()
+
+    v.on("added", on_event)
+    time.sleep(0.3)   # the subscription takes effect
+    v.show(np.zeros((3, 3)), "a")
+    assert closed.wait(5)
+    v._event_thread.join(5)
+    assert not v._event_thread.is_alive() and v._context.closed
+    with pytest.raises(RuntimeError, match="closed"):
+        v.hello()
+
+
+def test_ssh_checks_the_protocol(server, monkeypatch):
+    from fvoyager import client, ssh
+
+    class Tunnel:
+        closed = False
+
+        def __init__(self, host, info):
+            self.local_info = info
+
+        def close(self):
+            Tunnel.closed = True
+
+    monkeypatch.setattr(ssh, "remote_viewers", lambda host, runtime_dir: fv.list_viewers(server))
+    monkeypatch.setattr(ssh, "SshTunnel", Tunnel)
+    with fv.connect(ssh="somewhere") as v:
+        assert v.hello()["viewer_name"] == "fvoyager"
+    assert Tunnel.closed
+    Tunnel.closed = False
+    monkeypatch.setattr(client.Viewer, "hello", lambda self: {"protocol_version": -1})
+    with pytest.raises(ConnectionError, match="protocol -1"):
+        fv.connect(ssh="somewhere")
+    assert Tunnel.closed

@@ -67,7 +67,8 @@ private:
     void zoomAt(QPointF pos, double xFactor, double yFactor);
     void zoomToBand(const QRectF& band);
     void zoomBack();
-    void setRange(double x1, double x2, double y1, double y2);
+    /// False, and nothing changed, for a range that is empty or not finite.
+    bool setRange(double x1, double x2, double y1, double y2);
     void showMenu(const QPoint& globalPos);
     void updateToolTip();
 

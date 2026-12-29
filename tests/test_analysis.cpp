@@ -86,8 +86,8 @@ void testHistogram() {
 
     std::vector<double> many;
     for (int i = 0; i < 10000; ++i) many.push_back(i % 100);
-    const std::size_t bins = autoBinCount(many, 0, 99);
-    FV_CHECK(bins >= 8 && bins <= 4096);
+    // Freedman-Diaconis: quartiles 24 and 74, so 99 / (2 · 50 / 10000^(1/3)) = 21.3.
+    FV_CHECK(autoBinCount(many, 0, 99) == 22);
     FV_CHECK(autoBinCount({}, 0, 1) == 64);
     FV_CHECK(autoBinCount({5, 5, 5}, 0, 10) == 64);
 }
@@ -117,7 +117,10 @@ void testBinning() {
     FV_CHECK(chooseBinning(v, 0, 10, {BinRule::Count, 0}).bins == 1);
     FV_CHECK(chooseBinning(v, 0, 10, {BinRule::Sturges}).bins == 5);      // ceil(log2 10) + 1
     FV_CHECK(chooseBinning(v, 0, 10, {BinRule::SquareRoot}).bins == 4);   // ceil(sqrt 10)
-    FV_CHECK(chooseBinning(v, 0, 10, {BinRule::Scott}).bins >= 1);
+    FV_CHECK(chooseBinning(v, 0, 10, {BinRule::Scott}).bins == 2);   // σ = 3.263: 10 / (3.49 σ / 10^(1/3)) = 1.9
+    std::vector<double> many;
+    for (int i = 0; i < 10000; ++i) many.push_back(i % 100);
+    FV_CHECK(chooseBinning(many, 0, 99, {BinRule::Scott}).bins == 22);   // σ = 28.87: 21.2
     FV_CHECK(chooseBinning(v, 0, 10, {BinRule::Rice}).bins == 5);   // ceil(2 · 10^(1/3))
     // Doane: more bins than Sturges for skewed data, as many for symmetric data.
     const std::vector<double> sym{1, 2, 3, 4, 5, 6, 7, 8, 9, 10};

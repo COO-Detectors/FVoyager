@@ -1,9 +1,8 @@
 #include "fv/core/io/FileCache.h"
 
-#include "../Text.h"
+#include "FitsCommon.h"
 
 #include <algorithm>
-#include <cctype>
 #include <list>
 #include <system_error>
 #include <unordered_map>
@@ -45,10 +44,6 @@ Stamp stampOf(const std::string& path) {
     s.ok = !a && !b;
     return s;
 }
-
-bool gzipped(const std::string& path) {
-    return path.size() >= 3 && fv::detail::lower(path.substr(path.size() - 3)) == ".gz";
-}
 } // namespace
 
 FileCache::Lease::Lease(Lease&& o) noexcept = default;
@@ -76,7 +71,7 @@ FileCache::FileCache() : impl_(std::make_unique<Impl>()) {}
 FileCache::~FileCache() = default;
 
 std::size_t FileCache::estimatedBytes(const ImageFile& file) {
-    if (!gzipped(file.path())) return 0;
+    if (!detail::unpackedWhole(file.path())) return 0;
     std::size_t total = 0;
     for (const ImageFileEntry& e : file.hdus()) {
         if (e.axes.empty()) continue;

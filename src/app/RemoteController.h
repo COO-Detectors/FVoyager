@@ -101,11 +101,9 @@ public:
     /// then reads any file too (`~` expanded, relative to the working folder).
     void setFileOpener(std::function<std::string(const remote::OpenFileCommand&)> opener);
     /// Image Math from the window's panel, as a client's math request runs
-    /// (throws RemoteError); the result is shown at the next flush.
-    remote::MathOutcome math(const remote::MathCommand& command);
-    /// The same, computed on a worker so the window stays responsive:
-    /// checks at once (throws RemoteError), then calls `done` with the
-    /// outcome or an error message (TargetStore::startMath).
+    /// but computed on a worker so the window stays responsive: checks at
+    /// once (throws RemoteError), then calls `done` with the outcome or an
+    /// error message (TargetStore::startMath).
     void startMath(const remote::MathCommand& command, remote::TargetStore::MathDone done);
     /// Turns recomputing a result on or off (TargetStore::setRecompute);
     /// throws RemoteError.

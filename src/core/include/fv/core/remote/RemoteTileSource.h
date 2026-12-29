@@ -34,11 +34,11 @@ public:
     TileFetcher(const TileFetcher&) = delete;
     TileFetcher& operator=(const TileFetcher&) = delete;
 
-    void setCacheBudget(std::size_t bytes);
-    std::size_t cacheBudget() const;
     std::size_t cachedBytes() const;
     /// The last failed request's error ("" if none since the last success).
     std::string lastError() const;
+    /// Forgets it: the way to the server is open again.
+    void clearError();
     /// Requests sent so far.
     std::uint64_t requestsSent() const;
 

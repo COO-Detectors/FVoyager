@@ -174,6 +174,12 @@ void testDecodeErrors() {
     FV_CHECK_THROWS(decodeArray({u2, {3, 4}, {8, 3}, Origin::Lower}, v.data(), 24), ArrayError);
     FV_CHECK_THROWS(decodeArray({u2, {1ULL << 40, 1ULL << 40}, {}, Origin::Lower}, v.data(), 24), ArrayError);
     FV_CHECK_THROWS(decodeArray({u2, {2, 2, 2, 2, 2, 2, 2, 2, 2}, {}, Origin::Lower}, v.data(), 24), ArrayError);
+    // Each axis fits, all of them together do not: the sum would wrap to 0.
+    constexpr std::int64_t kFar = std::int64_t{1} << 62;
+    FV_CHECK_THROWS(decodeArray({"|u1", {2, 2, 2, 2}, {kFar, kFar, kFar, kFar}, Origin::Lower}, v.data(), 24), ArrayError);
+    FV_CHECK_THROWS(decodeArray({"|u1", {2, 2}, {-kFar, kFar}, Origin::Lower}, v.data(), 24), ArrayError);
+    FV_CHECK_THROWS(decodeArray({"|u1", {2}, {std::numeric_limits<std::int64_t>::min()}, Origin::Lower}, v.data(), 24),
+                    ArrayError);
 }
 
 void testEncode() {
@@ -389,6 +395,8 @@ void testBuildFrame() {
     FV_CHECK(!f.layers()[0].scan && !f.layers()[0].ccd);
 
     expl.layers[1].toFrame = Affine2D{0, 0, 0, 0, 0, 0};
+    FV_CHECK_THROWS(TargetStore::buildFrame(expl), RemoteError);
+    expl.layers[1].toFrame = Affine2D::translation(std::nan(""), 0);
     FV_CHECK_THROWS(TargetStore::buildFrame(expl), RemoteError);
 
     ShowCommand oneD{"x", {layer("a", dip::Image({5}, 1, dip::DT_UINT8))}, "", false, false};
@@ -865,6 +873,34 @@ void testInternalErrors() {
     }
 }
 
+// What is wrong with a request itself is told to its sender; the server
+// goes on.
+void testBadRequests() {
+    TargetStore store;
+    ServerOptions options;
+    options.publishConnectionFile = false;
+    RemoteServer server(store, {}, options);
+    RemoteClient client(server.connection(), std::chrono::milliseconds(5000));
+    ShowCommand show;
+    show.target = "image";
+    show.layers.push_back(layer("", ramp(6, 4, 0)));
+    client.show(show);
+
+    Region circle;
+    circle.name = "c";
+    circle.shape = RegionShape::Circle;
+    circle.cx = circle.cy = 2.0;
+    circle.rx = circle.ry = std::numeric_limits<double>::quiet_NaN();
+    RegionsCommand regions;
+    regions.target = "image";
+    regions.regions.push_back(circle);
+    FV_CHECK(errorCode([&] { client.addRegions(regions); }) == RemoteError::Code::BadRequest);
+    FV_CHECK(errorCode([&] { client.setRoi("image", circle); }) == RemoteError::Code::BadRequest);
+    FV_CHECK(client.targets().size() == 1);
+    circle.rx = circle.ry = 1.0;
+    client.setRoi("image", circle);   // a good one is still taken
+}
+
 void testOpenInWindow() {
     TargetStore store;
     ManualDispatcher host;
@@ -1302,11 +1338,14 @@ void testFrameSettings() {
     FV_CHECK(s.settings.trims && s.settings.trims->empty() && s.settings.turns && s.settings.world);
 
     // Invalid parts are refused and change nothing.
+    const FrameSettings kept = s.settings;
     const auto bad = [&](auto edit) {
         FrameSettingsCommand b;
         b.target = "ccd";
         edit(b.settings);
-        return errorCode([&] { store.setFrameSettings(b); });
+        const auto code = errorCode([&] { store.setFrameSettings(b); });
+        FV_CHECK(store.frameSettings("ccd").settings == kept);
+        return code;
     };
     using Code = RemoteError::Code;
     FV_CHECK(bad([](FrameSettings& f) { f.trims = std::vector<Trim>{{TrimMode::ShowOnly, ""}}; }) == Code::BadRequest);
@@ -1325,6 +1364,11 @@ void testFrameSettings() {
              }) == Code::BadRequest);
     FV_CHECK(bad([](FrameSettings& f) { f.world.emplace().profile = mmWorld(); }) == Code::BadRequest);
     FV_CHECK(bad([](FrameSettings& f) { f.world.emplace().headerAlt = 'a'; }) == Code::BadRequest);
+    FV_CHECK(bad([](FrameSettings& f) {   // nor are the good parts beside a bad one taken
+                 f.trims = std::vector<Trim>{{TrimMode::ShowOnly, "DATASEC"}};
+                 f.turns = std::map<std::string, Affine2D>{{"A", orientationStep(Orientation::FlipVertical)}};
+                 f.world.emplace().headerAlt = 'a';
+             }) == Code::BadRequest);
     FV_CHECK(store.frameSettings("ccd").settings.turns->size() == 1);
     FV_CHECK(errorCode([&] { store.frameSettings("nope"); }) == Code::NotFound);
 
@@ -2283,6 +2327,19 @@ void testMathRecompute() {
     FV_CHECK_NEAR(value("once"), 21, 0);
     FV_CHECK_NEAR(value("clean"), 29, 0);
 
+    // Shown anew, a result is one no longer: nothing of how it was made stays.
+    store.show({"twice", {layer("", filled(4, 3, 1))}, "", false, false});
+    FV_CHECK(!store.find("twice")->recompute && store.find("twice")->inputs.empty());
+    MathCommand back;
+    back.expression = "twice + 1";
+    back.target = "raw";
+    back.recompute = true;
+    store.math(back);   // no loop: twice does not follow raw
+    FV_CHECK_NEAR(value("raw"), 2, 0);
+    store.show({"raw", {layer("", filled(4, 3, 30))}, "", false, false});
+    twice.expression = "clean * 2";
+    store.math(twice);
+
     // A loop is refused: raw computed from twice, which follows raw.
     MathCommand loop;
     loop.expression = "twice / 2";
@@ -2370,6 +2427,7 @@ int main() {
     fv::test::run("open in window", testOpenInWindow);
     fv::test::run("which errors are reportable", testReportable);
     fv::test::run("internal errors", testInternalErrors);
+    fv::test::run("bad requests", testBadRequests);
     fv::test::run("server latest wins", testServerLatestWins);
     fv::test::run("server refuses non-local bind", testServerRefusesNonLocal);
     fv::test::run("tiles from the store", testTilesFromStore);

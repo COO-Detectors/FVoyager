@@ -240,12 +240,9 @@ bool WorldPreview::event(QEvent* e) {
     }
     QToolTip::showText(help->globalPos(),
                        tr("%1\n%2: %3 to %4\n%5: %6 to %7\nThe dot marks its first pixel.")
-                           .arg(layerName(o, static_cast<std::size_t>(i)), axisTitle(axes_, 0))
-                           .arg(x0, 0, 'g', 8)
-                           .arg(x1, 0, 'g', 8)
-                           .arg(axisTitle(axes_, 1))
-                           .arg(y0, 0, 'g', 8)
-                           .arg(y1, 0, 'g', 8),
+                           .arg(layerName(o, static_cast<std::size_t>(i)), axisTitle(axes_, 0),
+                                QString::number(x0, 'g', 8), QString::number(x1, 'g', 8), axisTitle(axes_, 1),
+                                QString::number(y0, 'g', 8), QString::number(y1, 'g', 8)),
                        this);
     return true;
 }

@@ -26,7 +26,9 @@ name = fv.open("/data/flat1.fits") # a file into the viewer, shown; returns its 
 fv.open("/data/flat1.fits[AMPE]")  # one entry, as ds9 takes it ([2], [/entry/data])
 fv.header()["EXPTIME"]             # header records, without the pixels; h.get(), "KEY" in h
 fv.levels(0, 1000)                 # or fv.levels("zscale"), name=, stretch=, colormap=
-fv.rois(); cut = fv.roi()          # ROI names; the pixels of the last one drawn
+fv.rois(); cut = fv.roi().data()   # the ROIs; the pixels of the last one drawn
+fv.wait_for_roi().stats()          # waits until you have drawn or moved one
+c = fv.cut_line(); c.value         # the selected cut line, and its profile
 fv.targets(); fv.close("dark")
 ```
 
@@ -38,7 +40,7 @@ fv.targets(); fv.close("dark")
   its path as `start="/path/to/fvoyager"`), waits until it answers and
   leaves it running after Python exits. `fv.start()` does the same
   without showing anything.
-- `fv.get()`, `fv.header()` and `fv.roi()` return a **{layer name: …}
+- `fv.get()`, `fv.header()` and `fv.roi().data()` return a **{layer name: …}
   dict** for a mosaic (several layers, such as a file opened as all its
   HDUs), not one array; pass `layer=` to `header()` for one layer.
 - `fv.connect(...)` returns a full `Viewer` and makes it the current one,
@@ -217,6 +219,11 @@ vals = ring.data()[ring.mask()]              # the pixels inside
 
 - **Pixels** are 0-based, from the bottom, and `pixels` is inclusive. `bounds` are pixel
   edges (`x0 - 0.5` … `x1 + 0.5`).
+- **An `Roi`** follows the ROI as it is edited in the viewer. `roi.region()` is a copy of its
+  geometry and style as they are now.
+- **`now.wait_for_roi(timeout=60)`** waits until somebody draws, moves or resizes one, and returns
+  it once the mouse button is released. On `v.frame()`, as with `fv.wait_for_roi()`, it can be on
+  any target. `TimeoutError` says that nobody did; Ctrl+C stops waiting.
 - **An existing name** moves that ROI. A new one gets a colour of its own unless you give
   one.
 - **Colours,** here and for regions, are a name ("red", "orange", …), `"#ffaa00"`,
@@ -458,9 +465,11 @@ FWHM), `.converged`, `.message`, the curve `.x`, `.y`, and `.fitted` at your own
   y_order="forward")`; see [Split Image](../manual/plugins/split.md).
 - **Archon frames:** `v.archon()` and `v.archon_split()`; see
   [Archon](../manual/plugins/archon.md).
-- **Cut lines:** `info, arrays = v.call_plugin("cutline", "get")` returns the lines drawn and
-  their profiles (`<name>.distance`, `.value`, `.x`, `.y`). For a line on every layer, those
-  of its `copies` are `<name>.copy0.value`, ….
+- **Cut lines:** `v.cut_lines()` returns the lines drawn, and `v.cut_line("cut1")` one of them (the
+  selected one without a name). Plot `c.value` against `c.distance`; `c.x`, `c.y`, `c.start`,
+  `c.end` and `c.target` say where it is. A line on every layer or on several targets has the other
+  profiles in `c.copies`, each with its `layer` and `target`. See
+  [Cut lines](../manual/plugins/cut-lines.md).
 - **Any other plugin:** `v.plugins()` lists the plugins and the methods `call_plugin()`
   reaches.
 
@@ -485,7 +494,8 @@ so these raise `FVoyagerError("unsupported")`.
 ## Events
 
 ```python
-v.on("updated", lambda e: print(e.target))   # called on a background thread
+s = v.on("updated", lambda e: print(e.target))   # called on a background thread
+s.cancel()                                       # no more calls
 ```
 
 | Event | When |
@@ -497,7 +507,7 @@ v.on("updated", lambda e: print(e.target))   # called on a background thread
 | "target_changed" | Anything about a target changed |
 | "*" | Every event |
 
-The `kind` of a "regions_changed" event is "regions".
+The `kind` of a "regions_changed" event is "regions". Cut lines have no event.
 
 ## Several viewers, and other machines
 

@@ -28,6 +28,10 @@ std::string requestName(const fvpb::Request& request);
 fvpb::TargetChanged::Kind toPb(TargetEvent event);
 TargetEvent fromPb(fvpb::TargetChanged::Kind kind);
 
+/// Appends the records to `out`.
+void toPb(const Metadata& metadata, google::protobuf::RepeatedPtrField<fvpb::MetadataRecord>* out);
+Metadata fromPb(const google::protobuf::RepeatedPtrField<fvpb::MetadataRecord>& records);
+
 void toPb(const Region& region, fvpb::Region* out);
 /// Normalises min/max order; an empty source becomes "remote".
 Region fromPb(const fvpb::Region& region);
@@ -72,7 +76,7 @@ std::vector<TileData> decodeTiles(const fvpb::TilesReply& reply, std::vector<zmq
                                   std::size_t first);
 
 void toPb(const FrameQuery& query, fvpb::FrameQuery* out);
-/// Throws RemoteError(BadRequest) for a bad crop or area.
+/// Throws RemoteError(BadRequest) for a bad area.
 FrameQuery fromPb(const fvpb::FrameQuery& query);
 void toPb(const FrameHistogram& histogram, fvpb::HistogramReply* out);
 FrameHistogram fromPb(const fvpb::HistogramReply& reply);

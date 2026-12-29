@@ -47,7 +47,13 @@ ReadLimits& limitsValue() {
 
 /// dip type and bytes per pixel of an entry as read whole.
 std::pair<dip::DataType, std::size_t> pixelOf(const ImageFileEntry& e) {
-    const std::string t = e.pixelTypeName();
+    std::string t = e.pixelTypeName();
+    if (t.starts_with("enum ")) t.erase(0, 5);
+    static const std::string complexSuffix = " (complex)";   // MATLAB: the class of its two parts
+    const bool complexParts = t.ends_with(complexSuffix);
+    if (complexParts) t.erase(t.size() - complexSuffix.size());
+    if ((complexParts && t == "single") || t == "complex64" || t == "complex32") return {dip::DT_SCOMPLEX, 8};
+    if (complexParts || t.starts_with("complex")) return {dip::DT_DCOMPLEX, 16};
     static const std::pair<const char*, std::pair<dip::DataType, std::size_t>> names[] = {
         {"uint8", {dip::DT_UINT8, 1}},     {"int8", {dip::DT_SINT8, 1}},     {"uint16", {dip::DT_UINT16, 2}},
         {"int16", {dip::DT_SINT16, 2}},    {"uint32", {dip::DT_UINT32, 4}},  {"int32", {dip::DT_SINT32, 4}},
@@ -56,7 +62,6 @@ std::pair<dip::DataType, std::size_t> pixelOf(const ImageFileEntry& e) {
         {"float16", {dip::DT_SFLOAT, 4}},  {"bool", {dip::DT_BIN, 1}},       {"logical", {dip::DT_BIN, 1}}};
     for (const auto& [name, p] : names)
         if (t == name) return p;
-    if (t.rfind("complex", 0) == 0) return {dip::DT_DCOMPLEX, 16};
     return {dip::DT_DFLOAT, 8};   // unknown: as if double
 }
 
@@ -71,7 +76,7 @@ dip::Image planeOf(const dip::Image& image, std::size_t plane) {
         rest /= image.Size(d);
     }
     dip::Image view = image.At(ranges);
-    view.Squeeze();
+    for (dip::uint d = nd; d-- > 2;) view.Squeeze(d);   // not a width or height of 1
     return view;
 }
 

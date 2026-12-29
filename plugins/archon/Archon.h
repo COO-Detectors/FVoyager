@@ -66,6 +66,8 @@ private:
     void pasteConfig();
     void splitClicked();
     void optionsChanged();
+    /// The split on screen again with the options as they are now, keeping the view.
+    void followOptions();
     void updateControls();
     void save() const;
     void load();
@@ -73,6 +75,7 @@ private:
     QJsonObject splitJson() const;
     void splitAgain(const QJsonObject& last);
 
+    fv::ui::PluginHost& host_;
     fv::ui::PluginSettings store_;   // preferences, QSettings plugins/<id>/
     fv::ui::ImageSplitter splitter_;
     bool autoSplit_ = true;          ///< split a frame again when it was split before

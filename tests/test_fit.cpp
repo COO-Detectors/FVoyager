@@ -288,9 +288,13 @@ int main() {
     });
 
     fv::test::run("gamma, log-normal, lorentzian", [] {
-        const auto check = [](const std::string& model, std::vector<double> truth, std::vector<double> edges,
+        // Counted from the textbook densities, not from fitDensity.
+        const auto check = [](const std::string& model, const std::function<double(double)>& density,
+                              std::vector<double> truth, std::vector<double> edges,
                               std::map<std::string, FitParameterSpec> specs, double tolerance) {
-            const Histogram h = integrated(edges, [&](double x) { return fitDensity(model, truth, x); });
+            for (double x : {edges[1], edges[edges.size() / 4], edges[edges.size() / 2]})
+                FV_CHECK_NEAR(fitDensity(model, truth, x), density(x), 1e-9 * density(x));
+            const Histogram h = integrated(edges, density);
             FitOptions o = options(model);
             o.integrate = true;
             o.parameters = std::move(specs);
@@ -302,10 +306,20 @@ int main() {
                                    model + " " + r.names[i] + ": " + std::to_string(r.values[i]) + " vs " +
                                        std::to_string(truth[i]));
         };
-        check("gamma", {1e5, 3.0, 20.0, 0.0}, edgesFrom(0, 400, 2),
+        // Shape 3 and scale 20: x² e^(-x/20) / (Γ(3) 20³).
+        const auto gamma = [](double x) { return 1e5 * x * x * std::exp(-x / 20.0) / (2.0 * 8000.0); };
+        const auto lognormal = [](double x) {
+            const double z = (std::log(x) - 4.0) / 0.3;
+            return 1e5 * std::exp(-z * z / 2.0) / (x * 0.3 * std::sqrt(2.0 * std::numbers::pi));
+        };
+        // γ is the half width at half maximum.
+        const auto lorentz = [](double x) {
+            return 1e5 / (std::numbers::pi * 3.0 * (1.0 + (x - 50.0) * (x - 50.0) / 9.0));
+        };
+        check("gamma", gamma, {1e5, 3.0, 20.0, 0.0}, edgesFrom(0, 400, 2),
               {{"offset", FitParameterSpec{0.0, true, std::nullopt, std::nullopt}}}, 1e-3);
-        check("lognormal", {1e5, 4.0, 0.3}, edgesFrom(10, 200, 1), {}, 1e-3);
-        check("lorentz", {1e5, 50.0, 3.0}, edgesFrom(0, 100, 0.5), {}, 1e-3);
+        check("lognormal", lognormal, {1e5, 4.0, 0.3}, edgesFrom(10, 200, 1), {}, 1e-3);
+        check("lorentz", lorentz, {1e5, 50.0, 3.0}, edgesFrom(0, 100, 0.5), {}, 1e-3);
     });
 
     fv::test::run("errors", [] {

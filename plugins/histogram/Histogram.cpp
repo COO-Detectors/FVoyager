@@ -1683,6 +1683,7 @@ std::pair<std::optional<fv::FitResult>, QString> Panel::fitOf(const Result& r, c
 void Panel::fit(Fit& f) {
     f.shown = true;
     f.stale = false;
+    f.integrated = f.settings.integrate;
     std::tie(f.result, f.error) = fitOf(result_, f.settings, false);
 }
 

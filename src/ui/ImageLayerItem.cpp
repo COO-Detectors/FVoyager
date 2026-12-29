@@ -65,16 +65,8 @@ void ImageLayerItem::setTileCacheBudget(std::size_t bytes) {
     tileCache().setMaxCost(static_cast<qsizetype>(std::max<std::size_t>(1, bytes / 1024)));
 }
 
-std::size_t ImageLayerItem::tileCacheBudget() {
-    return static_cast<std::size_t>(tileCache().maxCost()) * 1024;
-}
-
 void ImageLayerItem::setShowTiles(bool show) {
     showTileOutlines = show;
-}
-
-bool ImageLayerItem::showTiles() {
-    return showTileOutlines;
 }
 
 void ImageLayerItem::setUsePyramid(bool use) {

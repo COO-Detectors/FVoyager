@@ -243,10 +243,13 @@ void RegionList::chooseColor(std::size_t row) {
     const auto first = std::find_if(regions_.begin(), regions_.end(), [&](const fv::Region& r) { return r.name == name; });
     if (first == regions_.end()) return;
     const fv::Rgba c = first->style.color;
+    const bool roi = first->source == fv::kRoiSource;
     const QColor color = QColorDialog::getColor(QColor(c.r, c.g, c.b), this,
                                                 tr("Colour of %1").arg(QString::fromStdString(name)));
-    if (!color.isValid()) return;
-    if (first->source == fv::kRoiSource) {
+    // The regions can change while the dialog is open (a client's, another image).
+    if (!color.isValid() || std::none_of(regions_.begin(), regions_.end(), [&](const fv::Region& r) { return r.name == name; }))
+        return;
+    if (roi) {
         emit roiColorRequested(QString::fromStdString(name), color);
         return;
     }
@@ -286,7 +289,8 @@ void RegionList::contextMenuEvent(QContextMenuEvent* event) {
             rectangles = rectangles && r.isAxisRectangle();
             isRoi = isRoi || r.source == fv::kRoiSource;
         }
-        const QString text = rowRegions.size() > 1 ? tr("Convert “%1” to %2 ROIs").arg(rowName).arg(rowRegions.size())
+        const QString text = rowRegions.size() > 1 ? tr("Convert “%1” to %2 ROIs").arg(rowName,
+                                                                                       QString::number(rowRegions.size()))
                                                    : tr("Convert “%1” to ROI").arg(rowName);
         QAction* convert = menu.addAction(text, this, [this, rowRegions] { emit convertToRoisRequested(rowRegions); });
         convert->setEnabled(!rowRegions.empty());

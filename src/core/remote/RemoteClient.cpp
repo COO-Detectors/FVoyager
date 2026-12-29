@@ -373,10 +373,7 @@ Metadata RemoteClient::readHeader(const HeaderCommand& command) {
     h->set_path(command.path);
     if (command.hdu) h->set_hdu(*command.hdu);
     h->set_hdu_name(command.hduName);
-    const fvpb::Reply r = impl_->call(req);
-    Metadata m;
-    for (const fvpb::MetadataRecord& rec : r.header().records()) m.append({rec.key(), rec.value(), rec.comment()});
-    return m;
+    return fromPb(impl_->call(req).header().records());
 }
 
 HduListing RemoteClient::listHdus(const std::string& path) {

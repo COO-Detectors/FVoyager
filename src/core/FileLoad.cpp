@@ -292,7 +292,7 @@ std::optional<ProfileWorld> splitEntry(Frame& frame, io::ImageFile& file, const 
     const bool placed = layout && frame.layoutName() == layout->name();
     if (layout && !placed && !known) notes.push_back("profile " + profile.name() + " does not fit this file");
     if (!placed || !world) return std::nullopt;   // shown as it would be whole: its header's coordinates
-    if (untrimmed && !world->fixed && world->map) {
+    if (untrimmed && world->map) {
         world->map.reset();
         notes.emplace_back("outputs shown whole and spread apart, so no focal-plane coordinates");
     }

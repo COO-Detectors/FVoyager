@@ -56,7 +56,7 @@ void testLocaleIndependent() {
         std::setlocale(LC_ALL, "C");
         return;
     }
-    std::cout << "(no decimal-comma locale installed; locale check skipped)\n";
+    fv::test::skip("no locale with a decimal comma is installed");
 }
 
 #if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L

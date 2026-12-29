@@ -179,17 +179,6 @@ TileFetcher::~TileFetcher() {
     state_->wake.notify_all();
 }
 
-void TileFetcher::setCacheBudget(std::size_t bytes) {
-    const std::lock_guard lock(state_->mutex);
-    state_->budget = bytes;
-    state_->evict();
-}
-
-std::size_t TileFetcher::cacheBudget() const {
-    const std::lock_guard lock(state_->mutex);
-    return state_->budget;
-}
-
 std::size_t TileFetcher::cachedBytes() const {
     const std::lock_guard lock(state_->mutex);
     return state_->bytes;
@@ -198,6 +187,11 @@ std::size_t TileFetcher::cachedBytes() const {
 std::string TileFetcher::lastError() const {
     const std::lock_guard lock(state_->mutex);
     return state_->lastError;
+}
+
+void TileFetcher::clearError() {
+    const std::lock_guard lock(state_->mutex);
+    state_->lastError.clear();
 }
 
 std::uint64_t TileFetcher::requestsSent() const {

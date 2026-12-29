@@ -206,6 +206,10 @@ void testBroadcastingAndReductions() {
     FV_CHECK(at(r.frame, 0, 1, 0) == 11.0);
     r = evaluate({"percentile(raw, 25, axis=1) + var(raw, ddof=1) * 0", {}, ResultType::Float64}, im.resolver());
     FV_CHECK_NEAR(at(r.frame, 0, 0, 2), 20.75, 1e-12);
+    r = evaluate({"percentile(raw, +25, axis=1) + 0 * var(raw)", {}, ResultType::Float64}, im.resolver());   // a sign is fine
+    FV_CHECK_NEAR(at(r.frame, 0, 0, 2), 20.75, 1e-12);
+    FV_CHECK_THROWS(evaluate({"percentile(raw, -25)", {}, ResultType::Float64}, im.resolver()), MathError);
+    FV_CHECK_THROWS(evaluate({"percentile(raw, not 0)", {}, ResultType::Float64}, im.resolver()), MathError);
     // NaN: plain reductions give NaN, nan… ones skip it.
     im.frames["holes"] = Frame::single(image(2, 1, [](double x, double) { return x == 0 ? std::nan("") : 4.0; }));
     r = evaluate({"mean(holes) + 0 * holes", {}, ResultType::Float64}, im.resolver());
