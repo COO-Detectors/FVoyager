@@ -5,6 +5,7 @@
 #include "fv/core/ImageDocument.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/remote/RemoteApi.h"
+#include "fv/ui/RemoteReply.h"
 #include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
@@ -407,7 +408,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
 
     const auto reply = [this] {
         fv::remote::PluginResult out;
-        out.json = QJsonDocument(panel_->stateJson()).toJson(QJsonDocument::Compact).toStdString();
+        out.json = fv::ui::jsonText(panel_->stateJson());
         return out;
     };
     host.addRemoteMethod(kOwner, "get", [reply](const QJsonObject&) { return reply(); });

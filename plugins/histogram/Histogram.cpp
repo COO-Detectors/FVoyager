@@ -8,6 +8,7 @@
 #include "fv/ui/CurveList.h"
 #include "fv/ui/ImageView.h"
 #include "fv/ui/PlotNavigator.h"
+#include "fv/ui/RemoteReply.h"
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/TargetPicker.h"
 #include "fv/ui/plugin/PluginHost.h"
@@ -19,10 +20,8 @@
 #include <QComboBox>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
-#include <QDoubleValidator>
 #include <QHBoxLayout>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -38,7 +37,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <stdexcept>
 #include <tuple>
@@ -106,15 +104,6 @@ bool sameSpec(const std::optional<fv::CommonBins>& a, const std::optional<fv::Co
     if (!a || !b) return !a && !b;
     return a->spec.low == b->spec.low && a->spec.high == b->spec.high && a->spec.bins.rule == b->spec.bins.rule &&
            a->spec.bins.count == b->spec.bins.count && a->spec.bins.width == b->spec.bins.width;
-}
-
-/// Adds a 1-D array to a reply; empty ones are left out (images cannot be
-/// empty; the Python client fills them in).
-void addArray(fv::remote::PluginResult& result, const std::string& name, const std::vector<double>& values) {
-    if (values.empty()) return;
-    dip::Image image({values.size()}, 1, dip::DT_DFLOAT);
-    std::copy(values.begin(), values.end(), static_cast<double*>(image.Origin()));
-    result.arrays.push_back({name, image, {}, {}, {}});
 }
 
 double number(const QJsonValue& v, const char* key) {
@@ -383,10 +372,7 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     bins_->setSuffix(tr(" bins"));
     binWidth_ = new QLineEdit;
     {
-        auto* validator = new QDoubleValidator(binWidth_);
-        validator->setLocale(QLocale::c());
-        validator->setBottom(0.0);
-        binWidth_->setValidator(validator);
+        fv::ui::takeNumbersOnly(binWidth_, 0.0);
         binWidth_->setMaximumWidth(90);
         binWidth_->setToolTip(tr("Bin width"));
     }
@@ -404,9 +390,7 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     low_ = new QLineEdit;
     high_ = new QLineEdit;
     for (QLineEdit* e : {low_, high_}) {
-        auto* validator = new QDoubleValidator(e);
-        validator->setLocale(QLocale::c());
-        e->setValidator(validator);
+        fv::ui::takeNumbersOnly(e);
         e->setMaximumWidth(110);
     }
     log_ = new QCheckBox(tr("Log"));
@@ -1779,11 +1763,11 @@ fv::remote::PluginResult Panel::fitAllRemote(const QJsonObject& params) {
                         {"error", f.error}};
         if (f.fit) {
             row["fit"] = fitJson(*f.fit);
-            addArray(result, "fit_covariance:" + std::to_string(rows.size()), f.fit->covariance);
+            fv::ui::addArray(result, "fit_covariance:" + std::to_string(rows.size()), f.fit->covariance);
         }
         rows.append(row);
     }
-    result.json = QJsonDocument(QJsonObject{{"fits", rows}}).toJson(QJsonDocument::Compact).toStdString();
+    result.json = fv::ui::jsonText(QJsonObject{{"fits", rows}});
     return result;
 }
 
@@ -1882,9 +1866,8 @@ QString Panel::csv(QChar separator) const {
     out << "\n";
     for (const Result* r : results) {
         const fv::ValueHistogram& h = r->histogram;
-        QString source = kept(r->key) ? r->source + QStringLiteral(" (") + r->target + QLatin1Char(')') : r->source;
-        if (separator == ',' && (source.contains(',') || source.contains('"')))
-            source = '"' + source.replace('"', QStringLiteral("\"\"")) + '"';
+        const QString source = csvField(
+            kept(r->key) ? r->source + QStringLiteral(" (") + r->target + QLatin1Char(')') : r->source, separator);
         for (std::size_t i = 0; i < h.counts.size(); ++i) {
             if (several) out << source << separator;
             out << QString::number(h.edges[i], 'g', 17) << separator << QString::number(h.edges[i + 1], 'g', 17)
@@ -1986,16 +1969,15 @@ void Panel::applyJson(const QJsonObject& p, bool run) {
             key == "auto_refit" || key == "model" || key == "per_layer" || key == "fits") {
             continue;   // below, once the histogram's settings are applied
         } else if (key == "source") {
-            if (!v.isString()) throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'source' must be a string");
+            if (!v.isString()) throw bad("'source' must be a string");
             const QString src = v.toString();
             s.source = src == "image" || src == "view" || src.startsWith("roi:") || src.startsWith("layer:") ? src : "roi:" + src;
         } else if (key == "bins") {
             if (v.isString()) {
                 const std::optional<fv::BinRule> rule = fv::binRuleFromName(v.toString().toStdString());
                 if (!rule || *rule == fv::BinRule::Count || *rule == fv::BinRule::Width)
-                    throw RemoteError(RemoteError::Code::BadRequest,
-                                      "histogram: 'bins' must be a count or one of auto, fd, scott, doane, "
-                                      "entropy, sturges, rice, sqrt, integer (use bin_width= for fixed widths)");
+                    throw bad("'bins' must be a count or one of auto, fd, scott, doane, "
+                              "entropy, sturges, rice, sqrt, integer (use bin_width= for fixed widths)");
                 s.binRule = *rule;
             } else if (const double b = number(v, "bins"); b == 0) {   // 0: automatic, as before
                 s.binRule = fv::BinRule::FreedmanDiaconis;
@@ -2003,25 +1985,23 @@ void Panel::applyJson(const QJsonObject& p, bool run) {
                 s.binRule = fv::BinRule::Count;
                 s.bins = static_cast<int>(b);
             } else {
-                throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'bins' must be 1.." +
-                                                                     std::to_string(fv::kMaxHistogramBins) + " or a rule name");
+                throw bad("'bins' must be 1.." + std::to_string(fv::kMaxHistogramBins) + " or a rule name");
             }
         } else if (key == "bin_width") {
             const double w = number(v, "bin_width");
-            if (!(w > 0.0)) throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'bin_width' must be > 0");
+            if (!(w > 0.0)) throw bad("'bin_width' must be > 0");
             s.binRule = fv::BinRule::Width;
             s.binWidth = w;
         } else if (key == "entropy_m") {
             const double m = number(v, "entropy_m");
-            if (!(m >= 1.0 && m <= 10.0))
-                throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'entropy_m' must be 1..10");
+            if (!(m >= 1.0 && m <= 10.0)) throw bad("'entropy_m' must be 1..10");
             s.entropyM = m;
         } else if (key == "range") {
             const QString r = v.toString();
             if (r == "data") s.range = RangeMode::Data;
             else if (r == "levels") s.range = RangeMode::Levels;
             else if (r == "manual") s.range = RangeMode::Manual;
-            else throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'range' must be data, levels or manual");
+            else throw bad("'range' must be data, levels or manual");
         } else if (key == "low") {
             s.low = number(v, "low");
             s.range = RangeMode::Manual;
@@ -2029,10 +2009,10 @@ void Panel::applyJson(const QJsonObject& p, bool run) {
             s.high = number(v, "high");
             s.range = RangeMode::Manual;
         } else if (key == "log" || key == "cumulative" || key == "density" || key == "same_bins") {
-            if (!v.isBool()) throw RemoteError(RemoteError::Code::BadRequest, "histogram: '" + key.toStdString() + "' must be true or false");
+            if (!v.isBool()) throw bad("'" + key.toStdString() + "' must be true or false");
             (key == "log" ? s.log : key == "density" ? s.density : key == "same_bins" ? s.sameBins : s.cumulative) = v.toBool();
         } else {
-            throw RemoteError(RemoteError::Code::BadRequest, "histogram: unknown setting '" + key.toStdString() + "'");
+            throw bad("unknown setting '" + key.toStdString() + "'");
         }
     }
     // entropy_m alone selects the entropy rule; with bins it only sets M.
@@ -2183,9 +2163,9 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         fv::remote::PluginResult result;
         const QJsonObject json = panel_->resultJson();   // computes if needed
         const fv::ValueHistogram& h = panel_->result().histogram;
-        result.json = QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
-        addArray(result, "edges", h.edges);
-        addArray(result, "counts", h.counts);
+        result.json = fv::ui::jsonText(json);
+        fv::ui::addArray(result, "edges", h.edges);
+        fv::ui::addArray(result, "counts", h.counts);
         // Each fit shown: its curve as counts per bin, and its covariance.
         if (!h.counts.empty() && !h.cumulative) {
             const double width = (h.edges.back() - h.edges.front()) / static_cast<double>(h.counts.size());
@@ -2197,9 +2177,9 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
                     x.push_back(curve.at(i));
                     y.push_back(curve.values[i]);
                 }
-                addArray(result, "fit_x" + suffix, x);
-                addArray(result, "fit_y" + suffix, y);
-                addArray(result, "fit_covariance" + suffix, fit.covariance);
+                fv::ui::addArray(result, "fit_x" + suffix, x);
+                fv::ui::addArray(result, "fit_y" + suffix, y);
+                fv::ui::addArray(result, "fit_covariance" + suffix, fit.covariance);
             };
             if (panel_->fitShown() && panel_->fitResult()) add(*panel_->fitResult(), {});
             int index = 0;
@@ -2219,7 +2199,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     // Python: viewer.fit_models() -> the models and their parameters.
     host.addRemoteMethod("histogram", "models", [](const QJsonObject&) {
         fv::remote::PluginResult result;
-        result.json = QJsonDocument(modelsJson()).toJson(QJsonDocument::Compact).toStdString();
+        result.json = fv::ui::jsonText(modelsJson());
         return result;
     });
 }

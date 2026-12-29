@@ -7,6 +7,7 @@
 #include "fv/core/io/HeaderSections.h"
 #include "fv/core/io/Mosaic.h"
 #include "fv/ui/PlotNavigator.h"
+#include "fv/ui/RemoteReply.h"
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/plugin/PluginHost.h"
 
@@ -17,7 +18,6 @@
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QPushButton>
 #include <QSpinBox>
@@ -87,13 +87,6 @@ bool overscanLikeName(const QString& keyword) {
 }
 
 QJsonArray rectJson(const fv::PixelRect& r) { return {qint64(r.x0), qint64(r.x1), qint64(r.y0), qint64(r.y1)}; }
-
-fv::remote::LayerData vectorArray(const std::string& name, const std::vector<double>& values) {
-    dip::Image image({std::max<std::size_t>(values.size(), 1)}, 1, dip::DT_DFLOAT);
-    if (values.empty()) static_cast<double*>(image.Origin())[0] = 0.0;
-    std::copy(values.begin(), values.end(), static_cast<double*>(image.Origin()));
-    return {name, image, {}, {}, {}};
-}
 
 QString methodText(const fv::OverscanOptions& o, bool perRow) {
     const QString stat = o.statistic == fv::OverscanStatistic::Median ? QObject::tr("median") : QObject::tr("mean");
@@ -740,18 +733,18 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         }
         const QJsonObject json = panel_->resultJson();   // computes if needed
         const Result& r = panel_->result();
-        out.json = QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
+        out.json = fv::ui::jsonText(json);
         if (!r.error.isEmpty()) return out;
         for (std::size_t i = 0; i < r.layers.size(); ++i) {
             const std::string n = "/" + std::to_string(i);
             out.arrays.push_back({"corrected" + n, r.output[i].image, {}, {}, {}});
             const LayerResult& l = r.layers[i];
             if (!l.corrected) continue;
-            out.arrays.push_back(vectorArray("model" + n, l.model.model));
-            out.arrays.push_back(vectorArray("lines" + n, l.model.lines));
-            out.arrays.push_back(vectorArray("measured" + n, l.model.measured));
+            out.arrays.push_back(fv::ui::vectorArray("model" + n, l.model.model));
+            out.arrays.push_back(fv::ui::vectorArray("lines" + n, l.model.lines));
+            out.arrays.push_back(fv::ui::vectorArray("measured" + n, l.model.measured));
             std::vector<double> rejected(l.model.rejected.begin(), l.model.rejected.end());
-            out.arrays.push_back(vectorArray("rejected" + n, rejected));
+            out.arrays.push_back(fv::ui::vectorArray("rejected" + n, rejected));
         }
         return out;
     };

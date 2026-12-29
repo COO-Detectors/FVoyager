@@ -8,7 +8,6 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
-#include <QDoubleValidator>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QPainter>
@@ -41,6 +40,11 @@ constexpr int kCurveSamples = 400;
 const QColor kStartColour(170, 170, 170);
 
 } // namespace
+
+QString csvField(QString text, QChar separator) {
+    if (separator != ',' || !(text.contains(',') || text.contains('"'))) return text;
+    return '"' + text.replace('"', QStringLiteral("\"\"")) + '"';
+}
 
 QString fitStatisticLabel(fv::FitStatistic statistic) {
     return statistic == fv::FitStatistic::Poisson ? QStringLiteral("D/ndf") : QStringLiteral("χ²/ndf");
@@ -194,9 +198,7 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
     low_ = new QLineEdit;
     high_ = new QLineEdit;
     for (QLineEdit* e : {low_, high_}) {
-        auto* validator = new QDoubleValidator(e);
-        validator->setLocale(QLocale::c());
-        e->setValidator(validator);
+        fv::ui::takeNumbersOnly(e);
         e->setMaximumWidth(110);
         e->setPlaceholderText(tr("all"));
     }
@@ -670,12 +672,7 @@ QString FitDialog::text(QChar separator, bool withBins) const {
     for (const Fit& f : panel_.namedFits())
         if (f.result) fits.push_back(&f);
     if (fits.empty()) return out;
-    const auto name = [separator](const Fit& f) {
-        QString text = f.name;
-        if (separator == ',' && (text.contains(',') || text.contains('"')))
-            text = '"' + text.replace('"', QStringLiteral("\"\"")) + '"';
-        return text;
-    };
+    const auto name = [separator](const Fit& f) { return csvField(f.name, separator); };
     s << "# source " << result.source << ", target " << result.target << ", plane " << result.plane << "\n";
     for (const Fit* f : fits) {
         const fv::FitResult& r = *f->result;

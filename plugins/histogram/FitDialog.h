@@ -34,6 +34,8 @@ namespace fv::plugins::histogram {
 
 class Panel;
 
+/// `text` as a CSV field, quoted if it has to be; as it is with another separator.
+QString csvField(QString text, QChar separator);
 /// "D/ndf" (Poisson) or "χ²/ndf".
 QString fitStatisticLabel(fv::FitStatistic statistic);
 /// One line: the free parameters with errors, then the statistic per ndf.

@@ -2,6 +2,7 @@
 
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/CanvasView.h"
+#include "fv/ui/RemoteReply.h"
 #include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
@@ -16,7 +17,6 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QProgressBar>
@@ -609,7 +609,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     const auto reply = [this](const QJsonObject& params) {
         if (!params.isEmpty()) panel_->applyJson(params);
         fv::remote::PluginResult out;
-        out.json = QJsonDocument(panel_->statusJson()).toJson(QJsonDocument::Compact).toStdString();
+        out.json = fv::ui::jsonText(panel_->statusJson());
         return out;
     };
     host.addRemoteMethod("spacenav", "get", [reply](const QJsonObject&) { return reply({}); });

@@ -42,11 +42,6 @@ int TableModel::readerColumn(int modelColumn) const {
     return static_cast<int>(visible_[static_cast<std::size_t>(modelColumn)]);
 }
 
-int TableModel::modelColumn(std::size_t readerColumn) const {
-    const auto it = std::find(visible_.begin(), visible_.end(), readerColumn);
-    return it == visible_.end() ? -1 : static_cast<int>(it - visible_.begin());
-}
-
 bool TableModel::truncated() const { return reader_ && reader_->rowCount() > kMaxRows; }
 
 int TableModel::rowCount(const QModelIndex& parent) const {
