@@ -72,7 +72,6 @@ public:
 
     /// Count scale of both histograms: log (default) or linear.
     void setLogCounts(bool log);
-    bool logCounts() const { return logCounts_; }
 
     /// The value axis scales itself; saved between runs, for every view
     /// made from then on.
@@ -101,7 +100,6 @@ public:
     static QString describe(const fv::AutoLevels& method);
     /// True while a level line or the band is being dragged.
     bool levelsDragging() const { return drag_ == Drag::Low || drag_ == Drag::High || drag_ == Drag::Both; }
-    bool scientificLabels() const { return scientific_; }
     /// Checks the Box button to follow the canvas's tool; emits nothing.
     void setBoxLevelsChecked(bool on);
 

@@ -186,7 +186,6 @@ private:
     void applyRemoteEnabled();
     void showRemoteTarget(bool newTarget, bool resetView, bool resetLevels);
     void applyRemoteDisplay(const remote::TargetDisplay& display);
-    void showRemoteRegions();
     void closeRemoteTarget();
     void updateTargetList();
     void updateRemoteStatus();
@@ -533,7 +532,7 @@ private:
 
     // Several views (docs/DESIGN.md §5, "Several views in one window").
     // imageView_ is the current view's, and the window's members about what
-    // is shown (shownKey_, trims_, baseRegions_, ...) are the current view's;
+    // is shown (shownKey_, trims_, ...) are the current view's;
     // the other views' are kept in viewStates_ and swapped in when one
     // becomes current.
     struct ViewState {
@@ -544,8 +543,6 @@ private:
         std::optional<fv::CarriedView> carried;
         std::vector<fv::Trim> trims;
         std::vector<std::pair<const void*, std::optional<fv::PixelRect>>> trimBase;
-        std::vector<fv::Region> baseRegions;
-        std::vector<io::UnreadableSection> baseUnreadable;
         std::vector<std::pair<std::string, fv::RoiStats>> roiStatsShown;
         std::map<QString, std::vector<fv::Region>> pluginRegions;
         std::vector<std::string> trimNotes;
@@ -604,7 +601,6 @@ private:
     ViewArea* viewArea_ = nullptr;
     std::map<ViewPane*, ViewState> viewStates_;   // of the views not current
     QComboBox* navigationCombo_ = nullptr;        // the right-drag mode, for every view
-    QMenu* windowMenu_ = nullptr;
 
     ui::ImageView* imageView_ = nullptr;
     ui::MetadataTable* header_ = nullptr;
@@ -629,12 +625,10 @@ private:
     QAction* boxZoomAction_ = nullptr;   // the canvas's one-shot box zoom (status bar, Tools menu)
     QMenu* toolsMenu_ = nullptr;
     QToolBar* toolsBar_ = nullptr;
-    QMenu* viewMenu_ = nullptr;
     QMenu* panelsMenu_ = nullptr;                     // View ▸ Panels
     std::vector<QAction*> panelSections_;             // its group titles, by PanelGroup
     ui::PluginHost* pluginHost_ = nullptr;
     std::unique_ptr<ui::PluginManager> pluginManager_;
-    std::vector<fv::Region> baseRegions_;   // the file's header/frame sections
     // Regions plugins add to what is shown, by plugin (PluginHost::setPluginRegions).
     std::map<QString, std::vector<fv::Region>> pluginRegions_;
     // Trimming by regions, kept while browsing HDUs, mosaics and targets.
@@ -642,7 +636,6 @@ private:
     // Crops of the layers shown before trimming, by document or remote pixels
     // (new ones: taken from the frame).
     std::vector<std::pair<const void*, std::optional<fv::PixelRect>>> trimBase_;
-    std::vector<io::UnreadableSection> baseUnreadable_;   // its *SEC keywords that cannot be drawn
     /// The Regions panel's layer outlines for the frame shown (fv::io::layerOutlineRegions).
     std::vector<fv::Region> layerOutlines() const;
     /// Replaces the layer outlines in the Regions panel after the frame's

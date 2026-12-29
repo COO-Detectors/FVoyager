@@ -270,7 +270,7 @@ void ServerPanel::addConnection(std::unique_ptr<ServerConnection> c) {
     });
     connect(raw, &ServerConnection::healthChanged, this, [this, raw](const QString& problem) {
         QTreeWidgetItem* it = itemOf(raw);
-        if (!it || it->foreground(0).color() == Qt::red || raw->isReconnecting()) return;   // lost, or being reopened
+        if (!it || raw->isReconnecting()) return;
         it->setText(0, problem.isEmpty() ? raw->label() : tr("%1 (not answering)").arg(raw->label()));
         it->setForeground(0, problem.isEmpty() ? QBrush() : QBrush(QColor(0xcc, 0x66, 0x00)));
         if (!problem.isEmpty()) it->setToolTip(0, problem);
@@ -293,13 +293,6 @@ void ServerPanel::addConnection(std::unique_ptr<ServerConnection> c) {
         }
         refresh(raw);   // targets added or removed meanwhile
         emit serverReconnected(raw, restarted);
-    });
-    connect(raw, &ServerConnection::lost, this, [this, raw](const QString& why) {
-        if (QTreeWidgetItem* it = itemOf(raw)) {
-            it->setText(0, tr("%1 (disconnected)").arg(raw->label()));
-            it->setForeground(0, QBrush(Qt::red));
-            it->setToolTip(0, why);
-        }
     });
     refresh(raw);
     // A server with roots (fvoyager-server) gets a file browser; others

@@ -320,7 +320,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(remote_, &RemoteController::displayedSettingsChanged, this, [this] {
         if (const remote::Target* t = remote_->displayedTarget()) applyRemoteDisplay(t->display);
     });
-    connect(remote_, &RemoteController::displayedRegionsChanged, this, &MainWindow::showRemoteRegions);
+    connect(remote_, &RemoteController::displayedRegionsChanged, this, &MainWindow::refreshRegions);
     connect(remote_, &RemoteController::displayedTargetClosed, this, &MainWindow::closeRemoteTarget);
     connect(remote_, &RemoteController::targetsChanged, this, &MainWindow::updateTargetList);
     connect(remote_, &RemoteController::targetRenamed, this, &MainWindow::targetRenamed);
@@ -866,7 +866,7 @@ void MainWindow::createMenus() {
     quit->setShortcut(QKeySequence::Quit);
 
 
-    QMenu* view = viewMenu_ = menuBar()->addMenu(tr("&View"));
+    QMenu* view = menuBar()->addMenu(tr("&View"));
     view->setToolTipsVisible(true);
     QAction* fit = view->addAction(tr("Zoom to &Fit"), this, [this] { imageView_->canvas()->zoomToFit(); });
     fit->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
@@ -1859,8 +1859,6 @@ void MainWindow::clearView() {
     imageView_->setEmptyText({});
     imageView_->setFrame(fv::Frame{});
     header_->setMetadata(fv::Metadata{});
-    baseRegions_.clear();
-    baseUnreadable_.clear();
     regionList_->setUnreadableSections({});
     regionList_->setRegions({});
     roiPanel_->setRois({}, {});
@@ -1911,7 +1909,7 @@ void MainWindow::showRemoteTarget(bool newTarget, bool resetView, bool resetLeve
     // A view a client set while this target was not on screen.
     if (const std::optional<remote::ViewCommand> view = remote_->takePendingView(t->name)) applyView(*view);
     header_->setMetadata(frame.layers().front().metadata());
-    showRemoteRegions();
+    refreshRegions();
     showMirrorHdus();
     updateModeActions();
     checkPluginFile();
@@ -1971,10 +1969,6 @@ void MainWindow::applyRemoteDisplay(const remote::TargetDisplay& display) {
             !setLevelsFromRoi(QString::fromStdString(display.levelsRoi), *display.autoLevels))
             imageView_->applyAutoLevels(*display.autoLevels);   // no such ROI (any more): the whole image
     }
-}
-
-void MainWindow::showRemoteRegions() {
-    refreshRegions();
 }
 
 std::vector<std::size_t> MainWindow::orientationTargets() const {

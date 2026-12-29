@@ -51,8 +51,6 @@ void MainWindow::exchangeViewState(ViewState& state) {
     swap(carried_, state.carried);
     swap(trims_, state.trims);
     swap(trimBase_, state.trimBase);
-    swap(baseRegions_, state.baseRegions);
-    swap(baseUnreadable_, state.baseUnreadable);
     swap(roiStatsShown_, state.roiStatsShown);
     swap(pluginRegions_, state.pluginRegions);
     swap(trimNotes_, state.trimNotes);
@@ -271,7 +269,6 @@ void MainWindow::refreshShownPanels() {
     } else {
         hduList_->clearHdus();
     }
-    regionList_->setUnreadableSections(baseUnreadable_);
     refreshRegions();
     updateModeActions();
     showWorldStatus();
@@ -352,7 +349,7 @@ void MainWindow::updateOtherViews(const QString& name, bool resetView, bool rese
 }
 
 void MainWindow::createWindowMenu() {
-    QMenu* window = windowMenu_ = menuBar()->addMenu(tr("&Window"));
+    QMenu* window = menuBar()->addMenu(tr("&Window"));
     window->setToolTipsVisible(true);
     QAction* add = window->addAction(tr("&New View"), this, [this] { newView(/*copy=*/true); });
     add->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
