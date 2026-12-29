@@ -12,10 +12,13 @@
 #include <qwt_scale_map.h>
 
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
 #include <vector>
+
+class QLineEdit;
 
 namespace fv::ui {
 
@@ -23,6 +26,8 @@ namespace fv::ui {
 FV_UI_EXPORT QString fitValueText(double value, double error);
 /// A number typed in, always with a decimal point; none if it is not one.
 FV_UI_EXPORT std::optional<double> parseFitNumber(const QString& text);
+/// Lets only such numbers be typed in, from `least` up.
+FV_UI_EXPORT void takeNumbersOnly(QLineEdit* edit, double least = -std::numeric_limits<double>::infinity());
 /// As such a number: empty if it is not finite.
 FV_UI_EXPORT QString fitNumberText(double value);
 

@@ -14,7 +14,6 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
-#include <QDoubleValidator>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -157,9 +156,7 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
     low_ = new QLineEdit;
     high_ = new QLineEdit;
     for (QLineEdit* e : {low_, high_}) {
-        auto* validator = new QDoubleValidator(e);
-        validator->setLocale(QLocale::c());
-        e->setValidator(validator);
+        fv::ui::takeNumbersOnly(e);
         e->setPlaceholderText(tr("all"));
         e->setToolTip(tr("Only points with x in this range are fitted; empty: every point"));
     }

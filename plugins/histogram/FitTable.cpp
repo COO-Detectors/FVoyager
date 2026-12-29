@@ -218,10 +218,7 @@ void FitTable::fill() {
 }
 
 QString FitTable::text(QChar separator) const {
-    const auto quoted = [separator](QString s) {
-        if (separator == ',' && (s.contains(',') || s.contains('"'))) s = '"' + s.replace('"', QStringLiteral("\"\"")) + '"';
-        return s;
-    };
+    const auto quoted = [separator](const QString& s) { return csvField(s, separator); };
     const auto number = [](double v) { return std::isfinite(v) ? QString::number(v, 'g', 17) : QString(); };
     QString out;
     QTextStream s(&out);

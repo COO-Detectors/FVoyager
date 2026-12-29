@@ -2,7 +2,9 @@
 
 #include "fv/ui/PlotNavigator.h"
 
+#include <QDoubleValidator>
 #include <QHeaderView>
+#include <QLineEdit>
 #include <QLocale>
 #include <QMouseEvent>
 #include <QSignalBlocker>
@@ -41,6 +43,13 @@ void alignLeftAxes(QwtPlot* a, QwtPlot* b) {
 }
 
 } // namespace
+
+void takeNumbersOnly(QLineEdit* edit, double least) {
+    auto* validator = new QDoubleValidator(edit);
+    validator->setLocale(QLocale::c());
+    validator->setBottom(least);
+    edit->setValidator(validator);
+}
 
 QString fitValueText(double value, double error) {
     if (!std::isfinite(value)) return QStringLiteral("—");

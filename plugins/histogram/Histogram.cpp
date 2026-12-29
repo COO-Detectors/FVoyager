@@ -20,7 +20,6 @@
 #include <QComboBox>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
-#include <QDoubleValidator>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QLabel>
@@ -373,10 +372,7 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     bins_->setSuffix(tr(" bins"));
     binWidth_ = new QLineEdit;
     {
-        auto* validator = new QDoubleValidator(binWidth_);
-        validator->setLocale(QLocale::c());
-        validator->setBottom(0.0);
-        binWidth_->setValidator(validator);
+        fv::ui::takeNumbersOnly(binWidth_, 0.0);
         binWidth_->setMaximumWidth(90);
         binWidth_->setToolTip(tr("Bin width"));
     }
@@ -394,9 +390,7 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     low_ = new QLineEdit;
     high_ = new QLineEdit;
     for (QLineEdit* e : {low_, high_}) {
-        auto* validator = new QDoubleValidator(e);
-        validator->setLocale(QLocale::c());
-        e->setValidator(validator);
+        fv::ui::takeNumbersOnly(e);
         e->setMaximumWidth(110);
     }
     log_ = new QCheckBox(tr("Log"));
@@ -1871,9 +1865,8 @@ QString Panel::csv(QChar separator) const {
     out << "\n";
     for (const Result* r : results) {
         const fv::ValueHistogram& h = r->histogram;
-        QString source = kept(r->key) ? r->source + QStringLiteral(" (") + r->target + QLatin1Char(')') : r->source;
-        if (separator == ',' && (source.contains(',') || source.contains('"')))
-            source = '"' + source.replace('"', QStringLiteral("\"\"")) + '"';
+        const QString source = csvField(
+            kept(r->key) ? r->source + QStringLiteral(" (") + r->target + QLatin1Char(')') : r->source, separator);
         for (std::size_t i = 0; i < h.counts.size(); ++i) {
             if (several) out << source << separator;
             out << QString::number(h.edges[i], 'g', 17) << separator << QString::number(h.edges[i + 1], 'g', 17)
