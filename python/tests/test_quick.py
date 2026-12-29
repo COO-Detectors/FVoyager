@@ -63,13 +63,18 @@ def test_mosaic_is_a_dict_and_header(server):
         one["NOPE"]
 
 
-def test_levels_and_roi(server):
+def test_levels_and_roi(server, display_requests):
     v = fv.connect(runtime_dir=server, timeout=5)
     a = np.arange(36, dtype=np.float32).reshape(6, 6)
     fv.show(a, "img")
     fv.levels(1, 20, name="img")
-    assert v.frame("img").frame_settings() is not None
     fv.levels("minmax", name="img")
+    fv.levels("percentile", name="img", percent=(1, 99), stretch="log")
+    assert display_requests == [
+        {"level_low": 1.0, "level_high": 20.0},
+        {"auto_levels": "minmax"},
+        {"auto_levels": "percentile", "percent_low": 1.0, "percent_high": 99.0, "stretch": "log"},
+    ]
     with pytest.raises(TypeError):
         fv.levels(1, name="img")
     # Not a target's name, which would change the target shown instead.

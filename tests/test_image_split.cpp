@@ -188,7 +188,7 @@ bool sameSky(const Metadata& header, char alt = ' ') {
 }
 
 void testWorld() {
-    if (!Wcs::available()) return;
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     const Cards tan = {{"CTYPE1", "RA---TAN"}, {"CTYPE2", "DEC--TAN"}, {"CRVAL1", "150.1"}, {"CRVAL2", "2.2"},
                        {"CRPIX1", "17.5"},     {"CRPIX2", "8.0"}};
     const auto with = [&](Cards more) {

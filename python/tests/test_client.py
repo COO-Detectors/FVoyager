@@ -188,12 +188,18 @@ def test_display_errors(viewer):
         assert err.value.code == "bad_request"
 
 
-def test_contrast_bias(viewer):
+def test_contrast_bias(viewer, display_requests):
     t = viewer.show(np.zeros((5, 5)), "cb")
     t.set_display(color_contrast=2.5, color_bias=0.3)
     t.set_display(color_bias=0.7)  # contrast alone stays
     t.set_contrast_bias(1.8, 0.4)
     t.set_contrast_bias()  # reset
+    assert display_requests == [
+        {"color_contrast": 2.5, "color_bias": 0.3},
+        {"color_bias": 0.7},
+        {"color_contrast": 1.8, "color_bias": 0.4},
+        {"color_contrast": 1.0, "color_bias": 0.5},
+    ]
     for kwargs in (
         {"color_contrast": 0},
         {"color_contrast": -1},

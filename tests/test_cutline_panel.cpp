@@ -6,6 +6,7 @@
 #include "panel_fixture.h"
 #include "CutLine.h"
 
+#include "fv/core/Wcs.h"
 #include "fv/ui/CurveList.h"
 
 #include <QCheckBox>
@@ -434,10 +435,12 @@ int main(int argc, char** argv) {
         f.open("raw", fv::test::makeImage(kWidth, kHeight, pixel));
         f.open("auto", lags("LAG"));
         f.show("auto");
-        if (!f.view->world().axisAligned()) return;   // built without wcslib
+        if (!Wcs::available()) fv::test::skip("built without wcslib");
+        FV_CHECK(f.view->world().axisAligned());
         QComboBox* against = nullptr;
         for (auto* c : f.panel->findChildren<QComboBox*>())
             if (c->findText("Image axis") >= 0) against = c;
+        FV_CHECK(against != nullptr);
         if (!against) return;
         against->setCurrentIndex(1);
         f.draw({22, 24}, {42, 24});
@@ -655,12 +658,29 @@ int main(int argc, char** argv) {
         f.draw({2, 6}, {12, 6});
         auto* tool = f.plugin.findChild<Tool*>();
         FV_CHECK(f.lines().size() == 2 && !tool->standOut());
+        // The colour halfway along a line, drawn at 10 pixels per frame pixel.
+        const auto colourAt = [&](double x, double y) {
+            QwtScaleMap map;
+            map.setPaintInterval(0.5, 600.5);
+            map.setScaleInterval(0, 60);
+            QImage image(601, 601, QImage::Format_ARGB32);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            tool->draw(&painter, map, map);
+            return image.pixelColor(static_cast<int>(10 * x), static_cast<int>(10 * y));
+        };
+        const auto* model = f.plugin.findChild<Model*>();
+        const QColor grey = ui::SeriesPlot::greyOnImage(), first = model->line(0)->color, other = model->line(1)->color;
+        FV_CHECK(first != grey && other != grey && first != other);
+        FV_CHECK(colourAt(7, 3) == first && colourAt(7, 6) == other && colourAt(37, 6) != grey);
         f.button("Grey Others")->click();
         FV_CHECK(tool->standOut() == Parts({{1, -1}}));
+        FV_CHECK(colourAt(7, 3) == grey && colourAt(37, 6) == grey && colourAt(7, 6) == other);   // and the copy
 
         // A line with its copies, on the image as in the plot; or one copy.
         f.list()->setCurrentItem(f.list()->topLevelItem(0));
         FV_CHECK(tool->standOut() == Parts({{0, -1}, {0, 0}}));
+        FV_CHECK(colourAt(7, 3) == first && colourAt(37, 6) != grey && colourAt(7, 6) == grey);
         FV_CHECK(f.curves()[0].selected && f.curves()[1].selected && !f.curves()[2].selected);
         f.list()->setCurrentItem(f.list()->topLevelItem(0)->child(0));
         FV_CHECK(tool->standOut() == Parts({{0, 0}}));
@@ -794,10 +814,21 @@ int main(int argc, char** argv) {
         other.resize(700, 500);
         other.setDocument(fv::test::makeImage(kWidth, kHeight, [](int, int) { return 7.0; }));
         other.show();
+        // The line is on the view that was current as well, until it is told to forget it.
+        const QColor colour = f.plugin.findChild<Model*>()->line(0)->color;
+        const auto drawnOnFirst = [&] {
+            settle();
+            return fv::test::drawnAt(f.canvas(), f.screen({15, 5}), colour);
+        };
+        FV_CHECK(drawnOnFirst());
+        f.otherViews = {{f.view, QString()}, {&other, QString()}};
         f.host->setImageView(&other);
         settle();
         FV_CHECK(f.plugin.findChild<Tool*>()->canvas() == other.canvas());
         FV_CHECK(f.curves()[0].series.values[0] == 7);
+        FV_CHECK(drawnOnFirst());
+        f.host->clearSnapshots(f.view);
+        FV_CHECK(!drawnOnFirst());
         f.host->setImageView(f.view);
         settle();
         FV_CHECK(f.curves()[0].series.values[0] == pixel(10, 5));

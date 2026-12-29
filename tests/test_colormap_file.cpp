@@ -104,6 +104,7 @@ int main() {
         FV_CHECK(b.stops().front().color == (Rgba{0, 0, 255, 255}));
         const ColorMap c = parseColorMap(rgba, "grey.txt");
         FV_CHECK(c.stops().size() == 2);
+        FV_CHECK(c.stops().front().color == (Rgba{0, 0, 0, 255}));   // read as an index and RGB: blue
         FV_CHECK(c.stops().back().color == (Rgba{255, 255, 255, 255}));
     });
 
