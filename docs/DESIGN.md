@@ -4185,8 +4185,9 @@ For 0.1 (each is described in §12 unless another section is named):
   and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
-  keyboard shortcuts; the overview panel; image moments; the interface in
-  other languages (i18n).
+  keyboard shortcuts; the overview panel; image moments; pixel values
+  written on the image when zoomed in far (added 2026-12-29); the interface
+  in other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (§7; added and written
   2026-12-29);
@@ -4913,6 +4914,27 @@ Steps:
     visible area outlined; drag or click the outline to pan, wheel to
     zoom; it follows levels, colour map and orientation (as ginga's pan
     window).
+  - **Pixel values on the image (asked for 2026-12-29, for 0.1; not
+    written):** zoomed in so far that a number fits in each pixel, the
+    pixels' values are written on them: what ds9's pixel table is for, but
+    in place rather than in a window of its own. A sketch:
+    - *An option of the view* (View menu, remembered; also from Python), off
+      at first. When on, the numbers come and go by themselves with the zoom:
+      drawn only while one fits in its pixel, so there are never more than a
+      few hundred or thousand to draw.
+    - *The numbers* are the data's, not the colours', as in the status bar:
+      after a profile's expression, and "no data" for blank pixels. Whole
+      numbers in full, others shortened to what fits; if the numbers do not
+      fit, none are drawn rather than cut ones that could be misread. Black
+      or white, whichever reads better on the pixel's colour. Upright also
+      on turned layers.
+    - *Images on a server* need the values of a small area, from level 0 of
+      the pyramid, which the canvas has loaded at that zoom anyway.
+    - *Exported images* have them as they have the other overlays, if they
+      fit at the export's scale.
+    - *Perhaps with it:* thin lines between the pixels at the same zoom, and
+      copying the values around the cursor as a table, which is the rest of
+      what ds9's window does.
   - **Exporting the rendered image:** File ▸ Export ▸ *Image…* saves what
     the canvas shows, as PNG, JPEG, TIFF, or SVG/PDF for papers: the
     visible area or the whole image, at screen size or a chosen size or
