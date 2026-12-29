@@ -255,6 +255,13 @@ struct RemoteServer::Impl {
     void startShow(const std::string& target);
     void flushOutbox();
     void sendNow(Outgoing out);
+    // Any thread: the event goes out from the server's.
+    void publish(const fvpb::Event& event) {
+        Outgoing out;
+        out.kind = Outgoing::Kind::Event;
+        out.frames.push_back(serialize(event));
+        shared->push(std::move(out));
+    }
 
     // Runs `work` on the host thread and sends its result.
     template <typename Work>
@@ -362,19 +369,13 @@ void RemoteServer::notifyTarget(const std::string& target, TargetEvent event, co
     e.mutable_target_changed()->set_target(target);
     e.mutable_target_changed()->set_kind(toPb(event));
     e.mutable_target_changed()->set_view(view);
-    Outgoing out;
-    out.kind = Outgoing::Kind::Event;
-    out.frames.push_back(serialize(e));
-    impl_->shared->push(std::move(out));
+    impl_->publish(e);
 }
 
 void RemoteServer::notifyRegions(const std::string& target) {
     fvpb::Event e;
     e.mutable_regions_changed()->set_target(target);
-    Outgoing out;
-    out.kind = Outgoing::Kind::Event;
-    out.frames.push_back(serialize(e));
-    impl_->shared->push(std::move(out));
+    impl_->publish(e);
 }
 
 RemoteServer::Stats RemoteServer::stats() const {
@@ -784,13 +785,7 @@ void RemoteServer::Impl::handleCommand() {
             if (req.read_header().has_hdu()) cmd.hdu = req.read_header().hdu();
             cmd.hduName = req.read_header().hdu_name();
             hostCall(env, id, [a, cmd = std::move(cmd)](fvpb::Reply& r, std::vector<zmq::message_t>&) {
-                const Metadata header = a->readHeader(cmd);
-                for (const MetadataRecord& rec : header.records()) {
-                    fvpb::MetadataRecord* m = r.mutable_header()->add_records();
-                    m->set_key(rec.key);
-                    m->set_value(rec.value);
-                    m->set_comment(rec.comment);
-                }
+                toPb(a->readHeader(cmd), r.mutable_header()->mutable_records());
             });
             break;
         }
