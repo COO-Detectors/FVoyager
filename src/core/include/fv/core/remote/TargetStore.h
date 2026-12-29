@@ -242,7 +242,8 @@ public:
                             const std::string& paramsJson) override;
     std::vector<LayerInfo> geometry(const std::string& target) override;
     /// Computed on the calling thread from pyramids kept per layer, plane
-    /// and method while the layer's data is in a target; their tiles share the tile cache (Pyramid::setCacheBudget).
+    /// and method while the layer's data is in a target; their tiles share
+    /// the tile cache (Pyramid::setCacheBudget).
     std::vector<TileData> tiles(const TilesCommand& command) override;
     /// Analyses run on the calling thread over a copy of the frame with the
     /// query's layer states applied. Layer indices count the layers with

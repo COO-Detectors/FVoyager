@@ -414,7 +414,11 @@ bool sameRoiGeometry(const Region& a, const Region& b) {
 /// The placement of the pixels `cut` of `layer`: cut-out pixel (0, 0) is
 /// layer pixel (x0, y0).
 Affine2D cutoutToFrame(const Layer& layer, const PixelRect& cut) {
-    return layer.toFrame * Affine2D::translation(static_cast<double>(cut.x0), static_cast<double>(cut.y0));
+    const double x0 = static_cast<double>(cut.x0), y0 = static_cast<double>(cut.y0);
+    Affine2D t = layer.toFrame;
+    t.tx += t.a * x0 + t.b * y0;
+    t.ty += t.c * x0 + t.d * y0;
+    return t;
 }
 
 } // namespace
