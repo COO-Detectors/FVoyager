@@ -3,7 +3,9 @@
 
 #include "testing.h"
 
+#include "fv/core/Frame.h"
 #include "fv/core/Geometry.h"
+#include "fv/core/ImageDocument.h"
 #include "fv/core/Region.h"
 #include "fv/core/Roi.h"
 #include "fv/core/remote/RemoteApi.h"
@@ -11,6 +13,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <memory>
+#include <numbers>
 #include <utility>
 
 using namespace fv;
@@ -164,6 +169,76 @@ void testRoiShapes() {
     FV_CHECK_THROWS(store.setRoi("t", Region::circle(std::nan(""), 1, 1)), remote::RemoteError);
 }
 
+/// A frame of one 100 x 100 layer of value(x, y), placed by `toFrame`.
+Frame momentsFrame(const std::function<double(int, int)>& value, Affine2D toFrame = {}) {
+    dip::Image img({100, 100}, 1, dip::DT_DFLOAT);
+    for (int y = 0; y < 100; ++y)
+        for (int x = 0; x < 100; ++x) img.At(dip::uint(x), dip::uint(y)) = value(x, y);
+    Layer layer;
+    layer.document = std::make_shared<ImageDocument>(img);
+    layer.toFrame = toFrame;
+    Frame frame;
+    frame.layers().push_back(layer);
+    return frame;
+}
+
+void testMoments() {
+    // An elliptical Gaussian of widths 6 and 3 at 30 degrees, on 100.
+    const double t = std::numbers::pi / 6;
+    const auto star = [t](int x, int y) {
+        const double dx = x - 52.3, dy = y - 47.7;
+        const double u = std::cos(t) * dx + std::sin(t) * dy, v = -std::sin(t) * dx + std::cos(t) * dy;
+        return 100 + 1000 * std::exp(-u * u / 72 - v * v / 18);
+    };
+    const Region box = Region::pixelRect("", 10, 95, 8, 90);
+    ImageMoments m = roiStats(momentsFrame(star), box).moments;
+    FV_CHECK_NEAR(m.background, 100, 1e-6);
+    FV_CHECK_NEAR(m.x, 52.3, 1e-4);
+    FV_CHECK_NEAR(m.y, 47.7, 1e-4);
+    FV_CHECK_NEAR(m.major(), 6, 1e-3);
+    FV_CHECK_NEAR(m.minor(), 3, 1e-3);
+    FV_CHECK_NEAR(m.angle(), 30, 1e-2);
+    FV_CHECK_NEAR(m.ellipticity(), 0.5, 1e-3);
+    FV_CHECK_NEAR(m.flux, 1000 * 2 * std::numbers::pi * 6 * 3, 1);
+
+    // In frame coordinates: the layer flipped in x, binned by 2 and moved.
+    m = roiStats(momentsFrame(star, {-2, 0, 0, 2, 500, 30}), Region::circle(395.4, 125.4, 90)).moments;
+    FV_CHECK_NEAR(m.x, 500 - 2 * 52.3, 1e-3);
+    FV_CHECK_NEAR(m.y, 30 + 2 * 47.7, 1e-3);
+    FV_CHECK_NEAR(m.major(), 12, 1e-2);
+    FV_CHECK_NEAR(m.minor(), 6, 1e-2);
+    FV_CHECK_NEAR(m.angle(), -30, 1e-2);
+
+    // The background is the edge's, though most of the ROI is source.
+    m = roiStats(momentsFrame([](int x, int y) { return x >= 11 && x <= 18 && y >= 21 && y <= 28 ? 57.0 : 7.0; }),
+                 Region::pixelRect("", 10, 19, 20, 29)).moments;
+    FV_CHECK(m.background == 7 && m.noise == 0 && m.count == 64);
+    FV_CHECK_NEAR(m.flux, 64 * 50, 1e-9);
+    FV_CHECK_NEAR(m.x, 14.5, 1e-9);
+    FV_CHECK_NEAR(m.y, 24.5, 1e-9);
+    FV_CHECK_NEAR(m.xx, 63.0 / 12, 1e-9);   // of 8 equal pixels
+    FV_CHECK(std::isnan(m.angle()) && m.ellipticity() == 0);
+
+    // Noise of +-1 at the edge: 3 x 1.4826 above it is 4.45. NaN is skipped.
+    const auto noisy = [](int x, int y) {
+        if (x == 50 && y == 50) return std::nan("");
+        if (x == 40 && y == 50) return 104.0;
+        if (x == 60 && y == 50) return 105.0;
+        return (x + y) % 2 ? 99.0 : 101.0;
+    };
+    m = roiStats(momentsFrame(noisy), Region::pixelRect("", 30, 70, 30, 71)).moments;
+    FV_CHECK(m.background == 100);
+    FV_CHECK_NEAR(m.noise, RoiStats::kMadToSigma, 1e-12);
+    FV_CHECK(m.count == 1 && m.x == 60 && m.y == 50 && m.flux == 5);
+    FV_CHECK(m.major() == 0 && m.minor() == 0 && std::isnan(m.angle()) && std::isnan(m.ellipticity()));
+
+    // Upright, at 90 degrees; and nothing at all.
+    m = roiStats(momentsFrame([](int x, int y) { return x == 50 && y > 40 && y < 60 ? 9.0 : 0.0; }), box).moments;
+    FV_CHECK(m.angle() == 90 && m.minor() == 0 && m.ellipticity() == 1);
+    m = roiStats(momentsFrame([](int, int) { return 3.0; }), box).moments;
+    FV_CHECK(m.background == 3 && m.count == 0 && std::isnan(m.x) && std::isnan(m.major()) && std::isnan(m.angle()));
+}
+
 } // namespace
 
 int main() {
@@ -173,5 +248,6 @@ int main() {
     fv::test::run("contains", testContains);
     fv::test::run("snapping", testSnapping);
     fv::test::run("ROI shapes", testRoiShapes);
+    fv::test::run("image moments", testMoments);
     return fv::test::report();
 }

@@ -1864,6 +1864,10 @@ void testRemoteAnalyses() {
         const RoiStats sr = roiStats(remote, area, 0);
         const RoiStats sl = roiStats(local, area, 0);
         FV_CHECK(sr.count == sl.count && sr.pixels == sl.pixels && sr.mean == sl.mean && sr.median == sl.median);
+        const ImageMoments &mr = sr.moments, &ml = sl.moments;
+        FV_CHECK(sameValues({mr.background, mr.noise, double(mr.count), mr.flux, mr.x, mr.y, mr.xx, mr.yy, mr.xy},
+                            {ml.background, ml.noise, double(ml.count), ml.flux, ml.x, ml.y, ml.xx, ml.yy, ml.xy}));
+        FV_CHECK(std::isfinite(mr.background));
         if (fv::test::failureCount() > before) std::cerr << "  (in: " << what << ")\n";
     };
     check("as stored");

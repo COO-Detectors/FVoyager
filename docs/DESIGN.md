@@ -4185,7 +4185,7 @@ For 0.1 (each is described in §12 unless another section is named):
   and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
-  keyboard shortcuts; the overview panel; image moments; pixel values
+  keyboard shortcuts; the overview panel; image moments (written, 2026-12-29); pixel values
   written on the image when zoomed in far (added and written 2026-12-29); the interface
   in other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
@@ -4906,9 +4906,24 @@ Steps:
       and noise, for the mask and the event list; and a comparison with
       astroscrappy on real frames.
   - **More DIPlib-based plugins:** contours (iso-level lines drawn over the
-    image, levels from the display levels or listed), image moments of an
-    ROI (centroid, second moments, size, ellipticity and angle; DIPlib's
-    measurement features), perhaps a radial profile and FWHM of a star.
+    image, levels from the display levels or listed), perhaps a radial
+    profile and FWHM of a star.
+  - **Image moments of an ROI (written 2026-12-29):** centroid, widths,
+    angle and ellipticity, in the ROIs panel and `RoiStats.moments` in
+    Python; a server computes them with the other statistics.
+    - `fv::ImageMoments` (`Roi.h`) are moments of the pixels that stand out.
+      The background and its noise are the median and scaled MAD of the ROI's
+      outermost pixels, not of all: a source filling half the ROI would
+      raise the median of all. Pixels over 3σ above it count, by their height
+      above it. Without a threshold the noise far from the centre, weighted
+      by the distance squared, would swamp the widths of anything faint.
+    - The price is that the outskirts are cut off: a Gaussian peaking at 80σ
+      comes out about 7 % narrow. Moments with a Gaussian weight fitted to the
+      source (as weak lensing uses) would mend that, if it is asked for.
+    - Not by DIPlib's measurement: it works on labelled objects of an
+      image, while an ROI spans placed, flipped and binned layers.
+    - *Left out so far:* a mark at the centroid on the image; dark spots on a
+      bright background; other thresholds.
   - **An overview panel:** the whole image small (from the pyramid's
     coarsest level, so it is cheap and works for server targets), with the
     visible area outlined; drag or click the outline to pan, wheel to
