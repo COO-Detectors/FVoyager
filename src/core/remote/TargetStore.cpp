@@ -147,8 +147,11 @@ Frame TargetStore::buildFrame(const ShowCommand& command) {
         layer.document = std::make_shared<ImageDocument>(in.image, in.metadata,
                                                          Provenance{command.target, -1, layer.name});
         if (in.toFrame) {
-            if (!in.toFrame->invertible()) throw badRequest("transform of array " + std::to_string(i) + " is singular");
-            layer.toFrame = *in.toFrame;
+            const Affine2D& t = *in.toFrame;
+            for (const double v : {t.a, t.b, t.c, t.d, t.tx, t.ty})
+                if (!std::isfinite(v)) throw badRequest("transform of array " + std::to_string(i) + " is not finite");
+            if (!t.invertible()) throw badRequest("transform of array " + std::to_string(i) + " is singular");
+            layer.toFrame = t;
             anyTransform = true;
         }
         layer.crop = in.crop;
@@ -223,6 +226,9 @@ void TargetStore::showFrame(const std::string& name, Frame frame, bool display, 
         existing->revision = ++lastRevision_;
         existing->expression.clear();   // shown anew: no longer a computed result
         existing->bindings.clear();
+        existing->inputs.clear();
+        existing->recompute = false;
+        existing->mathNote.clear();
         if (resetLevels) existing->display.levels.reset();
         notifyEvent(name, TargetEvent::Updated);
     } else {
@@ -464,7 +470,7 @@ std::vector<LayerData> TargetStore::roiData(const std::string& target, const std
                         dip::RangeArray at(3);
                         at[2] = dip::Range(static_cast<dip::sint>(k));
                         dip::Image slot = cube.At(at);
-                        slot.Squeeze();
+                        slot.Squeeze(2);   // not a width or height of 1
                         slot.Copy(pixels->readCutout(p, k)->image());
                     }
                     cut = std::make_shared<ImageDocument>(std::move(cube), pixels->metadata());
@@ -1519,8 +1525,9 @@ std::vector<TileData> TargetStore::tiles(const TilesCommand& command) {
     }
     if (!layer || (command.layer.empty() && withData > 1))
         throw RemoteError(RemoteError::Code::NotFound,
-                          command.layer.empty() ? std::string("name a layer: the frame has several")
-                                                : "no layer '" + command.layer + "'");
+                          withData == 0           ? std::string("the frame has no pixels")
+                          : command.layer.empty() ? std::string("name a layer: the frame has several")
+                                                  : "no layer '" + command.layer + "'");
     const auto inParts = io::filePixels(*layer);
     const std::size_t planes =
         std::max<std::size_t>(inParts ? inParts->planeCount() : layer->document->planeCount(), 1);
