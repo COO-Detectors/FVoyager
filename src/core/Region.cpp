@@ -1,8 +1,11 @@
 #include "fv/core/Region.h"
 
+#include "RegionGeometry.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace fv {
@@ -42,7 +45,7 @@ std::optional<LineStyle> parseLineStyle(std::string_view name) {
 
 namespace {
 
-constexpr double kDegree = 3.14159265358979323846 / 180.0;
+using detail::kDegree;
 
 } // namespace
 
@@ -107,7 +110,7 @@ std::vector<std::pair<double, double>> Region::outline(int segments) const {
         const double b = shape == RegionShape::Circle ? rx : ry;
         const int n = std::max(8, segments);
         for (int i = 0; i < n; ++i) {
-            const double t = 2.0 * 3.14159265358979323846 * i / n;
+            const double t = 2.0 * std::numbers::pi * i / n;
             const double dx = rx * std::cos(t), dy = b * std::sin(t);
             out.emplace_back(cx + dx * c - dy * s, cy + dx * s + dy * c);
         }
