@@ -14,6 +14,7 @@ add_library(fvui SHARED
   include/fv/ui/LayerPanel.h
   include/fv/ui/LoadingRing.h
   include/fv/ui/MetadataTable.h
+  include/fv/ui/OverviewPanel.h
   include/fv/ui/RegionList.h
   include/fv/ui/PixelValuesItem.h
   include/fv/ui/RegionOverlayItem.h
@@ -44,6 +45,7 @@ add_library(fvui SHARED
   LayerPanel.cpp
   LoadingRing.cpp
   MetadataTable.cpp
+  OverviewPanel.cpp
   RegionList.cpp
   PixelValuesItem.cpp
   RegionOverlayItem.cpp

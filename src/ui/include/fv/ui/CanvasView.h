@@ -77,6 +77,8 @@ public:
     /// zooms to fit them; otherwise the view is kept (e.g. after a level
     /// change).
     void setLayers(const std::vector<CanvasLayer>& layers, bool resetView);
+    /// The layers as last set (without their stand-ins), e.g. to show them elsewhere too.
+    const std::vector<CanvasLayer>& layers() const { return given_; }
     void clearImage();
     /// The text shown while there is no image (default: how to open a
     /// file), e.g. for a plugin's own views; empty restores the default.
@@ -325,6 +327,7 @@ private:
     std::optional<RoiDrag> roiDrag_;
 
     std::vector<ImageLayerItem*> layers_;
+    std::vector<CanvasLayer> given_;   // what layers_ was set from
     PixelValuesItem* pixelValues_ = nullptr;
     RegionOverlayItem* regions_ = nullptr;
     QwtPlotTextLabel* placeholder_ = nullptr;

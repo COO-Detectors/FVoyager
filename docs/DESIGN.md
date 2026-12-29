@@ -2078,7 +2078,7 @@ own; the manual's menu paths change with it):
 | **Image** (new) | what is shown: Show All HDUs as Mosaic (Ctrl+M), Next / Previous Image HDU, Swap with Previous; *Orientation* ▸; World Coordinates…; *Profile* ▸; Duplicate Target (was Add to Targets) |
 | **Region** (new) | Draw ROI, *ROI Shape* ▸; Import Regions…, Export Regions…, Remove Added Regions |
 | **Tools** | canvas tools and plugins' tools (Box Zoom, Levels from Box, Draw Cut Line, …), Image Math |
-| **View** | Zoom to Fit; *Axes* ▸; Pixel Values; Keep View, *Keep View Parts* ▸; *Panels* ▸ (every panel's entry, grouped: image (HDU List, Layers, Header), regions (Regions, ROIs, Cut Lines, CCD Regions), data (Targets, Servers, Image Math, Table), plugins; then the collapse entries and Reset Panel Layout); *Diagnostics* ▸ Show Pyramid Tiles |
+| **View** | Zoom to Fit; *Axes* ▸; Pixel Values; Keep View, *Keep View Parts* ▸; *Panels* ▸ (every panel's entry, grouped: image (HDU List, Layers, Overview, Header), regions (Regions, ROIs, Cut Lines, CCD Regions), data (Targets, Servers, Image Math, Table), plugins; then the collapse entries and Reset Panel Layout); *Diagnostics* ▸ Show Pyramid Tiles |
 | **Window** (new, with step 3) | New View, Close View, Next / Previous View; Detach / Attach View; *Arrange* ▸ Tiled, Tabs (Grid, One Row, One Column, Even Out); *Blink* ▸; *Lock* ▸ |
 | **Help** | Plugins…, About |
 
@@ -4185,7 +4185,7 @@ For 0.1 (each is described in §12 unless another section is named):
   and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
-  keyboard shortcuts; the overview panel; image moments; pixel values
+  keyboard shortcuts; the overview panel (written, 2026-12-29); image moments; pixel values
   written on the image when zoomed in far (added and written 2026-12-29); the interface
   in other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
@@ -4909,11 +4909,18 @@ Steps:
     image, levels from the display levels or listed), image moments of an
     ROI (centroid, second moments, size, ellipticity and angle; DIPlib's
     measurement features), perhaps a radial profile and FWHM of a star.
-  - **An overview panel:** the whole image small (from the pyramid's
-    coarsest level, so it is cheap and works for server targets), with the
-    visible area outlined; drag or click the outline to pan, wheel to
-    zoom; it follows levels, colour map and orientation (as ginga's pan
-    window).
+  - **An overview panel (written 2026-12-29):** the whole image small, with
+    the visible area outlined, as ginga's pan window. Drag the outline to pan,
+    click elsewhere to go there, wheel to zoom about the view's centre,
+    double-click to fit.
+    - `OverviewPanel` holds a second `CanvasView` without axes, always fitted,
+      given the layers of the current view's canvas (`CanvasView::layers()`)
+      each time that is redrawn. So levels, colours, orientation and trims
+      follow, and the tiles come from the same sources: at its size only
+      coarse ones, also from a server. Its colouring is its own.
+    - It does nothing while hidden. The dock starts under the left tabs, not
+      among them, so that it can be seen together with any of them.
+    - *Left out so far:* showing regions and ROIs in it.
   - **Pixel values on the image (asked for and written 2026-12-29):** zoomed
     in far enough, the pixels' values are written on them, with thin lines
     between the pixels: what ds9's pixel table is for, but in place rather
