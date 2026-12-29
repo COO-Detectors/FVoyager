@@ -53,6 +53,9 @@ fv::config::Schema viewerSchema() {
         flag("remote.enabled", true, "accept connections from Python (the fvoyager package), local only"),
         Key{"remote.name", Type::String, Value(std::string()),
             "the viewer's name for fv.connect(\"NAME\") (empty: the first free one)", {}, {}, {}},
+        Key{"shortcuts.changed", Type::StringList, Value(std::vector<std::string>{}),
+            "changed keyboard shortcuts, as \"view.fit=Ctrl+F\" (nothing after the =: none); see File > Keyboard Shortcuts",
+            {}, {}, {}},
     };
     return s;
 }

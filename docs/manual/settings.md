@@ -112,6 +112,7 @@ name = "lab"
 | `remote.enabled` | `true` | Accept connections from Python |
 | `reports.send` | `"ask"` | Send crash reports: `"yes"`, `"no"`, or `"ask"` when the viewer next starts |
 | `remote.name` | `""` | The viewer's name for `fv.connect("NAME")` (`--name`) |
+| `shortcuts.changed` | `[]` | Changed [keyboard shortcuts](#keyboard-shortcuts), e.g. `["view.fit=Ctrl+F"]` |
 
 `fvoyager --help` lists the keys with their variables and the files
 read; `fvoyager --print-config` prints the values in effect and where
@@ -124,6 +125,32 @@ it is an error, and the viewer does not start.
 Saving from the dialog keeps the file's other
 keys but not its comments, and leaves out values that are the same as
 the system-wide ones, so that later system-wide changes reach you.
+
+(keyboard-shortcuts)=
+## Keyboard shortcuts
+
+File ▸ *Keyboard Shortcuts…* lists the menu entries, plugins' included, with
+their shortcuts. Search by name or by keys, pick an entry and press the new
+keys; *No Shortcut* takes its keys away and *Default* gives it the original
+ones back. Changed entries are bold. Keys that another entry has go to the
+new one, and the dialog says which entry lost them. Changes apply when you
+press OK and are kept for the next time.
+
+- Delete, Esc, Enter, Tab, Space and the arrow keys without Ctrl or Alt
+  belong to the image and the panels, and cannot be used.
+- Keys held while drawing (Ctrl for a straight cut line, say) cannot be
+  changed.
+- The *Profile* menu, which depends on the file, and the blink intervals are
+  not listed.
+
+In `fvoyager.toml` only the changes are kept, as `NAME=KEYS`; with nothing
+after the `=` the entry has no shortcut. The dialog shows an entry's name
+when you point at it.
+
+```toml
+[shortcuts]
+changed = ["view.fit=Ctrl+F", "panel.histogram="]
+```
 
 ## Where things are kept
 

@@ -1060,6 +1060,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
 
     action_ = new QAction(tr("Draw Cut &Line"), this);
     action_->setCheckable(true);
+    action_->setObjectName(QStringLiteral("cutline.draw"));
     action_->setShortcut(QKeySequence(Qt::Key_L));
     action_->setToolTip(tr("Draw a cut line (L): drag on the image; hold Ctrl for horizontal or vertical"));
     connect(action_, &QAction::toggled, this, [this](bool on) {

@@ -120,7 +120,8 @@ guide).
 
 - **File:** opening files (Open, Open Mosaic, Open as Targets, Add Files
   as Layers, Open Whole Exposure), Connect to Server, *Export* (the image
-  as a file or to the clipboard), Settings.
+  as a file or to the clipboard), Settings,
+  [Keyboard Shortcuts](settings.md#keyboard-shortcuts).
 - **View:** Zoom to Fit, *Axes*, [Pixel Values](#pixel-values), Keep View and its parts, *Panels* (every
   panel, grouped: image, regions, data, analysis, devices; and folding
   the dock areas), *Diagnostics*.

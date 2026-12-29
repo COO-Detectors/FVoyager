@@ -22,6 +22,8 @@ add_executable(fvoyager
   CrashReports.cpp
   SettingsDialog.h
   SettingsDialog.cpp
+  Shortcuts.h
+  Shortcuts.cpp
   WorldDialog.h
   WorldDialog.cpp
   ImageMathPanel.h
