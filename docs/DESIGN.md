@@ -26,11 +26,11 @@ Status (2026-12-27), by milestone (§11):
   layer its readout and saves the current settings as a profile; files on
   a server and Python's `profile=` get the same. The DEIMOS DTU science
   CCDs are the first profile, tried on a real exposure. Left: the plugin
-  parts (instrument plugins wait until after 1.0).
+  parts (instrument plugins wait until after 0.1).
 - **Under way:** milestone 7, large files. The file cache, loading in the
   background, mosaics that fill in as they are read, and partial
   reads in the viewer are written; partial reads on the server are next.
-- **Not started, planned for 2.0** ("Release plan" in §11): the embedded
+- **Not started, planned for the next big release** ("Release plan" in §11): the embedded
   Python console (8) and the processing graph (11).
 
 Written beside the milestones:
@@ -658,7 +658,7 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
    core.file_load); (b) the server, what it sends back, Image ▸ Profile
    and Python. (Written: see "As written (step 6)".)
 7. Instrument plugins registering layout providers, section syntaxes,
-   groupers and profiles. (Not started; after 1.0, decided 2026-12-29: the
+   groupers and profiles. (Not started; after 0.1, decided 2026-12-29: the
    main need for them now, correcting values, is met by a profile's
    expression.)
 
@@ -4079,7 +4079,7 @@ examples/plugin/      a plugin built outside the tree, with the installed SDK
 tests/                ctest tests, fvoyager-test-server
 ```
 Planned and not there yet: the processing graph and the embedded Python
-console (fvcore/fvui), a node editor, and instrument plugins (after 1.0).
+console (fvcore/fvui), a node editor, and instrument plugins (after 0.1).
 
 ## 11. Milestones
 
@@ -4127,15 +4127,15 @@ console (fvcore/fvui), a node editor, and instrument plugins (after 1.0).
    written: the format, the library, placement and world coordinates, the
    window, several files at once, and files on a server with Python's
    `profile=`. Left: the plugin parts (§3, step 4) and saving mosaic
-   definitions; instrument plugins (step 7) after 1.0.)*
+   definitions; instrument plugins (step 7) after 0.1.)*
 7. Tile pyramid for local files, a file cache, background loading and
    partial reads, so large mosaics (ZTF, DEIMOS at full resolution) stay
    interactive. *(Formerly "3c", then 6. The pyramid came with milestone
    5. The file cache, loading off the GUI thread, mosaics that fill
    in and partial reads in the viewer are written; partial reads on the
    server are left. See "Milestone 7" below.)*
-8. Embedded Python console + PyDIP. *(The first big feature of 2.0, not in
-   1.0: see "Release plan" below.)*
+8. Embedded Python console + PyDIP. *(The first big feature after 0.1:
+   see "Release plan" below.)*
 9. HDF5 loader and dataset browser. *(Mostly written: the loader, with
    MATLAB v7.3 MAT-files; the HDU list shows the file as a tree, groups
    with their attributes, and tables open in the Table plugin. Large
@@ -4145,20 +4145,22 @@ console (fvcore/fvui), a node editor, and instrument plugins (after 1.0).
    FFT, Table, Overscan, SpaceNavigator, CCD Regions, Archon and Split Image plugins; see §7. Instrument,
    layout and processor plugin kinds follow with milestones 6 and 11.)*
 11. Processing graph core + executor; node editor UI. Overscan
-   subtraction becomes a node here. *(Planned for 2.0: see
+   subtraction becomes a node here. *(Planned after 0.1: see
    "Release plan" below.)*
 
 ### Release plan
 
-Decided 2026-12-27. **1.0 has the major features listed for it below; the
-rest wait, so that it can come sooner. The embedded Python console is the
-first big feature of 2.0.**
+Decided 2026-12-27. **The first release, 0.1, has the major features listed
+for it below; the rest wait, so that it can come sooner. The embedded Python
+console is the first big feature after it.** (Until 2026-12-29 this release
+was called 1.0, and the big one after it 2.0.) The promise of compatibility
+within a major version still starts with 1.0 (§12), so 0.1 makes none.
 
-No major feature that is not listed for 1.0 is started before it is complete:
+No major feature that is not listed for 0.1 is started before it is complete:
 a new wish is noted in §12 for later. Small changes to the interface, code
 clean-up, bug fixes and packaging do not count, and can be made at any time.
 
-For 1.0 (each is described in §12 unless another section is named):
+For 0.1 (each is described in §12 unless another section is named):
 
 - *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*
   (written, 2026-12-28); several named fits on one
@@ -4176,11 +4178,9 @@ For 1.0 (each is described in §12 unless another section is named):
   other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (added 2026-12-29);
-  CURVE for
-  direct remote connections (§8); the compatibility checks within a major
-  version, which start with 1.0.
+  CURVE for direct remote connections (§8).
 
-After 1.0, in a 1.x release or 2.0 (not decided): the gain and photon
+After 0.1, in which release is not decided: the gain and photon
 transfer plugin (2026-12-28: for now better done by external batch tools,
 whose results can be plotted and fitted here as tables); instrument plugins
 (§3, step 7; 2026-12-29: a profile's expression meets the main need for now);
@@ -4205,7 +4205,7 @@ block reads go behind the same `RemotePixels`. A Zarr array has no overviews
 unless it is stored as a multiscale (OME-Zarr) one, so zoomed-out views of
 a large one need thought.
 
-For 2.0: first the console with PyDIP (milestone 8, §9), and plugins written
+For the next big release: first the console with PyDIP (milestone 8, §9), and plugins written
 in Python, which need it; then the processing graph and its node editor
 (milestone 11, §6), nodes written in Python, and overscan and Image Math as
 nodes. Also `fvoyager-server` offering its targets as Zarr (§12), which is
@@ -4750,7 +4750,7 @@ Steps:
     new build and the new ones against theirs, running the client tests of
     the older side.
 - **The interface in other languages (i18n)** (asked for 2026-12-27; for
-  1.0, not designed yet). Where things stand: the text of the viewer, its
+  0.1, not designed yet). Where things stand: the text of the viewer, its
   widgets and the plugins is already marked for translation with Qt's
   `tr()` (about 1,600 places), but nothing loads a translation and the build
   makes no translation files, so it is always in English. What it needs:
@@ -4816,7 +4816,7 @@ Steps:
     protocol carries skewness and kurtosis as `optional` fields (NaN from
     older servers); `madStd` is derived from `mad` on the client. Python:
     `RoiStats.mad` stays unscaled, with `mad_std`, `skew`, `kurtosis`.
-  - **A gain plugin (photon transfer, roughly; after 1.0):** needs several files
+  - **A gain plugin (photon transfer, roughly; after 0.1):** needs several files
     open at once (§8, Files as targets, done) and is simpler with
     Image Math (§7) for the differences. Pick an area (an ROI) on
     two flats of the same level and two biases; gain K = (mean₁ + mean₂ −
@@ -4867,11 +4867,11 @@ Steps:
       single-pixel events only gives the narrowest peaks. Rows and marks on
       the image should select each other.
     - *Needed from the viewer:*
-      - First, for 1.0: a plugin can hand over images and series but not a table.
+      - First, for 0.1: a plugin can hand over images and series but not a table.
         `fv::TableReader` can be implemented over memory, so what is missing
         is a way to give one to the Table panel, to the exports and to
         Python.
-      - Later, after 1.0: the Histogram panel takes only images and ROIs. It
+      - Later, after 0.1: the Histogram panel takes only images and ROIs. It
         and its fits should take a numeric table column too, from a file or a
         plugin. Until then the charge can be binned and fitted in Python.
     - *DIPlib's limits:* its median filter takes no mask, so blank pixels
@@ -5183,9 +5183,9 @@ Steps:
     Python would get the same: showing arrays as plots, and reading back
     what is plotted; also choosing the targets a cut line or histogram is
     measured on. The gain plugin (above), with one photon transfer
-    curve per amplifier, comes after 1.0.
+    curve per amplifier, comes after 0.1.
   - **Fitting y against x (design agreed 2026-12-28; written; the
-    photon transfer models come with the gain plugin, after 1.0).** A
+    photon transfer models come with the gain plugin, after 0.1).** A
     general fitter in the core that knows nothing of detectors, for any
     series: table columns, cut lines, overscan profiles, photon transfer
     curves.
@@ -5251,7 +5251,7 @@ Steps:
       value with its error is written.
     - A curve marked `alone` (a fit) is not in a plot's exported text, nor
       picked by the mouse.
-  - **Image Math on 1-D data (asked for 2026-12-28; after 1.0; not
+  - **Image Math on 1-D data (asked for 2026-12-28; after 0.1; not
     designed).** Image Math (§7) takes only images, numbers, header values
     and statistics. Histograms, cut lines and table columns should be
     operands too, and so any `fv::Series`: overscan profiles and curves in
@@ -5324,7 +5324,7 @@ Steps:
   rather than the most detailed level already loaded.
 - Trimming: saving trimmed data.
 - Instrument profiles (§3; step 4 left, the plugin parts, and *Open Whole
-  Exposure* on a server; step 7, instrument plugins, after 1.0), and their open
+  Exposure* on a server; step 7, instrument plugins, after 0.1), and their open
   questions: the DEIMOS DTU focus CCDs, display defaults, an editor,
   tilted detectors.
 - Several views in one window (§5, written): restoring the views between
@@ -5514,7 +5514,7 @@ Steps:
   code (done, 2026-12-26); the registry, with today's formats behind it; the HTTP layer;
   Tiled as the first source plugin, which tests the interface with
   something that is not a file.
-- **An MCP server for AI assistants (agreed 2026-12-28; after 1.0, not
+- **An MCP server for AI assistants (agreed 2026-12-28; after 0.1, not
   designed yet).** MCP (the Model Context Protocol) is how assistants are
   given tools. With it, one could open a frame, measure it with FVoyager's
   own statistics and fits, and leave ROIs and plots on screen for the user
