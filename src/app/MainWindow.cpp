@@ -1085,10 +1085,11 @@ QString linkInFolder(const QString& chosen, const QString& folder) {
     if (folder.isEmpty() || QFileInfo(chosen).absolutePath() == QDir(folder).absolutePath()) return chosen;
     const fs::path target(QFile::encodeName(chosen).toStdString());
     std::error_code error;
-    for (const fs::directory_entry& entry : fs::directory_iterator(fs::path(QFile::encodeName(folder).toStdString()), error)) {
+    fs::directory_iterator it(fs::path(QFile::encodeName(folder).toStdString()), error);
+    for (; !error && it != fs::directory_iterator(); it.increment(error)) {
         std::error_code e;
-        if (entry.is_symlink(e) && fs::equivalent(entry.path(), target, e))
-            return QFile::decodeName(QByteArray::fromStdString(entry.path().string()));
+        if (it->is_symlink(e) && fs::equivalent(it->path(), target, e))
+            return QFile::decodeName(QByteArray::fromStdString(it->path().string()));
     }
     return chosen;   // not found: as the dialog gave it
 }
@@ -1255,7 +1256,7 @@ void MainWindow::stepHdu(int step) {
     if (const remote::Target* t = shownFileTarget()) {
         // From the entry still loading, if any (keys pressed quickly).
         const auto pending = pendingEntry_.find(QString::fromStdString(t->name));
-        const std::optional<int> from = pending != pendingEntry_.end() ? pending->second : t->fileHdu;
+        const std::optional<int> from = pending != pendingEntry_.end() ? pending->second.hdu : t->fileHdu;
         if (!from) return;
         const int hdu = hduList_->nextImageHdu(*from, step);
         if (hdu >= 0 && hdu != *from) selectFileTargetHdu(hdu);
@@ -1844,6 +1845,19 @@ void MainWindow::targetRenamed(const QString& from, const QString& to) {
         node.key() = to.toStdString();
         targetMemory_.insert(std::move(node));
     }
+    if (auto node = pendingEntry_.extract(from)) {   // still loading: it lands under the new name
+        *node.mapped().target = to;
+        pendingEntry_.insert_or_assign(to, std::move(node.mapped()));
+    }
+    if (auto node = mirrors_.extract(from)) {
+        node.key() = to;
+        node.mapped().reopening = false;   // answers under way are for the old name, and dropped
+        mirrors_.insert(std::move(node));
+        if (staleMirrors_.remove(from)) staleMirrors_.insert(to);
+        fetchMirrorFile(to);
+        fetchMirrorSettings(to);
+        if (shownKey_ == b) updateModeActions();
+    }
     if (shownKey_ == b) {
         const remote::Target* t = remote_->displayedTarget();
         const QString source = t ? QFileInfo(QString::fromStdString(t->file)).fileName() : QString();
@@ -1929,10 +1943,8 @@ void MainWindow::showRemoteTarget(bool newTarget, bool resetView, bool resetLeve
     } else if (newTarget) {
         const fv::Bounds b = frame.bounds();
         statusBar()->showMessage(tr("Target %1: %2 layer(s), %3 x %4 pixels")
-                                     .arg(name)
-                                     .arg(frame.layers().size())
-                                     .arg(b.xMax - b.xMin)
-                                     .arg(b.yMax - b.yMin) +
+                                     .arg(name, QString::number(frame.layers().size()),
+                                          QString::number(b.xMax - b.xMin), QString::number(b.yMax - b.yMin)) +
                                      (kept.isEmpty() ? QString() : QStringLiteral(" — ") + kept),
                                  8000);
     }
@@ -2578,8 +2590,10 @@ void MainWindow::updateTargetList() {
         const QString name = QString::fromStdString(t.name);
         const std::size_t layers = t.frame.layers().size();
         const bool files = t.mosaicFiles.size() > 1 && !t.fileHdu;
-        auto* item = new QListWidgetItem(files ? tr("%1  (%2 files, %3 layers)").arg(name).arg(t.mosaicFiles.size()).arg(layers)
-                                         : layers > 1 ? tr("%1  (%2 layers)").arg(name).arg(layers)
+        auto* item = new QListWidgetItem(files ? tr("%1  (%2 files, %3 layers)").arg(name,
+                                                                                     QString::number(t.mosaicFiles.size()),
+                                                                                     QString::number(layers))
+                                         : layers > 1 ? tr("%1  (%2 layers)").arg(name, QString::number(layers))
                                                       : name,
                                          targetList_);
         item->setData(Qt::UserRole, name);

@@ -674,7 +674,11 @@ private:
     std::map<QStringList, std::uint64_t> landedOpens_;
     /// The entry a file target is being reloaded to (unset: its mosaic),
     /// so stepping through HDUs goes on from there before it lands.
-    std::map<QString, std::optional<int>> pendingEntry_;
+    struct PendingEntry {
+        std::optional<int> hdu;
+        std::shared_ptr<QString> target;   // its name now; the load's own, so it knows if it is still the latest
+    };
+    std::map<QString, PendingEntry> pendingEntry_;   // by target name
     /// The next showing of the target on screen enters it afresh (after
     /// reloadFileTarget, which left it first).
     bool reenterTarget_ = false;

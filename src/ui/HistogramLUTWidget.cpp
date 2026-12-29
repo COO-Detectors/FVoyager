@@ -2,6 +2,7 @@
 
 #include "fv/ui/GradientEditor.h"
 
+#include <QByteArray>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -28,7 +29,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -48,9 +48,8 @@ const QColor kContrastBiasColour(0, 190, 230);   // as in GradientEditor
 /// 12500 → "1.25e4", 0.00031 → "3.1e-4", 2 → "2", 0 → "0".
 std::string compactScientific(double value, int digits) {
     if (value == 0.0 || !std::isfinite(value)) return value == 0.0 ? "0" : std::to_string(value);
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%.*e", std::max(0, digits - 1), value);
-    std::string text(buffer);
+    // Qt's conversions, here and in digitsForTicks: a point whatever the locale.
+    const std::string text = QByteArray::number(value, 'e', std::max(0, digits - 1)).toStdString();
     const std::size_t e = text.find('e');
     std::string mantissa = text.substr(0, e);
     const int exponent = std::stoi(text.substr(e + 1));
@@ -72,7 +71,7 @@ int digitsForTicks(const QList<double>& ticks) {
         bool ok = true;
         for (double t : ticks) {
             const std::string label = compactScientific(t, digits);
-            if (std::abs(std::stod(label) - t) > step * 1e-3 ||
+            if (std::abs(QByteArray::fromStdString(label).toDouble() - t) > step * 1e-3 ||
                 std::find(labels.begin(), labels.end(), label) != labels.end()) {
                 ok = false;
                 break;

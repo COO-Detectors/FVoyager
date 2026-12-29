@@ -85,8 +85,7 @@ void LayerPanel::setFrame(const fv::Frame& frame) {
     const QSignalBlocker blocker(tree_);
     tree_->clear();
     layout_->setText(tr("Layout: %1   (%2 layers)")
-                         .arg(QString::fromStdString(frame.layoutName()))
-                         .arg(frame.layers().size()));
+                         .arg(QString::fromStdString(frame.layoutName()), QString::number(frame.layers().size())));
     for (const fv::Layer& layer : frame.layers()) {
         auto* item = new QTreeWidgetItem(tree_);
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
