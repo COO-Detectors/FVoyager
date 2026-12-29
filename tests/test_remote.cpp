@@ -865,6 +865,34 @@ void testInternalErrors() {
     }
 }
 
+// What is wrong with a request itself is told to its sender; the server
+// goes on.
+void testBadRequests() {
+    TargetStore store;
+    ServerOptions options;
+    options.publishConnectionFile = false;
+    RemoteServer server(store, {}, options);
+    RemoteClient client(server.connection(), std::chrono::milliseconds(5000));
+    ShowCommand show;
+    show.target = "image";
+    show.layers.push_back(layer("", ramp(6, 4, 0)));
+    client.show(show);
+
+    Region circle;
+    circle.name = "c";
+    circle.shape = RegionShape::Circle;
+    circle.cx = circle.cy = 2.0;
+    circle.rx = circle.ry = std::numeric_limits<double>::quiet_NaN();
+    RegionsCommand regions;
+    regions.target = "image";
+    regions.regions.push_back(circle);
+    FV_CHECK(errorCode([&] { client.addRegions(regions); }) == RemoteError::Code::BadRequest);
+    FV_CHECK(errorCode([&] { client.setRoi("image", circle); }) == RemoteError::Code::BadRequest);
+    FV_CHECK(client.targets().size() == 1);
+    circle.rx = circle.ry = 1.0;
+    client.setRoi("image", circle);   // a good one is still taken
+}
+
 void testOpenInWindow() {
     TargetStore store;
     ManualDispatcher host;
@@ -2370,6 +2398,7 @@ int main() {
     fv::test::run("open in window", testOpenInWindow);
     fv::test::run("which errors are reportable", testReportable);
     fv::test::run("internal errors", testInternalErrors);
+    fv::test::run("bad requests", testBadRequests);
     fv::test::run("server latest wins", testServerLatestWins);
     fv::test::run("server refuses non-local bind", testServerRefusesNonLocal);
     fv::test::run("tiles from the store", testTilesFromStore);
