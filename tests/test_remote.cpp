@@ -174,6 +174,12 @@ void testDecodeErrors() {
     FV_CHECK_THROWS(decodeArray({u2, {3, 4}, {8, 3}, Origin::Lower}, v.data(), 24), ArrayError);
     FV_CHECK_THROWS(decodeArray({u2, {1ULL << 40, 1ULL << 40}, {}, Origin::Lower}, v.data(), 24), ArrayError);
     FV_CHECK_THROWS(decodeArray({u2, {2, 2, 2, 2, 2, 2, 2, 2, 2}, {}, Origin::Lower}, v.data(), 24), ArrayError);
+    // Each axis fits, all of them together do not: the sum would wrap to 0.
+    constexpr std::int64_t kFar = std::int64_t{1} << 62;
+    FV_CHECK_THROWS(decodeArray({"|u1", {2, 2, 2, 2}, {kFar, kFar, kFar, kFar}, Origin::Lower}, v.data(), 24), ArrayError);
+    FV_CHECK_THROWS(decodeArray({"|u1", {2, 2}, {-kFar, kFar}, Origin::Lower}, v.data(), 24), ArrayError);
+    FV_CHECK_THROWS(decodeArray({"|u1", {2}, {std::numeric_limits<std::int64_t>::min()}, Origin::Lower}, v.data(), 24),
+                    ArrayError);
 }
 
 void testEncode() {
@@ -389,6 +395,8 @@ void testBuildFrame() {
     FV_CHECK(!f.layers()[0].scan && !f.layers()[0].ccd);
 
     expl.layers[1].toFrame = Affine2D{0, 0, 0, 0, 0, 0};
+    FV_CHECK_THROWS(TargetStore::buildFrame(expl), RemoteError);
+    expl.layers[1].toFrame = Affine2D::translation(std::nan(""), 0);
     FV_CHECK_THROWS(TargetStore::buildFrame(expl), RemoteError);
 
     ShowCommand oneD{"x", {layer("a", dip::Image({5}, 1, dip::DT_UINT8))}, "", false, false};
@@ -2310,6 +2318,19 @@ void testMathRecompute() {
     store.show({"raw", {layer("", filled(4, 3, 30))}, "", false, false});
     FV_CHECK_NEAR(value("once"), 21, 0);
     FV_CHECK_NEAR(value("clean"), 29, 0);
+
+    // Shown anew, a result is one no longer: nothing of how it was made stays.
+    store.show({"twice", {layer("", filled(4, 3, 1))}, "", false, false});
+    FV_CHECK(!store.find("twice")->recompute && store.find("twice")->inputs.empty());
+    MathCommand back;
+    back.expression = "twice + 1";
+    back.target = "raw";
+    back.recompute = true;
+    store.math(back);   // no loop: twice does not follow raw
+    FV_CHECK_NEAR(value("raw"), 2, 0);
+    store.show({"raw", {layer("", filled(4, 3, 30))}, "", false, false});
+    twice.expression = "clean * 2";
+    store.math(twice);
 
     // A loop is refused: raw computed from twice, which follows raw.
     MathCommand loop;
