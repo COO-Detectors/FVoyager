@@ -32,11 +32,8 @@ public:
 
     /// Shows only the reader columns listed, in that order.
     void setVisibleColumns(std::vector<std::size_t> columns);
-    const std::vector<std::size_t>& visibleColumns() const { return visible_; }
     /// Reader column of a model column (-1 if out of range).
     int readerColumn(int modelColumn) const;
-    /// Model column showing a reader column, -1 if hidden.
-    int modelColumn(std::size_t readerColumn) const;
 
     /// Rows beyond what a Qt view can index (2^31 - 1) are not shown.
     bool truncated() const;

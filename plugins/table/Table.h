@@ -21,7 +21,6 @@
 #include <optional>
 #include <utility>
 
-class QDockWidget;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
@@ -46,19 +45,11 @@ class Panel : public QWidget {
 public:
     explicit Panel(fv::ui::PluginHost& host, QWidget* parent = nullptr);
 
-    void setDock(QDockWidget* dock) { dock_ = dock; }
-
     /// Shows entry `entry` of the host's file if it is a table; true if shown.
     bool showEntry(int entry);
     void clear();
 
-    /// The table shown (null if none) and its entry in the file.
-    std::shared_ptr<fv::TableReader> reader() const;
-    int entry() const { return entry_; }
-
-    /// The numeric column the FFT gets (the current cell's), for the
-    /// "table" series; nullopt if the current column is not numeric.
-    std::optional<std::size_t> seriesColumn() const;
+    /// The column the FFT gets.
     fv::Series series() const;
     /// Columns of the table shown against one another, for the Plot panel;
     /// rows beyond a limit are left out, which the title says. Throws if
@@ -82,10 +73,10 @@ private:
     void plotColumns(std::optional<std::size_t> y);
     void showContextMenu(const QPoint& pos, bool header);
     void updateCurrent();
+    void setSeriesColumn(std::optional<std::size_t> column);
     void resizeColumns();
 
     fv::ui::PluginHost& host_;
-    QDockWidget* dock_ = nullptr;
     TableModel* model_ = nullptr;
     QTableView* view_ = nullptr;
     QLabel* title_ = nullptr;
@@ -95,8 +86,8 @@ private:
     QToolButton* exportButton_ = nullptr;
     QToolButton* plotButton_ = nullptr;
     QLabel* info_ = nullptr;
-    int entry_ = -1;
-    std::optional<std::size_t> seriesColumn_;
+    int entry_ = -1;   // of the table shown, in the file
+    std::optional<std::size_t> seriesColumn_;   // the current cell's; nullopt if it is not numeric
 };
 
 class Plugin : public QObject, public fv::ui::Plugin {

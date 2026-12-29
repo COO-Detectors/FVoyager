@@ -199,8 +199,6 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     clear();
 }
 
-std::shared_ptr<fv::TableReader> Panel::reader() const { return model_->reader(); }
-
 void Panel::clear() {
     entry_ = -1;
     model_->setReader(nullptr);
@@ -208,11 +206,7 @@ void Panel::clear() {
                         .arg(QKeySequence(Qt::CTRL | Qt::Key_E).toString(QKeySequence::NativeText)));
     info_->clear();
     for (QWidget* w : std::initializer_list<QWidget*>{filter_, goTo_, plotButton_, copyButton_, exportButton_}) w->setEnabled(false);
-    if (seriesColumn_) {
-        seriesColumn_.reset();
-        host_.setSeriesMade(kSeriesId, false);
-        host_.notifySeriesChanged(kSeriesId);
-    }
+    setSeriesColumn(std::nullopt);
 }
 
 bool Panel::showEntry(int entry) {
@@ -248,11 +242,7 @@ bool Panel::showEntry(int entry) {
     for (QWidget* w : std::initializer_list<QWidget*>{filter_, goTo_, plotButton_, copyButton_, exportButton_}) w->setEnabled(true);
     applyFilter();   // keeps the filter across tables
     info_->clear();
-    if (seriesColumn_) {
-        seriesColumn_.reset();
-        host_.setSeriesMade(kSeriesId, false);
-        host_.notifySeriesChanged(kSeriesId);
-    }
+    setSeriesColumn(std::nullopt);
     return true;
 }
 
@@ -313,14 +303,15 @@ void Panel::updateCurrent() {
         const QSignalBlocker blocker(goTo_);
         if (reader && index.isValid()) goTo_->setValue(index.row() + reader->firstRowNumber());
     }
-    if (column != seriesColumn_) {
-        seriesColumn_ = column;
-        host_.setSeriesMade(kSeriesId, column.has_value());
-        host_.notifySeriesChanged(kSeriesId);
-    }
+    setSeriesColumn(column);
 }
 
-std::optional<std::size_t> Panel::seriesColumn() const { return seriesColumn_; }
+void Panel::setSeriesColumn(std::optional<std::size_t> column) {
+    if (column == seriesColumn_) return;
+    seriesColumn_ = column;
+    host_.setSeriesMade(kSeriesId, column.has_value());
+    host_.notifySeriesChanged(kSeriesId);
+}
 
 fv::Series Panel::series() const {
     fv::Series s;
@@ -732,7 +723,6 @@ fv::remote::PluginResult Panel::get(const QJsonObject& params) const {
 void Plugin::initialize(fv::ui::PluginHost& host) {
     panel_ = new Panel(host);
     QDockWidget* dock = host.addDock(panel_, tr("Table"), QStringLiteral("tableDock"), ui::PanelGroup::Data);
-    panel_->setDock(dock);
     QAction* action = dock->toggleViewAction();
     action->setText(tr("&Table"));
     action->setShortcut(QKeySequence(Qt::Key_T));
