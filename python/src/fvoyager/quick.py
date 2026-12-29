@@ -28,7 +28,7 @@ import numpy as np
 
 from . import client as _client
 from .client import FVoyagerError, Viewer
-from .connection import list_viewers
+from .connection import has_gone, list_viewers
 
 __all__ = [
     "Header",
@@ -49,6 +49,7 @@ __all__ = [
 
 _current: Optional[Viewer] = None
 _last_name: Optional[str] = None
+_chosen = False     # the current viewer was asked for, not just the newest one
 
 #: What get(), header() and roi() return for a mosaic: {layer name: ...}.
 ArrayOrLayers = Union[np.ndarray, Dict[str, np.ndarray]]
@@ -72,30 +73,71 @@ def connect(
     runtime_dir: where to look for connection files (default: this machine's
         runtime directory, or the remote one with ssh).
     """
+    global _chosen
     v = _client.connect(name, ssh=ssh, runtime_dir=runtime_dir, timeout=timeout)
     use(v)
+    _chosen = bool(name or ssh or runtime_dir)
     return v
 
 
 def use(v: Viewer) -> None:
     """Makes `v` the viewer the quick functions talk to."""
-    global _current, _last_name
+    global _current, _last_name, _chosen
     if _current is not None and _current is not v:
         _last_name = None
     _current = v
+    _chosen = True
+
+
+def _connect_newest(name: str) -> Viewer:
+    """Connects to viewer `name`, which was picked for being the newest."""
+    global _chosen
+    v = connect(name)
+    _chosen = False
+    return v
+
+
+def _replacement(old: Viewer) -> Optional[Viewer]:
+    """After the current viewer has ended: the one now running under its
+    name. None if there is none and any other will do; a viewer that was
+    asked for is not exchanged for another."""
+    global _chosen
+    directory = old.info.path.parent if old.info.path is not None else None
+    running = list_viewers(directory)
+    if any(i.name == old.info.name and (i.window or _chosen) for i in running):
+        chosen = _chosen
+        v = connect(old.info.name, runtime_dir=directory, timeout=old.timeout)
+        _chosen = chosen
+        old.close()
+        return v
+    if _chosen:
+        others = ", ".join(f'fv.connect("{i.name}")' for i in running)
+        raise ConnectionError(
+            f"viewer {old.info.name!r} has been closed: start it again, or use fv.connect() for another"
+            + (f" (running: {others})" if others else "")
+        )
+    old.close()
+    return None
 
 
 def viewer(*, start: Union[bool, str] = False) -> Viewer:
     """The current viewer, connecting to the most recently started one on
     this machine if there is none yet (never a headless fvoyager-server by
     itself: connect() to one by name). start=True starts a viewer when none
-    is running (see start())."""
+    is running (see start()).
+
+    If the current viewer has been closed and started again, this connects
+    to the new one; its targets and the callbacks set with on() are gone."""
     if _current is not None and not _current._closed:
-        return _current
+        if _current._tunnel is not None or not has_gone(_current.info):
+            return _current
+        v = _replacement(_current)
+        if v is not None:
+            return v
     running = list_viewers()
     for info in running:
         if info.window:
-            return connect(info.name)
+            return _connect_newest(info.name)
     if not start:
         servers = ", ".join(f'fv.connect("{i.name}")' for i in running)
         raise ConnectionError(
@@ -137,7 +179,7 @@ def start_viewer(executable: Optional[str] = None, *args: str, timeout: float = 
     while time.monotonic() < deadline:
         for info in list_viewers():
             if info.pid == proc.pid:
-                return connect(info.name)
+                return _connect_newest(info.name)
         code = proc.poll()
         if code is not None:
             raise RuntimeError(f"{exe} exited with code {code} before it accepted connections")
@@ -149,8 +191,8 @@ start = start_viewer
 
 
 def show(data: Any, name: Optional[str] = None, *, start: Union[bool, str] = False, **kwargs: Any) -> str:
-    """Shows an array (or a {layer name: array} dict, or a list of Layer, as
-    a mosaic) in the viewer and returns the target's name.
+    """Shows an array (or a {layer name: array} dict, or a list of arrays or
+    Layers, as a mosaic) in the viewer and returns the target's name.
 
     name: the target to create or update; default: the name the last
         show() used, at first "image". Updating keeps zoom, pan and levels.
@@ -260,12 +302,17 @@ def roi(roi_name: Optional[str] = None, name: Optional[str] = None, *, plane: Op
     return t.roi(roi_name).data(plane=plane)
 
 
-def levels(low: Union[float, str, None] = None, high: Optional[float] = None, name: Optional[str] = None,
+def levels(low: Union[float, str, None] = None, high: Optional[float] = None, *, name: Optional[str] = None,
            **kwargs: Any) -> None:
     """Sets the display levels of target `name` (default: the one shown):
     levels(0, 1000), or a mode: levels("zscale"), "minmax", "percentile",
     "sigma". Other keywords are Target.set_display()'s (stretch=,
     colormap=, percent=, ...)."""
+    if high is not None and (low is None or isinstance(low, str)):
+        what = f"levels({low!r}) takes no second value" if isinstance(low, str) else "levels(low, high) needs both"
+        raise TypeError(what + (f"; for a target: levels({low!r}, name={high!r})" if isinstance(high, str) else ""))
+    if isinstance(high, str):
+        raise TypeError(f"levels(low, high) needs two numbers; for a target: name={high!r}")
     t = viewer().frame(name or "")
     if isinstance(low, str):
         t.set_display(auto_levels=low, **kwargs)
