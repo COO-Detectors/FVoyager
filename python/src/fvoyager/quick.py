@@ -27,13 +27,15 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 import numpy as np
 
 from . import client as _client
-from .client import FVoyagerError, Viewer
+from .client import CutLine, FVoyagerError, Roi, Viewer
 from .connection import has_gone, list_viewers
 
 __all__ = [
     "Header",
     "close",
     "connect",
+    "cut_line",
+    "cut_lines",
     "get",
     "header",
     "levels",
@@ -45,13 +47,14 @@ __all__ = [
     "targets",
     "use",
     "viewer",
+    "wait_for_roi",
 ]
 
 _current: Optional[Viewer] = None
 _last_name: Optional[str] = None
 _chosen = False     # the current viewer was asked for, not just the newest one
 
-#: What get(), header() and roi() return for a mosaic: {layer name: ...}.
+#: What get() and header() return for a mosaic: {layer name: ...}.
 ArrayOrLayers = Union[np.ndarray, Dict[str, np.ndarray]]
 
 
@@ -280,26 +283,43 @@ def header(name: Optional[str] = None, layer: str = "") -> Union[Header, Dict[st
     return Header(got)
 
 
-def rois(name: Optional[str] = None) -> List[str]:
-    """The names of the ROIs on target `name` (default: the one shown)."""
-    return [r.name for r in viewer().frame(name or "").rois()]
+def rois(name: Optional[str] = None) -> List[Roi]:
+    """The ROIs on target `name` (default: the one shown), each with
+    data(), stats(), mask(), pixels, ..."""
+    return viewer().frame(name or "").rois()
 
 
-def roi(roi_name: Optional[str] = None, name: Optional[str] = None, *, plane: Optional[int] = None) -> ArrayOrLayers:
-    """The pixels inside an ROI's bounds, as numpy; roi_name defaults to the
-    only (or last drawn) ROI of target `name` (default: the one shown).
-
-    Warning: an ROI on a mosaic gives a {layer name: array} dict. For a
-    circle or ellipse, Viewer.frame(name).roi(roi_name).mask() says which
-    pixels are inside.
-    """
-    t = viewer().frame(name or "")
+def roi(roi_name: Optional[str] = None, *, name: Optional[str] = None) -> Roi:
+    """The ROI `roi_name` of target `name` (default: the one shown), by
+    default the only or last drawn one: fv.roi().data() is its pixels,
+    fv.roi().stats() their statistics."""
+    found = rois(name)
+    if not found:
+        raise FVoyagerError("not_found", "no ROI is drawn")
     if not roi_name:
-        names = [r.name for r in t.rois()]
-        if not names:
-            raise FVoyagerError("not_found", "no ROI is drawn")
-        roi_name = names[-1]
-    return t.roi(roi_name).data(plane=plane)
+        return found[-1]
+    for r in found:
+        if r.name == roi_name:
+            return r
+    raise FVoyagerError("not_found", f"no ROI named {roi_name!r} (there are: {', '.join(r.name for r in found)})")
+
+
+def wait_for_roi(name: Optional[str] = None, *, timeout: Optional[float] = None) -> Roi:
+    """Waits until an ROI is drawn, moved or resized in the viewer, on
+    target `name` (default: any), and returns it. TimeoutError after
+    `timeout` seconds (None: never)."""
+    return viewer().frame(name or "").wait_for_roi(timeout)
+
+
+def cut_lines() -> List[CutLine]:
+    """The cut lines drawn in the viewer, each with its profile: `distance`
+    and `value`."""
+    return viewer().cut_lines()
+
+
+def cut_line(name: Optional[str] = None) -> CutLine:
+    """The cut line `name`; default: the selected one, else the last."""
+    return viewer().cut_line(name)
 
 
 def levels(low: Union[float, str, None] = None, high: Optional[float] = None, *, name: Optional[str] = None,

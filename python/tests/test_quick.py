@@ -79,8 +79,11 @@ def test_levels_and_roi(server):
     with pytest.raises(fv.FVoyagerError, match="no ROI"):
         fv.roi(name="img")
     v.frame("img").add_roi(1, 3, 2, 4, name="box")
-    assert fv.rois("img") == ["box"]
-    np.testing.assert_array_equal(fv.roi(name="img"), a[2:5, 1:4])
+    assert [r.name for r in fv.rois("img")] == ["box"]
+    np.testing.assert_array_equal(fv.roi(name="img").data(), a[2:5, 1:4])
+    assert fv.roi("box").stats().mean == a[2:5, 1:4].mean()
+    with pytest.raises(fv.FVoyagerError, match="no ROI named 'bix' \\(there are: box\\)"):
+        fv.roi("bix")
 
 
 def test_no_viewer_says_how_to_start():

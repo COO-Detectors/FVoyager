@@ -43,6 +43,7 @@ from .client import (
     CurveFit,
     CurveModel,
     CurveParameter,
+    CutLine,
     Event,
     FileEntry,
     FileList,
@@ -71,6 +72,7 @@ from .client import (
     Roi,
     RoiStats,
     Spectrum,
+    Subscription,
     Table,
     TableColumn,
     Target,
@@ -89,6 +91,8 @@ from .quick import (
     Header,
     close,
     connect,
+    cut_line,
+    cut_lines,
     get,
     header,
     levels,
@@ -100,6 +104,7 @@ from .quick import (
     targets,
     use,
     viewer,
+    wait_for_roi,
 )
 
 try:  # written by setuptools-scm at install time, from git tags
@@ -135,6 +140,7 @@ __all__ = [
     "CurveFit",
     "CurveModel",
     "CurveParameter",
+    "CutLine",
     "Event",
     "FileEntry",
     "FileList",
@@ -164,6 +170,7 @@ __all__ = [
     "Overscan",
     "OverscanLayer",
     "Spectrum",
+    "Subscription",
     "Table",
     "TableColumn",
     "Target",
@@ -184,6 +191,8 @@ __all__ = [
     # `from fvoyager import *` keeps the builtin open)
     "Header",
     "close",
+    "cut_line",
+    "cut_lines",
     "get",
     "header",
     "levels",
@@ -194,4 +203,5 @@ __all__ = [
     "targets",
     "use",
     "viewer",
+    "wait_for_roi",
 ]
