@@ -180,7 +180,7 @@ dip::Image decodeArray(const ArraySpec& spec, std::shared_ptr<void> owner, const
     if (!segment || info.swap || !aligned) {
         auto staging = std::shared_ptr<std::byte[]>(new std::byte[needed]);
         std::memcpy(staging.get(), base, needed);
-        if (info.swap) byteSwap(staging.get(), needed, swapUnit(info.type));
+        if (info.swap) byteSwap(staging.get(), needed, align);
         start = staging.get();
         segment = std::shared_ptr<void>(staging, staging.get());
     }
@@ -194,11 +194,7 @@ dip::Image decodeArray(const ArraySpec& spec, std::shared_ptr<void> owner, const
     }
     void* origin = start - lowest;
     dip::Image view(dip::DataSegment(segment), origin, info.type, sizes, dipStrides);
-    if (spec.origin == Origin::Upper && nd >= 2) {
-        dip::BooleanArray flip(nd, false);
-        flip[1] = true;
-        view.Mirror(flip);
-    }
+    if (spec.origin == Origin::Upper && nd >= 2) view.Mirror(1);
     if (view.HasNormalStrides()) return view;
 
     dip::Image out(view.Sizes(), 1, view.DataType());
@@ -220,11 +216,7 @@ EncodedArray encodeArray(const dip::Image& image, Origin origin) {
     out.spec.origin = origin;
 
     dip::Image view = image;
-    if (origin == Origin::Upper && view.Dimensionality() >= 2) {
-        dip::BooleanArray flip(view.Dimensionality(), false);
-        flip[1] = true;
-        view.Mirror(flip);
-    }
+    if (origin == Origin::Upper && view.Dimensionality() >= 2) view.Mirror(1);
     if (view.HasNormalStrides()) {
         out.image = view;
     } else {

@@ -332,8 +332,6 @@ struct FV_CORE_NO_EXPORT TileData {
 /// Settings: a target's FrameSettings changed (from a client or the GUI).
 enum class TargetEvent { Updated, Added, Removed, Displayed, Settings };
 
-/// Calls arrive on the host thread, one at a time. Throw RemoteError for
-/// failures the client should see.
 /// What the views of a viewer's window keep in step (Window ▸ Lock).
 struct ViewLocks {
     std::string pan;   ///< "" (off), "pixels" or "world"
@@ -376,6 +374,8 @@ struct ViewsState {
     double blinkInterval = 0;
 };
 
+/// Calls arrive on the host thread, one at a time. Throw RemoteError for
+/// failures the client should see.
 class FV_CORE_EXPORT RemoteApi {
 public:
     virtual ~RemoteApi();
