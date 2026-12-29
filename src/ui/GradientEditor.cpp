@@ -3,6 +3,7 @@
 #include "fv/core/ColorMapFile.h"
 #include "fv/core/ColorMapLibrary.h"
 #include "fv/core/Display.h"
+#include "fv/core/QtPath.h"
 
 #include <QApplication>
 #include <QColorDialog>
@@ -401,22 +402,6 @@ namespace {
 
 namespace fs = std::filesystem;
 
-QString toQString(const fs::path& p) {
-#ifdef _WIN32
-    return QString::fromStdWString(p.wstring());
-#else
-    return QFile::decodeName(QByteArray::fromStdString(p.string()));
-#endif
-}
-
-fs::path toPath(const QString& s) {
-#ifdef _WIN32
-    return fs::path(s.toStdWString());
-#else
-    return fs::path(QFile::encodeName(s).toStdString());
-#endif
-}
-
 const QString kLastDirKey = QStringLiteral("colormaps/lastDirectory");
 
 /// A copy of the shared library to change; with the default folder when the
@@ -479,7 +464,7 @@ void GradientEditor::loadColorMap() {
     settings.setValue(kLastDirKey, QFileInfo(path).absolutePath());
     fv::ColorMap map;
     try {
-        map = fv::readColorMap(toPath(path));
+        map = fv::readColorMap(fv::toPath(path));
     } catch (const std::exception& e) {
         QMessageBox::warning(this, tr("Load Colour Map"), QString::fromUtf8(e.what()));
         return;
@@ -516,7 +501,7 @@ void GradientEditor::exportColorMap() {
     if (!path.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) path += QStringLiteral(".json");
     settings.setValue(kLastDirKey, QFileInfo(path).absolutePath());
     try {
-        fv::writeColorMap(map_.name().empty() ? fv::ColorMap(map_.stops(), "colormap") : map_, toPath(path));
+        fv::writeColorMap(map_.name().empty() ? fv::ColorMap(map_.stops(), "colormap") : map_, fv::toPath(path));
     } catch (const std::exception& e) {
         QMessageBox::warning(this, tr("Export Colour Map"), QString::fromUtf8(e.what()));
     }
@@ -527,7 +512,7 @@ void GradientEditor::openColorMapFolder() {
     const fs::path dir = library->directory().empty() ? fv::ColorMapLibrary::defaultDirectory() : library->directory();
     std::error_code ec;
     fs::create_directories(dir, ec);
-    QDesktopServices::openUrl(QUrl::fromLocalFile(toQString(dir)));
+    QDesktopServices::openUrl(QUrl::fromLocalFile(fv::toQString(dir)));
 }
 
 void GradientEditor::contextMenuEvent(QContextMenuEvent* event) {

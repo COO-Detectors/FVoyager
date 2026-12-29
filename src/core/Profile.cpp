@@ -3,6 +3,7 @@
 #include "Text.h"
 #include "fv/core/Error.h"
 #include "fv/core/Metadata.h"
+#include "fv/core/QtPath.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -28,14 +29,6 @@ namespace fv {
 namespace fs = std::filesystem;
 
 namespace {
-
-fs::path toPath(const QString& s) {
-#ifdef _WIN32
-    return fs::path(s.toStdWString());
-#else
-    return fs::path(QFile::encodeName(s).toStdString());
-#endif
-}
 
 QString qstr(std::string_view s) { return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size())); }
 

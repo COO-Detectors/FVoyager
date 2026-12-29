@@ -26,6 +26,7 @@
 #include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
 #include "fv/core/FrameServer.h"
+#include "fv/core/QtPath.h"
 #include "fv/core/remote/RemoteClient.h"
 #include "fv/core/Roi.h"
 #include "fv/ui/BuildInfo.h"
@@ -1627,16 +1628,6 @@ void MainWindow::applyRecord(const fv::ViewRecord& record) {
     updateModeActions();
 }
 
-namespace {
-std::filesystem::path fsPath(const QString& path) {
-#ifdef _WIN32
-    return std::filesystem::path(path.toStdWString());
-#else
-    return std::filesystem::path(QFile::encodeName(path).toStdString());
-#endif
-}
-} // namespace
-
 remote::FrameSettingsState MainWindow::windowSettingsState(const std::string& target) const {
     const remote::Target* shown = remote_->displayedTarget();
     if (!shown || shown->name != target) return {};   // not on screen: the store has its settings
@@ -3143,16 +3134,6 @@ void MainWindow::showAbout() {
     QMessageBox::about(this, tr("About FVoyager"), text);
 }
 
-namespace {
-QString fromFsPath(const std::filesystem::path& path) {
-#ifdef _WIN32
-    return QString::fromStdWString(path.wstring());
-#else
-    return QFile::decodeName(QByteArray::fromStdString(path.string()));
-#endif
-}
-} // namespace
-
 void MainWindow::reloadProfiles(bool relayout) {
     // Shipped (beside the executable), then $FV_PROFILE_PATH, then the
     // user's: a later folder's profile replaces an earlier one's.
@@ -3161,21 +3142,21 @@ void MainWindow::reloadProfiles(bool relayout) {
     for (const QString& rel : QString::fromUtf8(FV_PROFILE_RELATIVE_DIRS).split(u'|', Qt::SkipEmptyParts)) {
         const QString dir = QDir::cleanPath(appDir.absoluteFilePath(rel));
         if (QFileInfo(dir).isDir()) {
-            folders.push_back(fsPath(dir));
+            folders.push_back(fv::toPath(dir));
             break;
         }
     }
     QStringList watched;
     for (const QString& dir : qEnvironmentVariable("FV_PROFILE_PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts)) {
-        folders.push_back(fsPath(dir));
+        folders.push_back(fv::toPath(dir));
         watched << dir;
     }
     folders.push_back(fv::ProfileLibrary::userDirectory());
-    watched << fromFsPath(fv::ProfileLibrary::userDirectory());
+    watched << fv::toQString(fv::ProfileLibrary::userDirectory());
 
     auto library = std::make_shared<fv::ProfileLibrary>(folders);
     for (const auto& problem : library->problems())
-        qWarning("Profile %s not taken in: %s", qPrintable(fromFsPath(problem.file)), problem.message.c_str());
+        qWarning("Profile %s not taken in: %s", qPrintable(fv::toQString(problem.file)), problem.message.c_str());
 
     // Watch the folders (profiles added or removed) and each file (edited in place).
     if (const QStringList old = profileWatcher_->files() + profileWatcher_->directories(); !old.isEmpty())

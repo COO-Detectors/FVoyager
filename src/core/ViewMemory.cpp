@@ -2,6 +2,7 @@
 
 #include "fv/core/Display.h"
 #include "fv/core/Frame.h"
+#include "fv/core/QtPath.h"
 #include "fv/core/Trim.h"
 #include "fv/core/World.h"
 
@@ -34,22 +35,6 @@ namespace {
 
 constexpr int kVersion = 1;
 const QString kFormat = QStringLiteral("fvoyager-view-memory");
-
-QString toQString(const fs::path& p) {
-#ifdef _WIN32
-    return QString::fromStdWString(p.wstring());
-#else
-    return QFile::decodeName(QByteArray::fromStdString(p.string()));
-#endif
-}
-
-fs::path toPath(const QString& s) {
-#ifdef _WIN32
-    return fs::path(s.toStdWString());
-#else
-    return fs::path(QFile::encodeName(s).toStdString());
-#endif
-}
 
 QString q(const std::string& s) { return QString::fromStdString(s); }
 

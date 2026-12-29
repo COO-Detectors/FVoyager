@@ -30,6 +30,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/Layout.h
   include/fv/core/Metadata.h
   include/fv/core/Ds9Regions.h
+  include/fv/core/QtPath.h
   include/fv/core/Region.h
   include/fv/core/Render.h
   include/fv/core/Roi.h

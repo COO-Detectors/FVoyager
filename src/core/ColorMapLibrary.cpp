@@ -3,6 +3,7 @@
 #include "Text.h"
 #include "fv/core/Error.h"
 #include "fv/core/ColorMapFile.h"
+#include "fv/core/QtPath.h"
 
 #include <QFile>
 #include <QStandardPaths>
@@ -32,14 +33,6 @@ bool isColorMapFile(const fs::path& file) {
 
 bool endsWithReversed(std::string_view name) {
     return name.size() > kReversed.size() && name.substr(name.size() - kReversed.size()) == kReversed;
-}
-
-fs::path toPath(const QString& s) {
-#ifdef _WIN32
-    return fs::path(s.toStdWString());
-#else
-    return fs::path(QFile::encodeName(s).toStdString());
-#endif
 }
 
 /// A file name for a map's name: characters that are not safe in file

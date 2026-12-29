@@ -2,6 +2,7 @@
 
 #include "Text.h"
 #include "fv/core/Error.h"
+#include "fv/core/QtPath.h"
 
 #include <QByteArray>
 #include <QFile>
@@ -38,14 +39,6 @@ constexpr qint64 kMaxFileSize = 8 * 1024 * 1024;
 std::string extensionOf(std::string_view fileName) { return lower(fs::path(std::string(fileName)).extension().string()); }
 
 std::string stemOf(std::string_view fileName) { return fs::path(std::string(fileName)).stem().string(); }
-
-QString toQString(const fs::path& p) {
-#ifdef _WIN32
-    return QString::fromStdWString(p.wstring());
-#else
-    return QFile::decodeName(QByteArray::fromStdString(p.string()));
-#endif
-}
 
 std::uint8_t level(double v) { return static_cast<std::uint8_t>(std::clamp(std::lround(v), 0L, 255L)); }
 
