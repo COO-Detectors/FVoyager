@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "../Text.h"
 #include "fv/core/Error.h"
 #include "fv/core/io/ArchonRawFile.h"
 #include "fv/core/io/FitsFile.h"
@@ -30,13 +31,9 @@ int ImageFile::findHdu(const std::string& name) const {
     if (name.empty()) return -1;
     for (const ImageFileEntry& info : hdus())
         if (info.extName == name) return info.index;
-    const auto lower = [](std::string s) {
-        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return s;
-    };
-    const std::string wanted = lower(name);
+    const std::string wanted = fv::detail::lower(name);
     for (const ImageFileEntry& info : hdus())
-        if (lower(info.extName) == wanted) return info.index;
+        if (fv::detail::lower(info.extName) == wanted) return info.index;
     return -1;
 }
 

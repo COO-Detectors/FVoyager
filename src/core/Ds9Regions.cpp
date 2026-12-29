@@ -1,6 +1,7 @@
 #include "fv/core/Ds9Regions.h"
 
 #include "ParseNumber.h"
+#include "Text.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/Wcs.h"
 #include "fv/core/World.h"
@@ -20,13 +21,9 @@ namespace fv {
 
 namespace {
 
-constexpr double kDegree = 3.14159265358979323846 / 180.0;
+using detail::lower;
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
+constexpr double kDegree = 3.14159265358979323846 / 180.0;
 
 std::string_view trim(std::string_view s) {
     while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);

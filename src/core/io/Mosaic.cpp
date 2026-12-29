@@ -1,5 +1,6 @@
 #include "fv/core/io/Mosaic.h"
 
+#include "../Text.h"
 #include "fv/core/Error.h"
 #include "fv/core/io/HeaderSections.h"
 
@@ -31,18 +32,13 @@ Frame loadMosaic(ImageFile& file, const std::vector<std::shared_ptr<ILayoutProvi
 
 std::string fileStem(const std::string& path) {
     std::string n = std::filesystem::path(path).filename().string();
-    const auto lower = [](std::string s) {
-        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return s;
-    };
     // A compression suffix, then the format's own (case ignored).
     static const std::vector<std::vector<std::string>> groups{
         {".gz", ".fz", ".bz2"}, {".fits", ".fit", ".fts", ".h5", ".hdf5", ".mat", ".npy", ".raw"}};
     for (const std::vector<std::string>& group : groups)
         for (const std::string& ext : group) {
-            const std::string& e = ext;
-            if (n.size() > e.size() && lower(n.substr(n.size() - e.size())) == e) {
-                n.erase(n.size() - e.size());
+            if (n.size() > ext.size() && fv::detail::lower(n.substr(n.size() - ext.size())) == ext) {
+                n.erase(n.size() - ext.size());
                 break;
             }
         }

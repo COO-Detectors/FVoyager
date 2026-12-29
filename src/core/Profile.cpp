@@ -1,5 +1,6 @@
 #include "fv/core/Profile.h"
 
+#include "Text.h"
 #include "fv/core/Error.h"
 #include "fv/core/Metadata.h"
 
@@ -394,8 +395,7 @@ ProfileLibrary::ProfileLibrary(const std::vector<fs::path>& folders) {
         std::error_code ec;
         if (!fs::is_directory(folder, ec)) return files;
         for (const fs::directory_entry& entry : fs::directory_iterator(folder, ec)) {
-            std::string ext = entry.path().extension().string();
-            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
+            const std::string ext = detail::lower(entry.path().extension().string());
             if (ext == ".toml" && entry.is_regular_file(ec)) files.push_back(entry.path());
         }
         std::sort(files.begin(), files.end());

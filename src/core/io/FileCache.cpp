@@ -1,5 +1,7 @@
 #include "fv/core/io/FileCache.h"
 
+#include "../Text.h"
+
 #include <algorithm>
 #include <cctype>
 #include <list>
@@ -45,10 +47,7 @@ Stamp stampOf(const std::string& path) {
 }
 
 bool gzipped(const std::string& path) {
-    if (path.size() < 3) return false;
-    std::string tail = path.substr(path.size() - 3);
-    std::transform(tail.begin(), tail.end(), tail.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    return tail == ".gz";
+    return path.size() >= 3 && fv::detail::lower(path.substr(path.size() - 3)) == ".gz";
 }
 } // namespace
 

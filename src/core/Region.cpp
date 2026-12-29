@@ -18,10 +18,20 @@ const char* lineStyleName(LineStyle style) {
     return "default";
 }
 
-std::optional<LineStyle> parseLineStyle(std::string_view name) {
+namespace {
+
+/// Lower case, without '-', '_' and spaces: names are read whichever way they are written.
+std::string normalName(std::string_view name) {
     std::string n;
     for (char c : name)
         if (c != '-' && c != '_' && c != ' ') n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return n;
+}
+
+} // namespace
+
+std::optional<LineStyle> parseLineStyle(std::string_view name) {
+    const std::string n = normalName(name);
     if (n.empty() || n == "default") return LineStyle::Default;
     if (n == "solid") return LineStyle::Solid;
     if (n == "dashed" || n == "dash") return LineStyle::Dashed;
@@ -31,13 +41,6 @@ std::optional<LineStyle> parseLineStyle(std::string_view name) {
 }
 
 namespace {
-
-std::string normalName(std::string_view name) {
-    std::string n;
-    for (char c : name)
-        if (c != '-' && c != '_' && c != ' ') n += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return n;
-}
 
 constexpr double kDegree = 3.14159265358979323846 / 180.0;
 

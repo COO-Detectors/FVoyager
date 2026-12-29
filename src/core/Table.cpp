@@ -1,5 +1,6 @@
 #include "fv/core/Table.h"
 
+#include "Text.h"
 #include "fv/core/Error.h"
 
 #include <algorithm>
@@ -37,13 +38,9 @@ std::optional<std::size_t> TableReader::findColumn(const std::string& name) cons
     const auto& cols = columns();
     for (std::size_t i = 0; i < cols.size(); ++i)
         if (cols[i].name == name) return i;
-    auto lower = [](std::string s) {
-        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return s;
-    };
-    const std::string wanted = lower(name);
+    const std::string wanted = detail::lower(name);
     for (std::size_t i = 0; i < cols.size(); ++i)
-        if (lower(cols[i].name) == wanted) return i;
+        if (detail::lower(cols[i].name) == wanted) return i;
     return std::nullopt;
 }
 

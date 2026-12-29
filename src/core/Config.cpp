@@ -1,5 +1,7 @@
 #include "fv/core/Config.h"
 
+#include "Text.h"
+
 #include <toml++/toml.hpp>
 
 #include <algorithm>
@@ -18,6 +20,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
+using detail::lower;
+
 #ifdef _WIN32
 constexpr char kListSeparator = ';';
 #else
@@ -32,12 +36,6 @@ std::optional<fs::path> envPath(const char* name) {
     if (const char* v = std::getenv(name); v && *v) return fs::path(v);
 #endif
     return std::nullopt;
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    return out;
 }
 
 std::string_view typeName(Type t) {

@@ -1,5 +1,7 @@
 #include "fv/core/io/Hdf5File.h"
 
+#include "../Text.h"
+
 #include <hdf5.h>
 
 #include <algorithm>
@@ -23,6 +25,8 @@
 namespace fv::io {
 
 namespace {
+
+using fv::detail::lower;
 
 constexpr std::array<unsigned char, 8> kSignature = {0x89, 'H', 'D', 'F', '\r', '\n', 0x1a, '\n'};
 constexpr hid_t kInvalid = -1;
@@ -122,11 +126,6 @@ Id checked(hid_t id, Id::Closer close, const std::string& context) {
 
 void checked(herr_t status, const std::string& context) {
     if (status < 0) fail(context);
-}
-
-std::string lower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return s;
 }
 
 std::string memberName(hid_t type, unsigned index) {
