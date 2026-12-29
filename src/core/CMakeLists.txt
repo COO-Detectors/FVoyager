@@ -115,6 +115,7 @@ add_library(fvcore ${_fv_core_type}
   io/ImageFile.cpp
   io/Mosaic.cpp
   io/NpyFile.cpp
+  io/TableCommon.h
   remote/ArrayCodec.cpp
   remote/ConnectionFile.cpp
   remote/InternalError.cpp

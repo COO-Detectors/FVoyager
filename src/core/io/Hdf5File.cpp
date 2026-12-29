@@ -1,6 +1,7 @@
 #include "fv/core/io/Hdf5File.h"
 
 #include "../Text.h"
+#include "TableCommon.h"
 
 #include <hdf5.h>
 
@@ -784,15 +785,7 @@ public:
         const std::size_t perRow = col.cellSize();
         block.offsets.resize(rows + 1);
         for (std::size_t r = 0; r <= rows; ++r) block.offsets[r] = col.type == ColumnType::Other ? 0 : r * perRow;
-        switch (col.type) {
-        case ColumnType::Bool:
-        case ColumnType::Int: block.values = std::vector<std::int64_t>{}; break;
-        case ColumnType::UInt: block.values = std::vector<std::uint64_t>{}; break;
-        case ColumnType::Float: block.values = std::vector<double>{}; break;
-        case ColumnType::Complex: block.values = std::vector<std::complex<double>>{}; break;
-        case ColumnType::String:
-        case ColumnType::Other: block.values = std::vector<std::string>{}; break;
-        }
+        block.values = detail::emptyValues(col.type);
         if (rows == 0 || col.type == ColumnType::Other) return block;
         const std::string context = "reading column " + col.name + " of " + title_;
 
@@ -1166,10 +1159,9 @@ std::unique_ptr<TableReader> Hdf5File::openTable(int hdu) const {
     const EntryInfo& info = impl_->entry(hdu);
     const ImageFileEntry& entry = impl_->entries[static_cast<std::size_t>(hdu)];
     if (!entry.isTable()) throw Hdf5Error(impl_->path + ": " + entry.extName + " is not a table");
-    std::string name = impl_->path;
-    if (const auto slash = name.find_last_of("/\\"); slash != std::string::npos) name = name.substr(slash + 1);
     const QuietErrors quiet;
-    return std::make_unique<Hdf5TableReader>(impl_->file, info.objectPath, name + ":" + entry.extName, info.dims);
+    return std::make_unique<Hdf5TableReader>(impl_->file, info.objectPath,
+                                             detail::baseName(impl_->path) + ":" + entry.extName, info.dims);
 }
 
 } // namespace fv::io

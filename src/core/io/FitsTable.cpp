@@ -3,6 +3,7 @@
 #include "fv/core/io/FitsFile.h"
 
 #include "FitsCommon.h"
+#include "TableCommon.h"
 
 #include <fitsio.h>
 
@@ -68,7 +69,7 @@ std::optional<std::string> readKey(fitsfile* fptr, const std::string& key, int& 
 
 class FitsTableReader final : public TableReader {
 public:
-    FitsTableReader(const std::string& path, int hdu, const ImageFileEntry& info) : path_(path), hdu_(hdu) {
+    FitsTableReader(const std::string& path, int hdu, const ImageFileEntry& info) {
         const detail::LibraryGuard guard;
         int status = 0;
         fits_open_file(&fptr_, path.c_str(), READONLY, &status);
@@ -85,9 +86,7 @@ public:
         check(status, "reading table size of HDU " + std::to_string(hdu));
         rows_ = static_cast<std::uint64_t>(std::max<LONGLONG>(rows, 0));
 
-        std::string name = path;
-        if (const auto slash = name.find_last_of("/\\"); slash != std::string::npos) name = name.substr(slash + 1);
-        title_ = name + "[" + std::to_string(hdu) + "]" + (info.extName.empty() ? "" : " " + info.extName);
+        title_ = detail::baseName(path) + "[" + std::to_string(hdu) + "]" + (info.extName.empty() ? "" : " " + info.extName);
 
         for (int c = 1; c <= count; ++c) addColumn(c);
     }
@@ -119,7 +118,7 @@ public:
         count = std::min(count, rows_ - first);
         block.offsets.reserve(static_cast<std::size_t>(count) + 1);
         block.offsets.push_back(0);
-        start(col, block);
+        block.values = detail::emptyValues(col.type);
         if (col.type == ColumnType::Other) {   // nothing readable: empty cells
             block.offsets.resize(static_cast<std::size_t>(count) + 1, 0);
             return block;
@@ -273,18 +272,6 @@ private:
         info_.push_back(ci);
     }
 
-    static void start(const TableColumn& col, ColumnBlock& block) {
-        switch (col.type) {
-        case ColumnType::Bool:
-        case ColumnType::Int: block.values = std::vector<std::int64_t>{}; break;
-        case ColumnType::UInt: block.values = std::vector<std::uint64_t>{}; break;
-        case ColumnType::Float: block.values = std::vector<double>{}; break;
-        case ColumnType::Complex: block.values = std::vector<std::complex<double>>{}; break;
-        case ColumnType::String:
-        case ColumnType::Other: block.values = std::vector<std::string>{}; break;
-        }
-    }
-
     static std::size_t elementCount(const ColumnBlock& block) {
         return std::visit([](const auto& v) { return v.size(); }, block.values);
     }
@@ -384,8 +371,6 @@ private:
     }
 
     fitsfile* fptr_ = nullptr;
-    std::string path_;
-    int hdu_ = 0;
     std::string title_;
     std::uint64_t rows_ = 0;
     std::vector<TableColumn> columns_;
