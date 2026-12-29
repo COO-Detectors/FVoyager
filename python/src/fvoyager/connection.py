@@ -100,6 +100,20 @@ def process_alive(pid: int) -> bool:
     return True
 
 
+def has_gone(info: ConnectionInfo) -> bool:
+    """Whether the local viewer `info` describes has ended: its process is
+    gone, or another one has taken its name."""
+    if not process_alive(info.pid):
+        return True
+    if info.path is None:
+        return False
+    try:
+        now = ConnectionInfo.from_json(info.path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False    # its file was removed or is being written: ask the viewer itself
+    return now.key != info.key
+
+
 def parse_viewers(files: "dict[str, str]", check_pid: bool) -> List[ConnectionInfo]:
     """Connection infos from {path: json text}, newest first."""
     out = []

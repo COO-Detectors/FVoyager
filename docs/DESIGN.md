@@ -3637,6 +3637,13 @@ package) has module-level functions over a **current viewer**:
   `$FVOYAGER`, else `fvoyager` on PATH, detached (it outlives Python),
   waited for by the pid in its connection file. Without `start`, the
   error says how to start one.
+- When the current viewer has ended (its process is gone, or its connection
+  file holds another key), the next call connects to the one now running
+  under its name. If there is none, the newest viewer takes over only when
+  the current one was picked the same way: one asked for by name is not
+  exchanged for another, which would show the image in the wrong window.
+- `levels()` takes the target by keyword only: `levels("zscale", "dark")`
+  once changed the target shown.
 - `show()` without a name reuses the last name `show()` used ("image"
   at first), so repeated `fv.show(a)` updates one target.
 - `get()`, `header()` and `roi()` default to what the current view

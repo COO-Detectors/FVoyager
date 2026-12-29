@@ -50,6 +50,9 @@ Region snappedToPixels(Region region) {
     };
     snap(region.xMin, region.xMax, region.xMin, region.xMax);
     snap(region.yMin, region.yMax, region.yMin, region.yMax);
+    // A drag in the window sets the edges only.
+    region.cx = 0.5 * (region.xMin + region.xMax);
+    region.cy = 0.5 * (region.yMin + region.yMax);
     return region;
 }
 
