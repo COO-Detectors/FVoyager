@@ -4134,7 +4134,8 @@ For 1.0 (each is described in §12 unless another section is named):
 
 After 1.0, in a 1.x release or 2.0 (not decided): the gain and photon
 transfer plugin (2026-12-28: for now better done by external batch tools,
-whose results can be plotted and fitted here as tables); radial cut lines;
+whose results can be plotted and fitted here as tables); Image Math on
+histograms, cut lines and table columns (§12); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
 and S3, xrootd and the Keck Observatory Archive; and an MCP server, so that
@@ -5126,6 +5127,26 @@ Steps:
       value with its error is written.
     - A curve marked `alone` (a fit) is not in a plot's exported text, nor
       picked by the mouse.
+  - **Image Math on 1-D data (asked for 2026-12-28; after 1.0; not
+    designed).** Image Math (§7) takes only images, numbers, header values
+    and statistics. Histograms, cut lines and table columns should be
+    operands too, and so any `fv::Series`: overscan profiles and curves in
+    the Plot panel. Examples: one cut line divided by another, the
+    difference of two histograms, a column made from two others. The
+    functions and spelling stay the same, and the result is a new curve,
+    listed in the Plot panel. To settle:
+    - *Different x:* two series may have different positions or bins.
+      Either refuse unless they match, or interpolate; counts in bins
+      would have to be rebinned, not interpolated.
+    - *Names:* how a formula names a series, next to targets and layers.
+    - *Mixing with images:* a series with a number or a statistic is
+      plain. With an image (a profile taken from every row) it needs a
+      rule for which axis it runs along.
+    - *Errors and units:* whether they are carried through.
+    - *Following:* whether the result is computed again when its sources
+      change, as a cut line's curve does.
+    - *Where:* the Image Math panel, or the Plot panel, which today never
+      makes curves of its own but from table columns.
   - **Splitting an image into its outputs (asked for 2026-12-26; by a
     grid written 2026-12-28, §7).** A layer is taken to be one output of the
     detector. A file whose one image holds several (the amplifiers of a
