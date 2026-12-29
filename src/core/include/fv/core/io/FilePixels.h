@@ -54,7 +54,7 @@ FV_CORE_EXPORT std::string formatBytes(std::size_t bytes);
 FV_CORE_EXPORT bool readsInParts(const ImageFile& file, int hdu);
 
 /// One image entry of a file, read in parts: a Layer::remote.
-class FV_CORE_EXPORT FilePixels final : public RemotePixels, public std::enable_shared_from_this<FilePixels> {
+class FV_CORE_EXPORT FilePixels final : public RemotePixels {
 public:
     /// Reads the entry's header and size. Throws what the file throws.
     static std::shared_ptr<FilePixels> open(ImageFile& file, int hdu);
@@ -123,7 +123,6 @@ private:
     std::shared_ptr<const math::PixelExpression> values_;   ///< unset: as stored
     mutable std::mutex mutex_;
     mutable std::map<std::size_t, std::weak_ptr<Plane>> planesShared_;
-    mutable std::shared_ptr<FrameServer> server_;
 };
 
 /// The layer's FilePixels, if it is read in parts.

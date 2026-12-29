@@ -7,15 +7,10 @@
 #include <array>
 #include <atomic>
 #include <cmath>
-#include <condition_variable>
-#include <deque>
 #include <limits>
-#include <list>
 #include <map>
 #include <mutex>
 #include <stdexcept>
-#include <thread>
-#include <unordered_map>
 
 namespace fv {
 
