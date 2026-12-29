@@ -68,6 +68,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/remote/RemoteTileSource.h
   include/fv/core/remote/TargetStore.h
   PlaneAccess.h
+  Statistics.h
   Text.h
   BuildInfo.cpp
   ColorMap.cpp

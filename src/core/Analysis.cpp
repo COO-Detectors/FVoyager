@@ -4,6 +4,8 @@
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Roi.h"
 
+#include "Statistics.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -92,12 +94,21 @@ ValueHistogram valueHistogram(const std::vector<double>& values, double low, dou
     return h;
 }
 
-std::size_t autoBinCount(const std::vector<double>& values, double low, double high) {
-    constexpr std::size_t kDefault = 64;
+namespace {
+
+std::vector<double> valuesInside(const std::vector<double>& values, double low, double high) {
     std::vector<double> inside;
     inside.reserve(values.size());
     for (double v : values)
         if (v >= low && v <= high) inside.push_back(v);
+    return inside;
+}
+
+} // namespace
+
+std::size_t autoBinCount(const std::vector<double>& values, double low, double high) {
+    constexpr std::size_t kDefault = 64;
+    std::vector<double> inside = valuesInside(values, low, high);
     if (inside.size() < 2 || !(low < high)) return kDefault;
     const auto at = [&](double q) {
         const auto k = static_cast<std::size_t>(q * static_cast<double>(inside.size() - 1));
@@ -114,14 +125,6 @@ std::size_t autoBinCount(const std::vector<double>& values, double low, double h
 }
 
 namespace {
-
-std::vector<double> valuesInside(const std::vector<double>& values, double low, double high) {
-    std::vector<double> inside;
-    inside.reserve(values.size());
-    for (double v : values)
-        if (v >= low && v <= high) inside.push_back(v);
-    return inside;
-}
 
 /// Bins of `step` from `start` covering `span` (> 0), widened to whole
 /// multiples of `step` beyond kMaxHistogramBins.
@@ -280,18 +283,13 @@ Binning chooseBinning(const std::vector<double>& values, double low, double high
         break;
     }
     case BinRule::Sturges:
-    case BinRule::SquareRoot: {
-        std::size_t n = 0;
-        for (double v : values) n += v >= low && v <= high ? 1 : 0;
-        const double nd = static_cast<double>(std::max<std::size_t>(n, 1));
-        const double bins = choice.rule == BinRule::Sturges ? std::ceil(std::log2(nd)) + 1.0 : std::ceil(std::sqrt(nd));
-        b.bins = static_cast<std::size_t>(std::clamp(bins, 1.0, kMaxRuleBins));
-        break;
-    }
+    case BinRule::SquareRoot:
     case BinRule::Rice: {
-        std::size_t n = 0;
-        for (double v : values) n += v >= low && v <= high ? 1 : 0;
-        const double bins = std::ceil(2.0 * std::cbrt(static_cast<double>(std::max<std::size_t>(n, 1))));
+        const auto count = std::count_if(values.begin(), values.end(), [&](double v) { return v >= low && v <= high; });
+        const double n = static_cast<double>(std::max<std::ptrdiff_t>(count, 1));
+        const double bins = choice.rule == BinRule::Sturges ? std::ceil(std::log2(n)) + 1.0
+                            : choice.rule == BinRule::Rice  ? std::ceil(2.0 * std::cbrt(n))
+                                                            : std::ceil(std::sqrt(n));
         b.bins = static_cast<std::size_t>(std::clamp(bins, 1.0, kMaxRuleBins));
         break;
     }
@@ -412,18 +410,8 @@ FrameHistogram frameHistogram(const Frame& frame, std::size_t plane, const std::
         out.low = *mn;
         out.high = *mx;
     }
-    if (spec.low) out.low = *spec.low;
-    if (spec.high) out.high = *spec.high;
-    if (out.low > out.high) std::swap(out.low, out.high);
-    if (out.low == out.high) {   // constant data: one bin around the value
-        out.low -= 0.5;
-        out.high += 0.5;
-    }
-    const Binning b = chooseBinning(values, out.low, out.high, spec.bins);
-    out.low = b.low;   // integer and width bins may extend the range to whole bins
-    out.high = b.high;
-    out.widened = b.widened;
-    out.histogram = valueHistogram(values, out.low, out.high, b.bins, spec.cumulative);
+    const std::size_t bins = detail::chooseRange(out, values, spec);
+    out.histogram = valueHistogram(values, out.low, out.high, bins, spec.cumulative);
     return out;
 }
 
@@ -505,12 +493,7 @@ LineProfile lineProfile(const Frame& frame, std::size_t plane, double x0, double
         double value = std::numeric_limits<double>::quiet_NaN();
         if (!buffer.empty()) {
             if (reduce == ProfileReduce::Median) {
-                const std::size_t mid = buffer.size() / 2;
-                std::nth_element(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(mid), buffer.end());
-                value = buffer[mid];
-                if (buffer.size() % 2 == 0)
-                    value = 0.5 * (value + *std::max_element(buffer.begin(),
-                                                             buffer.begin() + static_cast<std::ptrdiff_t>(mid)));
+                value = detail::medianInPlace(buffer.begin(), buffer.end());
             } else {
                 double sum = 0.0;
                 for (double v : buffer) sum += v;

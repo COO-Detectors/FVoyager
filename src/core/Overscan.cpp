@@ -3,6 +3,7 @@
 #include "fv/core/Error.h"
 
 #include "PlaneAccess.h"
+#include "Statistics.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,12 +23,7 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 double statistic(std::vector<double>& v, OverscanStatistic s) {
     if (v.empty()) return kNaN;
     if (s == OverscanStatistic::Mean) return std::accumulate(v.begin(), v.end(), 0.0) / double(v.size());
-    const std::size_t mid = v.size() / 2;
-    std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(mid), v.end());
-    const double upper = v[mid];
-    if (v.size() % 2 == 1) return upper;
-    const double lower = *std::max_element(v.begin(), v.begin() + std::ptrdiff_t(mid));
-    return 0.5 * (lower + upper);
+    return detail::medianInPlace(v.begin(), v.end());
 }
 
 double medianOf(std::vector<double> v) { return statistic(v, OverscanStatistic::Median); }
