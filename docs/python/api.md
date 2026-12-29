@@ -30,6 +30,7 @@ fit together.
 .. autofunction:: fvoyager.runtime_dir
 .. autoclass:: fvoyager.ConnectionInfo
 .. autoclass:: fvoyager.Viewer
+.. autoclass:: fvoyager.Subscription
 ```
 
 ## Targets and their settings
@@ -60,6 +61,7 @@ fit together.
 .. autoclass:: fvoyager.Region
 .. autoclass:: fvoyager.Roi
 .. autoclass:: fvoyager.RoiStats
+.. autoclass:: fvoyager.CutLine
 ```
 
 ## Analyses

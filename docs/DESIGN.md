@@ -3646,7 +3646,14 @@ package) has module-level functions over a **current viewer**:
   once changed the target shown.
 - `show()` without a name reuses the last name `show()` used ("image"
   at first), so repeated `fv.show(a)` updates one target.
-- `get()`, `header()` and `roi()` default to what the current view
+- `rois()` and `roi()` return `Roi` handles, as `Target.rois()` does, so
+  that pixels, statistics and geometry are all at hand. Those of "the
+  target shown" keep to that target when another is shown.
+- `wait_for_roi()` listens to the region events, which the viewer sends once
+  a drag ends, and compares the geometry before and after: a change of
+  style, or a removal, does not end it. Cut lines have no event yet, so
+  there is no such wait for them.
+- `get()` and `header()` default to what the current view
   shows and return plain types; for a mosaic they return a
   {layer name: …} dict, which their docstrings and annotations say.
 - `header()` returns `Header`, a list of (key, value, comment) that also
