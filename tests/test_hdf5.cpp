@@ -325,6 +325,19 @@ fs::path writeMatFile() {
     return path;
 }
 
+void testPixelSizes() {
+    const auto bytes = [](const char* type) {
+        io::ImageFileEntry e;
+        e.kind = io::EntryKind::Image;
+        e.axes = {10, 10};
+        e.pixelType = type;
+        return io::imageBytes(e);
+    };
+    FV_CHECK(bytes("uint8") == 100 && bytes("enum uint8") == 100 && bytes("enum int16") == 200);
+    FV_CHECK(bytes("complex64") == 800 && bytes("complex128") == 1600);
+    FV_CHECK(bytes("single (complex)") == 800 && bytes("double (complex)") == 1600);
+}
+
 void testMatlabFile() {
     const fs::path path = writeMatFile();
     FV_CHECK(Hdf5File::isHdf5(path.string()));
@@ -432,6 +445,7 @@ void testThreads() {
 int main() {
     test::run("plain HDF5 file", testPlainFile);
     test::run("MATLAB v7.3 MAT-file", testMatlabFile);
+    test::run("pixel sizes", testPixelSizes);
     test::run("old MAT-file and non-HDF5 files", testOldMatFileAndOthers);
     test::run("threads", testThreads);
     std::error_code ec;

@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <array>
 #include <limits>
 #include <map>
@@ -158,13 +157,7 @@ FitsFile FitsFile::open(const std::string& path) {
     int status = 0;
     fits_open_file(&impl->fptr, path.c_str(), READONLY, &status);
     check(status, "opening " + path);
-    {   // gzip 1f 8b, compress 1f 9d, bzip2 "BZh"
-        std::ifstream in(path, std::ios::binary);
-        unsigned char magic[3] = {};
-        in.read(reinterpret_cast<char*>(magic), 3);
-        impl->unpackedWhole = in.gcount() == 3 && ((magic[0] == 0x1f && (magic[1] == 0x8b || magic[1] == 0x9d)) ||
-                                                   (magic[0] == 'B' && magic[1] == 'Z' && magic[2] == 'h'));
-    }
+    impl->unpackedWhole = detail::unpackedWhole(path);
 
     int count = 0;
     fits_get_num_hdus(impl->fptr, &count, &status);

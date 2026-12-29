@@ -821,7 +821,8 @@ std::vector<std::filesystem::path> ProfileGroup::members(
     std::vector<fs::path> out;
     std::error_code error;
     const fs::path folder = file.parent_path().empty() ? fs::path(".") : file.parent_path();
-    for (const fs::directory_entry& entry : fs::directory_iterator(folder, error)) {
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+        const fs::directory_entry& entry = *it;
         std::error_code e;
         if (!entry.is_regular_file(e)) continue;
         const QString name = QString::fromStdU16String(entry.path().filename().u16string());

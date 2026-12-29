@@ -684,7 +684,7 @@ private:
         if (fn->reduce == Reduce::Percentile && n.reduction) {
             const Node& q = out_.nodes[static_cast<std::size_t>(n.args[1])];
             const bool number = q.kind == Node::Number ||
-                                (q.kind == Node::Unary && out_.nodes[static_cast<std::size_t>(q.args[0])].kind == Node::Number);
+                                (q.kind == Node::Unary && q.op != "not" && out_.nodes[static_cast<std::size_t>(q.args[0])].kind == Node::Number);
             if (!number) throw MathError("q is a number from 0 to 100", q.begin, q.end);
         }
         return add(std::move(n));
@@ -1223,7 +1223,8 @@ void computeReductions(const Parsed& p, int index, LayerJob& job, const Bound& b
         double q = 0;
         if (n.fn->reduce == Reduce::Percentile) {
             const Node& qn = p.nodes[static_cast<std::size_t>(n.args[1])];
-            q = qn.kind == Node::Number ? qn.value : -p.nodes[static_cast<std::size_t>(qn.args[0])].value;
+            q = qn.kind == Node::Number ? qn.value : p.nodes[static_cast<std::size_t>(qn.args[0])].value;
+            if (qn.op == "-") q = -q;
             if (q < 0 || q > 100) throw MathError("q is from 0 to 100", qn.begin, qn.end);
         }
         job.reduced[index] = reduce(n, arg, job.shapes.at(index), q);

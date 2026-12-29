@@ -453,19 +453,25 @@ FrameRaster frameRaster(const Frame& frame, std::size_t plane, const std::option
                 }
         }
     } else {
-        // Rotated or scaled layers: the nearest pixel of the topmost layer at each centre.
-        std::vector<std::optional<PlaneView>> views(frame.layers().size());
-        for (long long fy = y0; fy <= y1; ++fy)
-            for (long long fx = x0; fx <= x1; ++fx) {
-                const auto hit = frame.hitTest(static_cast<double>(fx), static_cast<double>(fy));
-                if (!hit) continue;
-                const Layer& layer = frame.layers()[hit->layer];
-                if (plane >= layer.document->planeCount()) continue;
-                if (!views[hit->layer]) views[hit->layer] = planeView(*layer.document, plane);
-                const auto v = sampleAt(*views[hit->layer], static_cast<std::size_t>(hit->pixelX),
-                                        static_cast<std::size_t>(hit->pixelY));
-                if (v && std::isfinite(*v)) *at(fx, fy) = *v;
-            }
+        // Rotated or scaled layers: each layer's nearest pixel at each centre,
+        // later layers on top. As above, one without a valid value there
+        // leaves the one below, and one still being read is left out.
+        for (const Layer& layer : frame.layers()) {
+            if (!layer.visible || !layer.document || plane >= layer.document->planeCount() || !layer.toFrame.invertible())
+                continue;
+            const Affine2D toLayer = layer.toFrame.inverse();
+            const PixelRect shown = layer.shownPixels();
+            const PlaneView view = planeView(*layer.document, plane);
+            for (long long fy = y0; fy <= y1; ++fy)
+                for (long long fx = x0; fx <= x1; ++fx) {
+                    const auto [x, y] = toLayer.apply(static_cast<double>(fx), static_cast<double>(fy));
+                    const auto px = static_cast<long long>(std::floor(x + 0.5));
+                    const auto py = static_cast<long long>(std::floor(y + 0.5));
+                    if (!shown.contains(px, py)) continue;
+                    const auto v = sampleAt(view, static_cast<std::size_t>(px), static_cast<std::size_t>(py));
+                    if (v && std::isfinite(*v)) *at(fx, fy) = *v;
+                }
+        }
     }
     for (std::size_t i = 0; i < w * h; ++i) r.valid += std::isfinite(out[i]) ? 1 : 0;
     return r;
