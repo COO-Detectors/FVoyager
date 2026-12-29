@@ -435,10 +435,7 @@ int main(int argc, char** argv) {
         f.open("raw", fv::test::makeImage(kWidth, kHeight, pixel));
         f.open("auto", lags("LAG"));
         f.show("auto");
-        if (!Wcs::available()) {
-            std::cout << "(built without wcslib; the image's axes are not checked)\n";
-            return;
-        }
+        if (!Wcs::available()) fv::test::skip("built without wcslib");
         FV_CHECK(f.view->world().axisAligned());
         QComboBox* against = nullptr;
         for (auto* c : f.panel->findChildren<QComboBox*>())

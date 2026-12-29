@@ -1,8 +1,13 @@
 #pragma once
 // Minimal test helpers: CHECK macros that count failures, so each test file
 // is a plain executable returning non-zero on failure (run by ctest).
+//
+// A test that cannot run here calls skip(): it is named in the output, and
+// ctest reports the executable as skipped. With FV_TEST_NO_SKIPS set, as in
+// CI, a skipped test fails.
 
 #include <cmath>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <string>
@@ -19,12 +24,41 @@ inline void fail(const char* file, int line, const std::string& what) {
     std::cerr << file << ":" << line << ": FAILED: " << what << "\n";
 }
 
+/// What an executable returns if nothing failed but tests were skipped
+/// (ctest's SKIP_RETURN_CODE, tests/CMakeLists.txt).
+constexpr int kSkipped = 77;
+
+inline int& skipCount() {
+    static int count = 0;
+    return count;
+}
+
+struct Skip {
+    std::string why;
+};
+
+/// Leaves the test, which cannot run here (or no further).
+[[noreturn]] inline void skip(const std::string& why) { throw Skip{why}; }
+
+inline bool skipsFail() {
+    const char* set = std::getenv("FV_TEST_NO_SKIPS");
+    return set && *set && std::string(set) != "0";
+}
+
 /// Runs one test function, catching exceptions as failures.
 template <typename Fn>
 void run(const char* name, Fn&& fn) {
     const int before = failureCount();
     try {
         fn();
+    } catch (const Skip& s) {
+        if (skipsFail()) {
+            fail(name, 0, "skipped, with FV_TEST_NO_SKIPS set: " + s.why);
+        } else if (failureCount() == before) {
+            ++skipCount();
+            std::cout << "[skip] " << name << ": " << s.why << "\n";
+            return;
+        }
     } catch (const std::exception& e) {
         fail(name, 0, std::string("unexpected exception: ") + e.what());
     }
@@ -32,6 +66,10 @@ void run(const char* name, Fn&& fn) {
 }
 
 inline int report() {
+    if (failureCount() == 0 && skipCount() > 0) {
+        std::cout << skipCount() << " test(s) skipped, the others passed\n";
+        return kSkipped;
+    }
     if (failureCount() == 0) {
         std::cout << "all tests passed\n";
         return 0;

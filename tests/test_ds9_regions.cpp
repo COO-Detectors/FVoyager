@@ -266,7 +266,7 @@ std::shared_ptr<const Wcs> skyWcs(const char* system, bool flipped) {
 }
 
 void testSky() {
-    if (!Wcs::available()) return;
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     const FrameWorld world = FrameWorld::fromHeader(skyWcs("ICRS", false), Affine2D{}, "test");
     FV_CHECK(world.wcs() && world.wcs()->celestialSystem() == "icrs");
     FV_CHECK(!ds9SkyUnavailable(&world).has_value());

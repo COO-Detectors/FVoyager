@@ -58,13 +58,12 @@ void testCards() {
 }
 
 void testWithoutWcslib() {
-    if (Wcs::available()) return;
     FV_CHECK(Wcs::alternates(focalPlane()).empty());
     FV_CHECK_THROWS(Wcs::fromHeader(focalPlane()), WcsError);
 }
 
 void testLinear() {
-    if (!Wcs::available()) return;
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     const Metadata h = focalPlane();
     FV_CHECK(Wcs::alternates(h) == std::vector<char>{' '});
     const Wcs w = Wcs::fromHeader(h);
@@ -107,7 +106,7 @@ void testLinear() {
 }
 
 void testAlternate() {
-    if (!Wcs::available()) return;
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     Metadata h = focalPlane();
     for (const auto& [key, value] : std::initializer_list<std::pair<const char*, const char*>>{
              {"WCSNAMEA", "detector"},
@@ -130,7 +129,7 @@ void testAlternate() {
 }
 
 void testSky() {
-    if (!Wcs::available()) return;
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     const Metadata h = header({{"NAXIS", "2"},
                                {"NAXIS1", "101"},
                                {"NAXIS2", "101"},
@@ -167,7 +166,7 @@ void testSky() {
 }
 
 void testCube() {
-    if (!Wcs::available()) return;
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     Metadata h = focalPlane();
     h.append({"NAXIS3", "5", ""});
     h.append({"CTYPE3", "TIME", ""});
@@ -193,8 +192,10 @@ void testBad() {
     const Metadata plain = header({{"NAXIS", "2"}, {"NAXIS1", "10"}, {"NAXIS2", "10"}});
     FV_CHECK(Wcs::alternates(plain).empty());
     FV_CHECK_THROWS(Wcs::fromHeader(plain), WcsError);
-    if (!Wcs::available()) return;
+}
 
+void testSingular() {
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     // A singular matrix: refused with wcslib's reason.
     const Metadata singular = header({{"NAXIS", "2"},
                                       {"CTYPE1", "RA---TAN"},
@@ -238,11 +239,12 @@ void testBad() {
 
 int main() {
     test::run("header cards", testCards);
-    test::run("without wcslib", testWithoutWcslib);
+    if (!Wcs::available()) test::run("without wcslib", testWithoutWcslib);
     test::run("linear focal plane in mm", testLinear);
     test::run("alternate description", testAlternate);
     test::run("TAN sky projection", testSky);
     test::run("cube with a time axis", testCube);
-    test::run("no WCS and a singular matrix", testBad);
+    test::run("no WCS", testBad);
+    test::run("a singular matrix, and a missing one", testSingular);
     return test::report();
 }

@@ -305,10 +305,18 @@ if(FV_BUILD_VIEWER)
 
   # The bundled plugins load and initialise (needs a Qt platform: offscreen).
   if(FV_BUILD_PLUGINS)
+    # Every one of them, in the list's order (by name): each is a folder of plugins/.
+    get_property(_fv_plugins DIRECTORY "${PROJECT_SOURCE_DIR}/plugins" PROPERTY SUBDIRECTORIES)
+    if(NOT _fv_plugins)
+      message(FATAL_ERROR "tests: no plugins to look for (plugins/ must be added before tests/)")
+    endif()
+    list(TRANSFORM _fv_plugins REPLACE ".*/" "loaded ")
+    list(SORT _fv_plugins)
+    list(JOIN _fv_plugins " [^\n]*\n" _fv_all_loaded)
     add_test(NAME app.plugins COMMAND fvoyager --list-plugins)
     set_tests_properties(app.plugins PROPERTIES
       ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-      PASS_REGULAR_EXPRESSION "loaded cutline.*\nloaded histogram"
+      PASS_REGULAR_EXPRESSION "${_fv_all_loaded}"
       FAIL_REGULAR_EXPRESSION "FAILED")
   endif()
 endif()
@@ -343,3 +351,8 @@ add_test(NAME core.config COMMAND test_config)
 add_executable(test_file_pixels test_file_pixels.cpp testing.h)
 target_link_libraries(test_file_pixels PRIVATE fv::core fv::cfitsio fv::hdf5 fv::warnings)
 add_test(NAME core.file_pixels COMMAND test_file_pixels)
+
+# What a test executable returns if it skipped some of its tests (testing.h):
+# ctest then names it as skipped.
+get_property(_fv_tests DIRECTORY PROPERTY TESTS)
+set_tests_properties(${_fv_tests} PROPERTIES SKIP_RETURN_CODE 77)

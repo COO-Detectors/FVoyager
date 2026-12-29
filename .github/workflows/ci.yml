@@ -12,6 +12,9 @@ concurrency:
   # the slow macOS job gets a result there.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  FV_TEST_NO_SKIPS: 1   # a C++ test that cannot run fails (tests/testing.h)
+
 jobs:
   # The Conan dependencies of the Windows and macOS jobs (and of the
   # portable server), built and published only when they change; the
@@ -31,7 +34,7 @@ jobs:
       - name: Install dependencies
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git tar gzip cmake ninja-build gcc-c++ pkgconf-pkg-config \
+            git tar gzip cmake ninja-build gcc-c++ pkgconf-pkg-config glibc-langpack-de \
             qt6-qtbase-devel qwt-qt6-devel \
             cfitsio-devel libcurl-devel hdf5-devel wcslib-devel tomlplusplus-devel ceres-solver-devel \
             zeromq-devel cppzmq-devel \
@@ -45,8 +48,13 @@ jobs:
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # With crash reports that go to this computer only, for the test
+      # reporting.crashes (docs/BUILDING.md, "Crash reports").
       - name: Configure
-        run: cmake --preset linux-release
+        run: >
+          cmake --preset linux-release
+          -DFV_SENTRY_DSN_VIEWER=http://viewer@127.0.0.1:8797/1
+          -DFV_SENTRY_DSN_SERVER=http://server@127.0.0.1:8797/2
 
       - name: Build
         run: cmake --build --preset linux-release
@@ -54,7 +62,9 @@ jobs:
       - name: Test
         env:
           QT_QPA_PLATFORM: offscreen   # no display in the container
-        run: ctest --preset linux-release
+        run: |
+          ctest --preset linux-release -N | grep -F reporting.crashes   # only there with these DSNs
+          ctest --preset linux-release
 
       # The client tests start the test server just built; name it, so that a
       # missing server fails here instead of skipping the tests.
@@ -75,7 +85,7 @@ jobs:
       - name: Install dependencies
         run: |
           dnf -y install --setopt=install_weak_deps=False \
-            git tar gzip cmake ninja-build gcc-c++ pkgconf-pkg-config \
+            git tar gzip cmake ninja-build gcc-c++ pkgconf-pkg-config glibc-langpack-de \
             libasan libubsan clang-tools-extra abi-compliance-checker abi-dumper \
             qt6-qtbase-devel qwt-qt6-devel \
             cfitsio-devel libcurl-devel hdf5-devel wcslib-devel tomlplusplus-devel ceres-solver-devel \

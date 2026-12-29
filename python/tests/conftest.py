@@ -20,6 +20,8 @@ EXE = "fvoyager-test-server" + (".exe" if sys.platform == "win32" else "")
 def _find_server():
     env = os.environ.get("FVOYAGER_TEST_SERVER")
     if env:
+        if not Path(env).exists():   # named, so expected: not a reason to skip
+            pytest.fail(f"FVOYAGER_TEST_SERVER is {env}, which does not exist")
         return Path(env)
     candidates = sorted((ROOT / "build").glob(f"**/{EXE}"), key=lambda p: p.stat().st_mtime, reverse=True)
     return candidates[0] if candidates else None
