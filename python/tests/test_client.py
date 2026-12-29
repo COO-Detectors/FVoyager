@@ -788,7 +788,8 @@ def test_table_from_reply():
     empty = fv.Table._from_reply({**reply, "start": 4, "stop": 4, "strings": {"NAME": []},
                                   "lists": {"VLA": [], "C": []}, "masked": []}, {})
     assert empty["VEC"].shape == (0, 2, 3) and empty["ID"].dtype == np.int64
-    assert t.source == "" and fv.Table._from_reply({**reply, "source": "cosmics:events"}, arrays).source == "cosmics:events"
+    assert t.source == ""
+    assert fv.Table._from_reply({**reply, "source": "cosmics:events"}, arrays).source == "cosmics:events"
 
 
 def test_table_requests(viewer, monkeypatch):
