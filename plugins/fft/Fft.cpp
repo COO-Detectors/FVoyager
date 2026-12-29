@@ -281,14 +281,17 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings settings, QWidget*
         });
 
     const auto onImageData = [this](int delay) {
+        noteImage();
         if (sourceIsImage() && !windowShowsOwnTarget()) invalidate(delay);
     };
     connect(&host_, &fv::ui::PluginHost::dataChanged, this, [onImageData] { onImageData(kDataDelayMs); });
     connect(&host_, &fv::ui::PluginHost::viewChanged, this, [this, onImageData] {
+        noteImage();
         if (settings_.source == "view") onImageData(kViewDelayMs);
     });
     connect(&host_, &fv::ui::PluginHost::roisChanged, this, [this, onImageData] {
         refreshSources();
+        noteImage();
         if (!roiName(settings_.source).isEmpty()) onImageData(kDataDelayMs);
     });
     connect(&host_, &fv::ui::PluginHost::seriesListChanged, this, &Panel::refreshSources);
@@ -337,6 +340,11 @@ bool Panel::windowShowsOwnTarget() const {
         for (const QString& c : components(f))
             if (shown == QStringLiteral("fft.") + c) return true;
     return false;
+}
+
+void Panel::noteImage() {
+    if (!windowShowsOwnTarget())
+        image_ = {host_.frame(), host_.plane(), host_.displayName(), host_.rois(), host_.viewRect()};
 }
 
 void Panel::showEvent(QShowEvent* event) {
@@ -477,6 +485,7 @@ void Panel::invalidate(int delayMs) {
 void Panel::recompute(bool wait) {
     dirty_ = false;
     timer_->stop();
+    noteImage();
     Result r;
     r.source = settings_.source;
     if (isSpectral(settings_.form)) r.spec = spectralSpec();
@@ -485,30 +494,25 @@ void Panel::recompute(bool wait) {
             r.twoD = true;
             std::optional<fv::Region> area;
             if (settings_.source == "view") {
-                const QRectF v = host_.viewRect();
+                const QRectF& v = image_.view;
                 area = fv::Region{};
                 area->xMin = v.left();
                 area->xMax = v.right();
                 area->yMin = v.top();
                 area->yMax = v.bottom();
-                r.title = tr("the visible area of %1").arg(host_.displayName());
+                r.title = tr("the visible area of %1").arg(image_.name);
             } else if (const QString roi = roiName(settings_.source); !roi.isEmpty()) {
-                for (const fv::Region& region : host_.rois())
+                for (const fv::Region& region : image_.rois)
                     if (QString::fromStdString(region.name) == roi) area = region;
                 if (!area) throw fv::InvalidInput(tr("no ROI named \"%1\"").arg(roi).toStdString());
-                r.title = tr("ROI %1 of %2").arg(roi, host_.displayName());
+                r.title = tr("ROI %1 of %2").arg(roi, image_.name);
             } else {
-                r.title = host_.displayName();
+                r.title = image_.name;
             }
             if (r.title.isEmpty() || r.title.endsWith(QStringLiteral(" of "))) r.title += tr("the image");
-            if (windowShowsOwnTarget()) {   // keep what we have: the "image" is our own output
-                task_->cancel();
-                result_.error.clear();
-                return;
-            }
-            if (host_.frame().empty()) throw fv::InvalidInput(tr("no image").toStdString());
+            if (image_.frame.empty()) throw fv::InvalidInput(tr("no image").toStdString());
             // Copies only (a document's pixels do not change): it can run on a worker thread.
-            const auto transform = [frame = host_.frame(), plane = host_.plane(), area,
+            const auto transform = [frame = image_.frame, plane = image_.plane, area,
                                     options = fv::FftOptions{settings_.subtractMean, settings_.window}](Result& out) {
                 try {
                     if (out.spec) {
@@ -530,8 +534,8 @@ void Panel::recompute(bool wait) {
                 }
             };
             // Large ones too: averages take seconds over a whole detector.
-            const fv::PixelRect box = fv::rasterPixels(host_.frame(), area);
-            if (!wait && (fv::frameServer(host_.frame()) || (r.spec && box.width() * box.height() > kInWindow))) {
+            const fv::PixelRect box = fv::rasterPixels(image_.frame, area);
+            if (!wait && (fv::frameServer(image_.frame) || (r.spec && box.width() * box.height() > kInWindow))) {
                 info_->setText(r.spec ? tr("Computing…") : tr("Fetching the pixels…"));
                 task_->run([this, r, transform]() mutable -> std::function<void()> {
                     transform(r);
@@ -638,12 +642,9 @@ void Panel::showImages() {
     if (r.spec) {
         const fv::SpectralEstimate& e = r.estimate;
         const QString area = tr("%1 of %2: %3 × %4 px from (%5, %6), %7 with data")
-                                 .arg(r.spec->quantity == fv::SpectralQuantity::Psd ? tr("PSD") : tr("Autocorrelation"), r.title)
-                                 .arg(e.width)
-                                 .arg(e.height)
-                                 .arg(e.x0)
-                                 .arg(e.y0)
-                                 .arg(e.valid);
+                                 .arg(r.spec->quantity == fv::SpectralQuantity::Psd ? tr("PSD") : tr("Autocorrelation"),
+                                      r.title, QString::number(e.width), QString::number(e.height), QString::number(e.x0),
+                                      QString::number(e.y0), QString::number(e.valid));
         const QString axes = r.spec->quantity == fv::SpectralQuantity::Psd
                                  ? tr(". Zero frequency at pixel (%1, %2); one pixel = 1/%3 by 1/%4 cycles per image pixel. "
                                       "Data units² per (cycle/pixel)²; the mean over the image, %5, is %6.")
@@ -663,18 +664,13 @@ void Panel::showImages() {
     }
     info_->setText(tr("FFT of %1: %2 × %3 px from (%4, %5), %6 with data%7%8. Zero frequency at pixel "
                       "(%9, %10); one pixel = 1/%2 by 1/%3 cycles per image pixel.")
-                       .arg(r.title)
-                       .arg(w)
-                       .arg(h)
-                       .arg(r.x0)
-                       .arg(r.y0)
-                       .arg(r.valid)
-                       .arg(r.valid < w * h ? tr(" (gaps filled with the mean)") : QString())
-                       .arg(settings_.window != fv::FftWindow::None
+                       .arg(r.title, QString::number(w), QString::number(h), QString::number(r.x0),
+                            QString::number(r.y0), QString::number(r.valid),
+                            r.valid < w * h ? tr(" (gaps filled with the mean)") : QString(),
+                            settings_.window != fv::FftWindow::None
                                 ? tr(", %1 window").arg(QString::fromUtf8(fv::fftWindowName(settings_.window)))
-                                : QString())
-                       .arg(w / 2)
-                       .arg(h / 2));
+                                : QString(),
+                            QString::number(w / 2), QString::number(h / 2)));
 }
 
 void Panel::showCurves() {
@@ -732,19 +728,16 @@ void Panel::showCurves() {
         info_->setText((lags ? tr("Autocorrelation of %1: samples %2 apart%3. The autocovariance at lag 0 is %4, %5.")
                              : tr("PSD of %1: samples %2 apart%3. Two-sided, per cycle per unit; over all frequencies it "
                                   "sums to %4, %5."))
-                           .arg(r.title)
-                           .arg(r.spacing, 0, 'g', 6)
-                           .arg(methodText(*r.spec, r.spectral.segments, tr("%1 samples").arg(n)))
-                           .arg(lags ? r.spectral.values[n / 2] : variance, 0, 'g', 5)
-                           .arg(varianceText(*r.spec)));
+                           .arg(r.title, QString::number(r.spacing, 'g', 6),
+                                methodText(*r.spec, r.spectral.segments, tr("%1 samples").arg(n)),
+                                QString::number(lags ? r.spectral.values[n / 2] : variance, 'g', 5),
+                                varianceText(*r.spec)));
         return;
     }
     info_->setText(tr("FFT of %1: %2 samples %3 apart; frequency step %4.%5")
-                       .arg(r.title)
-                       .arg(n)
-                       .arg(r.spacing, 0, 'g', 6)
-                       .arg(1.0 / (double(n) * r.spacing), 0, 'g', 6)
-                       .arg(settings_.window != fv::FftWindow::None
+                       .arg(r.title, QString::number(n), QString::number(r.spacing, 'g', 6),
+                            QString::number(1.0 / (double(n) * r.spacing), 'g', 6),
+                            settings_.window != fv::FftWindow::None
                                 ? tr(" %1 window.").arg(QString::fromUtf8(fv::fftWindowName(settings_.window)))
                                 : QString()));
 }

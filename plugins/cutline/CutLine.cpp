@@ -1004,16 +1004,11 @@ void Panel::updatePlot() {
     std::size_t valid = 0;
     for (std::uint32_t c : profile.count) valid += c > 0 ? 1 : 0;
     QString text = tr("%1: (%2, %3) → (%4, %5), length %6 px, %7 samples (%8 with data), width %9 px (%10)")
-                       .arg(partName(*l, copy))
-                       .arg(p0.x())
-                       .arg(p0.y())
-                       .arg(p1.x())
-                       .arg(p1.y())
-                       .arg(std::hypot(p1.x() - p0.x(), p1.y() - p0.y()), 0, 'f', 1)
-                       .arg(profile.value.size())
-                       .arg(valid)
-                       .arg(l->width)
-                       .arg(reduceName(l->reduce));
+                       .arg(partName(*l, copy), QString::number(p0.x()), QString::number(p0.y()),
+                            QString::number(p1.x()), QString::number(p1.y()),
+                            QString::number(std::hypot(p1.x() - p0.x(), p1.y() - p0.y()), 'f', 1),
+                            QString::number(profile.value.size()), QString::number(valid), QString::number(l->width),
+                            reduceName(l->reduce));
     if (copy ? copy->closed : l->closed) text += tr("; its target is closed: this is its last profile");
     const auto repeated = std::count_if(l->copies.begin(), l->copies.end(), [&](const Copy& c) {
         return c.layer && (l->targets.empty() || c.target == l->target);
@@ -1132,7 +1127,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         for (const CutLine& l : model_.lines()) {
             QJsonArray copies;
             for (const Copy& c : l.copies) {
-                const std::string n = QStringLiteral("%1.copy%2").arg(l.name).arg(copies.size()).toStdString();
+                const std::string n = QStringLiteral("%1.copy%2").arg(l.name, QString::number(copies.size())).toStdString();
                 addArray(result, n + ".distance", c.profile.distance);
                 addArray(result, n + ".value", c.profile.value);
                 addArray(result, n + ".x", c.profile.x);

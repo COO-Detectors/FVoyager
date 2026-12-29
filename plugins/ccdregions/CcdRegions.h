@@ -84,7 +84,8 @@ private:
     /// when the entry on screen changes (PluginHost::shownEntryChanged).
     void recall();
     /// `params` (JSON as for the remote API) applied to `base`; throws RemoteError.
-    Settings parse(const QJsonObject& params, Settings base) const;
+    /// `leastSize`: the fewest columns and rows (0, not set, in the plugin's own).
+    Settings parse(const QJsonObject& params, Settings base, long long leastSize = 1) const;
     static QJsonObject settingsJson(const Settings& settings);
     /// Where the shown file's settings are kept: the File scope, but the
     /// Entry scope on a target made from an entry (an Archon split: its

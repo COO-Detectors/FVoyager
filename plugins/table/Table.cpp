@@ -234,10 +234,10 @@ bool Panel::showEntry(int entry) {
     }
     entry_ = entry;
     model_->setReader(reader);
-    QString title = QStringLiteral("<b>%1</b> — %L2 rows × %3 columns")
-                        .arg(QString::fromStdString(reader->title()).toHtmlEscaped())
+    QString title = QStringLiteral("<b>%3</b> — %L1 rows × %2 columns")
                         .arg(static_cast<qint64>(reader->rowCount()))
-                        .arg(reader->columns().size());
+                        .arg(reader->columns().size())
+                        .arg(QString::fromStdString(reader->title()).toHtmlEscaped());
     if (model_->truncated()) title += tr(" (the first %L1 rows shown)").arg(model_->rowCount());
     title_->setText(title);
 
@@ -246,8 +246,8 @@ bool Panel::showEntry(int entry) {
     goTo_->setRange(first, first + std::max(model_->rowCount() - 1, 0));
     goTo_->setValue(first);
     for (QWidget* w : std::initializer_list<QWidget*>{filter_, goTo_, plotButton_, copyButton_, exportButton_}) w->setEnabled(true);
-    applyFilter();   // keeps the filter across tables
     info_->clear();
+    applyFilter();   // keeps the filter across tables, and says so
     if (seriesColumn_) {
         seriesColumn_.reset();
         host_.setSeriesMade(kSeriesId, false);
@@ -487,6 +487,7 @@ void Panel::exportCsv() {
         QMessageBox::warning(this, tr("Export Table"), tr("Reading the table failed: %1").arg(QString::fromLocal8Bit(e.what())));
     }
     progress.setValue(1000);
+    out.flush();   // or a full disk shows only when the file is closed
     if (out.status() != QTextStream::Ok || !file.flush())
         QMessageBox::warning(this, tr("Export Table"), tr("Cannot write %1: %2").arg(path, file.errorString()));
 }
