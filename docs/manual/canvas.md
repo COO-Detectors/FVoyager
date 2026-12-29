@@ -35,6 +35,21 @@ In the last two, the status bar shows the values while you drag, Shift makes the
 drag finer, Esc puts the colours back, and a right double-click resets them
 (contrast 1 and bias 0.5, or auto levels).
 
+## Pixel values
+
+View ▸ *Pixel Values* writes each pixel's value on it once you have zoomed in far
+enough, like ds9's pixel table but on the image itself. Thin lines between the
+pixels appear first, then the numbers, as soon as every one in view fits its pixel.
+
+- **The values** are the image's own, as in the status bar, whatever the levels and
+  colours. Whole numbers are written in full. Others are rounded, to more digits the
+  further you zoom in. *–* marks a pixel without a value (NaN or blank).
+- If the lines are there but no numbers, one of them is too long: zoom in further.
+- Exported images have them too, as part of the *Overlays*.
+
+The choice applies to all views and is kept between runs. From Python:
+`viewer.show_pixel_values()`, and `viewer.show_pixel_values(False)` to turn it off.
+
 ## Downsampling
 
 Zoomed out, one screen pixel stands for many image pixels. View ▸
@@ -106,7 +121,7 @@ guide).
 - **File:** opening files (Open, Open Mosaic, Open as Targets, Add Files
   as Layers, Open Whole Exposure), Connect to Server, *Export* (the image
   as a file or to the clipboard), Settings.
-- **View:** Zoom to Fit, *Axes*, Keep View and its parts, *Panels* (every
+- **View:** Zoom to Fit, *Axes*, [Pixel Values](#pixel-values), Keep View and its parts, *Panels* (every
   panel, grouped: image, regions, data, analysis, devices; and folding
   the dock areas), *Diagnostics*.
 - **Image:** what is shown: the mosaic and the HDUs, Swap with Previous,

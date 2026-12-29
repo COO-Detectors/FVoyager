@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <qwt_plot_item.h>
+#include <qwt_scale_map.h>
 
 namespace fv::ui {
 
@@ -75,7 +76,11 @@ public:
     static void setUsePyramid(bool use);
     static bool usePyramid();
 
+    /// Frame coordinates -> canvas pixels, for linear scales.
+    static QTransform frameToScreen(const QwtScaleMap& xMap, const QwtScaleMap& yMap);
+
 private:
+    friend class PixelValuesItem;   // writes the values of the pixels drawn
     QRectF clipRect() const;
     /// The coloured tile, if the source has it ready.
     std::optional<QImage> tileImage(const fv::TileIndex& index) const;

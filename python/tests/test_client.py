@@ -722,6 +722,14 @@ def test_export_image(viewer, tmp_path):
         viewer.export_image(path, format="rgba")
 
 
+def test_show_pixel_values(viewer, monkeypatch):
+    sent = []
+    monkeypatch.setattr(viewer, "_call_plugin", lambda *args, **kwargs: sent.append(args) or ({}, {}))
+    viewer.show_pixel_values()
+    viewer.show_pixel_values(False)
+    assert sent == [("canvas", "pixel_values", {"show": True}), ("canvas", "pixel_values", {"show": False})]
+
+
 def test_fft(viewer):
     s = viewer.fft(source="histogram")
     assert isinstance(s, fv.Spectrum)

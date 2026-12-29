@@ -17,13 +17,6 @@ namespace fv::ui {
 
 namespace {
 
-/// Frame (data) -> canvas pixels for linear scales.
-QTransform frameToScreen(const QwtScaleMap& xMap, const QwtScaleMap& yMap) {
-    const double sx = (xMap.p2() - xMap.p1()) / (xMap.s2() - xMap.s1());
-    const double sy = (yMap.p2() - yMap.p1()) / (yMap.s2() - yMap.s1());
-    return QTransform(sx, 0.0, 0.0, sy, xMap.p1() - xMap.s1() * sx, yMap.p1() - yMap.s1() * sy);
-}
-
 /// A coloured tile in the shared cache.
 struct TileKey {
     quint64 item;
@@ -47,6 +40,12 @@ bool showTileOutlines = false;
 bool usePyramidLevels = true;
 
 } // namespace
+
+QTransform ImageLayerItem::frameToScreen(const QwtScaleMap& xMap, const QwtScaleMap& yMap) {
+    const double sx = (xMap.p2() - xMap.p1()) / (xMap.s2() - xMap.s1());
+    const double sy = (yMap.p2() - yMap.p1()) / (yMap.s2() - yMap.s1());
+    return QTransform(sx, 0.0, 0.0, sy, xMap.p1() - xMap.s1() * sx, yMap.p1() - yMap.s1() * sy);
+}
 
 ImageLayerItem::ImageLayerItem() : QwtPlotItem(QStringLiteral("image")), serial_(nextSerial++) {
     setItemAttribute(QwtPlotItem::AutoScale, true);
