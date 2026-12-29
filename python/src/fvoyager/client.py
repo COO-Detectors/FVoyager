@@ -1802,6 +1802,7 @@ class Viewer:
         self._event_thread: Optional[threading.Thread] = None
         self._stop_events = threading.Event()
         self._closed = False
+        self._closed_by_callback = False
 
     # --- lifecycle ------------------------------------------------------------
 
@@ -1810,8 +1811,14 @@ class Viewer:
             return
         self._closed = True
         self._stop_events.set()
+        if self._event_thread is threading.current_thread():
+            self._closed_by_callback = True   # the event loop disconnects, once its own socket is closed
+            return
         if self._event_thread is not None:
             self._event_thread.join(timeout=2.0)
+        self._disconnect()
+
+    def _disconnect(self) -> None:
         with self._lock:
             self._dealer.close(0)
             if self._push is not None:
@@ -2881,6 +2888,8 @@ class Viewer:
                             traceback.print_exc()
         finally:
             sub.close(0)
+            if self._closed_by_callback:
+                self._disconnect()
 
 
 class Target:
@@ -3646,6 +3655,8 @@ class Roi:
         if plane is not None:
             request.get_roi_data.plane = _plane(plane)
         reply, frames = self.target.viewer._call(request)
+        if len(frames) != len(reply.data.arrays):
+            raise ReplyFormatError("reply has a different number of headers and buffers")
         out = [arrays.decode(h, f.buffer) for h, f in zip(reply.data.arrays, frames)]
         if origin == "upper":
             for l in out:
@@ -3791,13 +3802,12 @@ def connect(
         tunnel = SshTunnel(ssh, info)
         try:
             viewer = Viewer(tunnel.local_info, timeout=timeout, _tunnel=tunnel)
-            viewer.hello()
         except BaseException:
             tunnel.close()
             raise
-        return viewer
-    info = choose_viewer(list_viewers(Path(runtime_dir) if runtime_dir else None), name)
-    viewer = Viewer(info, timeout=timeout)
+    else:
+        info = choose_viewer(list_viewers(Path(runtime_dir) if runtime_dir else None), name)
+        viewer = Viewer(info, timeout=timeout)
     try:
         hello = viewer.hello()
     except BaseException:
