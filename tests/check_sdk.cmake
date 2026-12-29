@@ -15,6 +15,8 @@ function(run what)
 endfunction()
 
 file(REMOVE_RECURSE "${WORK}")
+# Not the plugins of whoever runs this (Windows takes no notice of it).
+set(ENV{XDG_DATA_HOME} "${WORK}/data")
 set(prefix "${WORK}/installed")
 
 # A plain install has no SDK in it: the packages are made from one.
@@ -60,7 +62,8 @@ run("Configuring the example plugin"
   "${CMAKE_COMMAND}" -C "${WORK}/cache.cmake" -S "${WORK}/plugin" -B "${WORK}/build" -G "${GENERATOR}" ${options})
 run("Building the example plugin" "${CMAKE_COMMAND}" --build "${WORK}/build" --config "${CONFIG}")
 
-# Loaded from its build folder, and once installed, without being told where.
+# Loaded from its build folder; and once installed, for the user alone or with
+# the viewer, without being told where.
 set(viewer "${prefix}/${BINDIR}/fvoyager")
 set(plugins "${WORK}/build/plugins")
 if(EXISTS "${plugins}/${CONFIG}")   # Visual Studio
@@ -69,6 +72,19 @@ endif()
 run("Loading the example plugin" "${CMAKE_COMMAND}" -E env "FV_PLUGIN_PATH=${plugins}" "${viewer}" --list-plugins)
 if(NOT output MATCHES "loaded example ")
   message(FATAL_ERROR "The viewer did not load the example plugin:\n${output}")
+endif()
+if(NOT CMAKE_HOST_WIN32)   # there it would go to the real folder of whoever runs this
+  run("Configuring the example plugin for the user"
+    "${CMAKE_COMMAND}" -DFV_PLUGIN_FOR_USER=ON "${WORK}/build")
+  run("Installing the example plugin for the user"
+    "${CMAKE_COMMAND}" --install "${WORK}/build" --config "${CONFIG}" --prefix "${WORK}/unused")
+  run("Loading the user's example plugin"
+    "${CMAKE_COMMAND}" -E env --unset=FV_PLUGIN_PATH "${viewer}" --list-plugins)
+  if(NOT output MATCHES "loaded example [^\n]*/data/FVoyager/FVoyager/plugins/")
+    message(FATAL_ERROR "The viewer did not find the user's example plugin:\n${output}")
+  endif()
+  file(REMOVE_RECURSE "${WORK}/data")
+  run("Configuring the example plugin" "${CMAKE_COMMAND}" -DFV_PLUGIN_FOR_USER=OFF "${WORK}/build")
 endif()
 run("Installing the example plugin"
   "${CMAKE_COMMAND}" --install "${WORK}/build" --config "${CONFIG}" --prefix "${prefix}")

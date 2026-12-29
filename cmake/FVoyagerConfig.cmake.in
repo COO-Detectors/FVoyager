@@ -5,7 +5,8 @@
 #   fv_add_plugin()                 builds a plugin (FVoyagerPlugin.cmake)
 #   FVoyager_FULL_VERSION           the version, e.g. 0.1.0.post3+gabc1234
 #   FV_PLUGIN_INSTALL_DIR           where this FVoyager looks for plugins,
-#                                   relative to its prefix
+#                                   relative to its prefix; with the option
+#                                   FV_PLUGIN_FOR_USER, the user's own folder
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
@@ -58,7 +59,21 @@ include("${CMAKE_CURRENT_LIST_DIR}/FVoyagerTargets.cmake")
 if(NOT DEFINED FV_PLUGIN_BUILD_DIR)
   set(FV_PLUGIN_BUILD_DIR "${CMAKE_BINARY_DIR}/plugins")
 endif()
+option(FV_PLUGIN_FOR_USER "Install plugins in your own folder, not with FVoyager's" OFF)
 if(NOT DEFINED FV_PLUGIN_INSTALL_DIR)
-  set(FV_PLUGIN_INSTALL_DIR "@FV_PLUGIN_INSTALL_DIR@")
+  if(NOT FV_PLUGIN_FOR_USER)
+    set(FV_PLUGIN_INSTALL_DIR "@FV_PLUGIN_INSTALL_DIR@")
+  else()   # as PluginManager::userDirectory() has it
+    if(WIN32)
+      set(fv_data "$ENV{LOCALAPPDATA}")
+    elseif(APPLE)
+      set(fv_data "$ENV{HOME}/Library/Application Support")
+    elseif(IS_ABSOLUTE "$ENV{XDG_DATA_HOME}")
+      set(fv_data "$ENV{XDG_DATA_HOME}")
+    else()
+      set(fv_data "$ENV{HOME}/.local/share")
+    endif()
+    file(TO_CMAKE_PATH "${fv_data}/FVoyager/FVoyager/plugins" FV_PLUGIN_INSTALL_DIR)
+  endif()
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/FVoyagerPlugin.cmake")

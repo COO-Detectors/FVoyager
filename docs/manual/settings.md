@@ -134,6 +134,7 @@ their usual application-data folder):
 |---|---|---|
 | `colormaps/` | Your own colour maps | Gradient menu ▸ *My Colour Maps* ▸ *Open Colour Map Folder* |
 | `profiles/` | Your own instrument profiles | Image ▸ Profile ▸ *Open Profile Folder* |
+| `plugins/` | [Your own plugins](plugins/index.md) | (create it yourself; Help ▸ *Plugins…* gives its full path) |
 | `views/` | How each file was shown, and plugins' memory of it | (*Forget All* in Settings empties it) |
 
 The settings are in `fvoyager.toml` (above). The window layout, plugins'

@@ -17,7 +17,17 @@ menu items, canvas tools and methods for Python. These ship with FVoyager.
 | [SpaceNavigator](spacenav.md) | Panning and zooming with a 6-DoF mouse |
 
 Help ▸ Plugins… lists the plugins found, their versions and
-any loading errors. Extra plugin directories go in `FV_PLUGIN_PATH`.
+any loading errors.
+
+Plugins of your own go in `~/.local/share/FVoyager/FVoyager/plugins` on Linux
+(*Help ▸ Plugins…* names the folder on other systems), which works with an
+FVoyager that is shared or that you cannot write to. Folders named in
+`FV_PLUGIN_PATH` are searched as well. If two plugins have the same id, one in
+`FV_PLUGIN_PATH` comes before yours, and yours before the bundled one. A plugin
+has to be rebuilt when FVoyager is updated; until then it is left out, and
+the list says why.
+
+A plugin runs with all your rights, so install only those you trust.
 
 ## Zooming the plots
 

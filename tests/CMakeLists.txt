@@ -320,8 +320,9 @@ if(FV_BUILD_VIEWER)
     list(SORT _fv_plugins)
     list(JOIN _fv_plugins " [^\n]*\n" _fv_all_loaded)
     add_test(NAME app.plugins COMMAND fvoyager --list-plugins)
+    # Without the plugins of whoever runs the tests.
     set_tests_properties(app.plugins PROPERTIES
-      ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+      ENVIRONMENT "QT_QPA_PLATFORM=offscreen;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/no-data"
       PASS_REGULAR_EXPRESSION "${_fv_all_loaded}"
       FAIL_REGULAR_EXPRESSION "FAILED")
   endif()

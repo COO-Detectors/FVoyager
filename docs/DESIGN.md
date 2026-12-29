@@ -2179,8 +2179,10 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     version thus runs moc for, and links, every plugin again.
   - *Not covered:* the compiler and its options. Qt itself refuses a plugin
     built with a newer Qt, and on Windows debug against release.
-- **Search path:** `$FV_PLUGIN_PATH` (':'-separated; ';' on Windows), then
-  relative to the executable: the build tree's `../lib/fvoyager/plugins`,
+- **Search path:** `$FV_PLUGIN_PATH` (':'-separated; ';' on Windows), then the
+  user's own folder (2026-12-29; `PluginManager::userDirectory()`, beside
+  their profiles and colour maps, for shared installs), then relative to the
+  executable: the build tree's `../lib/fvoyager/plugins`,
   then the install's `<LIBDIR>/fvoyager/plugins`, `plugins` on Windows.
   The install-relative paths (plugins, profiles, and the RPATHs of the
   executables and plugins) are worked out at configure time from
@@ -3072,9 +3074,11 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   - *Tested* by `sdk.plugin`: installs the build, builds the example and
     `tools/plugin_surface.h` against that alone, and has the installed viewer
     load the example, from `$FV_PLUGIN_PATH` and from its plugins' folder.
-  - *Open:* a folder of the user's own for plugins, as a Flatpak or a system
-    install cannot be written to; an SDK for the packages, which need the same
-    Qt, Qwt and DIPlib as they carry.
+  - *For one user:* `-DFV_PLUGIN_FOR_USER=ON` installs a plugin in the user's
+    own folder.
+  - *Open:* an SDK for the packages, which need the same Qt, Qwt and DIPlib as
+    they carry; one folder per interface, for a home folder shared by
+    computers with different FVoyagers.
 - **Compatibility** (asked for 2026-12-26). From 1.0 on, the source of a
   plugin written for one version compiles with every later one of the same
   major version: the API grows, but nothing in it is removed or changed. This
@@ -5302,8 +5306,8 @@ Steps:
     condition holds). Builds on several views in one window and the
     layer list; rendering would move toward the GPU (OpenGL or QRhi) for
     speed. Exporting the composite follows the rendered-image export.
-- Plugins: tables handed over by plugins; a folder of the user's own for
-  plugins; cut-line drawing/editing from Python. (Saving
+- Plugins: tables handed over by plugins; cut-line drawing/editing from
+  Python. (Saving
   plugin settings between runs: designed in §5, Settings and memory
   between runs.)
 - Image Math (§7, written): fetching whole frames of a server's targets to

@@ -90,7 +90,10 @@ FV_PLUGIN_PATH=$PWD/build/example/plugins ~/fvoyager/bin/fvoyager --list-plugins
 
 Built plugins are in `plugins/` of the build folder (`plugins/Release` with
 Visual Studio). `cmake --install build/example --prefix ~/fvoyager` puts the
-plugin with the bundled ones, and the viewer then finds it by itself.
+plugin with the bundled ones, and the viewer then finds it by itself. For an
+FVoyager you cannot write to, configure the plugin with
+`-DFV_PLUGIN_FOR_USER=ON`: it is then installed in
+[your own folder](../manual/plugins/index.md), whatever the prefix.
 
 Plugins must be built with the same Qt, Qwt, DIPlib and compiler as the viewer.
 `find_package(FVoyager)` stops if it finds another version of DIPlib or Qwt,
@@ -135,7 +138,8 @@ to the plugin API, but not removed or changed. Until 1.0 anything may change.
 
 ## Where plugins are found
 
-`$FV_PLUGIN_PATH` (`:`-separated; `;` on Windows) first, then relative to
+`$FV_PLUGIN_PATH` (`:`-separated; `;` on Windows) first, then the user's own
+folder (`~/.local/share/FVoyager/FVoyager/plugins` on Linux), then relative to
 the executable: `../lib/fvoyager/plugins` (and `../lib64/…`) for the build
 tree and installs, or `plugins` on Windows. The first plugin with a given
 id wins.

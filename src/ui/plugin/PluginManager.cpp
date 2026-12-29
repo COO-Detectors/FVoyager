@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QLibrary>
 #include <QPluginLoader>
+#include <QStandardPaths>
 
 #include <algorithm>
 #include <exception>
@@ -23,7 +24,7 @@ namespace fv::ui {
 
 namespace {
 
-/// A value fv_stamp_plugin() (cmake/FVPlugins.cmake) had moc put in the
+/// A value fv_stamp_plugin() (cmake/FVoyagerPlugin.cmake) had moc put in the
 /// metadata; moc makes an array of it. Empty if there is none.
 QString stamp(const QJsonObject& metaData, const char* key) {
     return metaData.value(QLatin1String(key)).toArray().at(0).toString();
@@ -61,6 +62,8 @@ QStringList PluginManager::defaultSearchPaths() {
     const QChar separator(':');
 #endif
     for (const QString& dir : env.split(separator, Qt::SkipEmptyParts)) candidates << dir;
+    // Before the bundled plugins, so that one's own copy of one can stand in.
+    candidates << userDirectory();
     // Relative to the executable: set at build time (see plugins/CMakeLists.txt).
     const QDir app(executableDir());
     for (const QString& rel : QString::fromUtf8(FV_PLUGIN_RELATIVE_DIRS).split('|', Qt::SkipEmptyParts))
@@ -70,6 +73,11 @@ QStringList PluginManager::defaultSearchPaths() {
         if (QFileInfo(dir).isDir() && !out.contains(QDir(dir).canonicalPath()))
             out << QDir(dir).canonicalPath();
     return out;
+}
+
+QString PluginManager::userDirectory() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
+           QStringLiteral("/FVoyager/FVoyager/plugins");
 }
 
 QString PluginManager::executableDir() {
