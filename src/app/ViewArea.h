@@ -126,7 +126,6 @@ signals:
     void closeRequested(ViewPane* pane);
     /// Views were added, removed, renamed, reordered, detached or attached.
     void viewsChanged();
-    void arrangementChanged();
 
 private:
     friend class ViewPane;

@@ -2014,7 +2014,7 @@ to the image it was drawn on.
 - **Code:** `ViewArea`/`ViewPane` (`src/app/ViewArea.*`, tested in
   `ui.view_area`) arrange `ImageView`s and hold one levels panel stack
   (`ImageView::takeLevelsPanel`). `MainWindow` keeps its members about
-  what is shown (shownKey_, trims_, baseRegions_, …) for the current
+  what is shown (shownKey_, trims_, …) for the current
   view and swaps them with the others' `ViewState` on a switch
   (`MainWindowViews.cpp`: `exchangeViewState`, `viewSwitched`,
   `refreshShownPanels`); signals from views act only for the current one
@@ -2991,7 +2991,7 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     in `QSettings` `imageMath/recipes` and `imageMath/history`, Save,
     Delete, History, Function Reference as a non-modal dialog built from
     `math::functions()`). Its `Host` gives the resolver, the images, a
-    free name and the run (`RemoteController::math`), so it is tested
+    free name and the run (`RemoteController::startMath`), so it is tested
     without a window. The dock sits in the bottom area with ROIs, Tools ▸
     *Image Math* and View, Ctrl+Shift+M. Tests: `ui.expression_edit` and
     `ui.image_math_panel`, offscreen with synthetic keys. Manual page:
@@ -4605,8 +4605,7 @@ Steps:
   polls events every 200 ms. An updated target refetches its geometry
   (coalesced, 100 ms) and its tiles as they are drawn; a removed one closes
   its mirror. When the fetcher times out, the Servers dock marks
-  a server "(not answering)" until requests work again, or
-  "(disconnected)" when ssh exits. Listing and connecting run as a
+  a server "(not answering)" until requests work again. Listing and connecting run as a
   `ServerJob` (the window stays responsive; the server shows as
   "(connecting…)"; deleting the job cancels it and stops its ssh). Connect to Server remembers ten hosts.
 - Checked in the GUI against `fvoyager-test-server` on this computer: an

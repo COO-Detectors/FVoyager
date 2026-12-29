@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace fv::ui {
@@ -22,7 +23,7 @@ namespace {
 constexpr int kLabelPadding = 2;
 constexpr double kMinLabelSize = 24.0;   // screen pixels: smaller outlines get no label
 constexpr double kArrowSize = 9.0;       // screen pixels
-constexpr double kDegree = 3.14159265358979323846 / 180.0;
+constexpr double kDegree = std::numbers::pi / 180.0;
 
 QColor toQColor(fv::Rgba c) {
     return QColor(c.r, c.g, c.b, c.a);
@@ -215,9 +216,8 @@ void RegionOverlayItem::draw(QPainter* painter, const QwtScaleMap& xMap, const Q
 
 std::vector<std::pair<double, double>> RegionOverlayItem::roiHandles(const fv::Region& region) {
     if (region.shape != fv::RegionShape::Circle && region.shape != fv::RegionShape::Ellipse) return {};
-    constexpr double degree = 3.14159265358979323846 / 180.0;
     const double angle = region.shape == fv::RegionShape::Circle ? 0.0 : region.angle;
-    const double c = std::cos(angle * degree), s = std::sin(angle * degree);
+    const double c = std::cos(angle * kDegree), s = std::sin(angle * kDegree);
     const double a = region.rx, b = region.shape == fv::RegionShape::Circle ? region.rx : region.ry;
     return {{region.cx + a * c, region.cy + a * s},
             {region.cx - a * c, region.cy - a * s},

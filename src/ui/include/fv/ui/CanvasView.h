@@ -277,6 +277,7 @@ private:
         MajorAxis,   // an ellipse's x semi-axis end: its length and the angle
         MinorAxis    // an ellipse's y semi-axis end: its length
     };
+    static Qt::CursorShape roiCursor(RoiHandle handle);
     struct RoiHit {
         RoiHandle handle = RoiHandle::None;
         fv::Region roi;
@@ -287,6 +288,8 @@ private:
     /// Name of the ROI whose inside contains a frame point (selected first).
     std::string roiAt(QPointF frame) const;
     void showEditedRoi(const fv::Region& roi);
+    /// Takes away the ROI being drawn.
+    void dropDraftRoi();
     void setSelectedRoi(const std::string& name, bool notify);
     QPointF toFrame(QPointF canvasPos) const;
 
@@ -311,6 +314,8 @@ private:
         QPointF pressFrame;   // data point at press
         QPointF pressPos;     // canvas pixels
     };
+    /// The dragged ROI with the pointer at frame point `p`; not snapped to pixels.
+    static fv::Region draggedRoi(const RoiDrag& drag, QPointF p);
     std::optional<RoiDrag> roiDrag_;
 
     std::vector<ImageLayerItem*> layers_;

@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <utility>
 
@@ -57,15 +58,10 @@ CanvasBackground& currentBackground() {
 
 CanvasBackground ImageView::canvasBackground() { return currentBackground(); }
 
-namespace {
-bool usePyramid = true;
-} // namespace
-
-bool ImageView::pyramidEnabled() { return usePyramid; }
+bool ImageView::pyramidEnabled() { return ImageLayerItem::usePyramid(); }
 
 void ImageView::setPyramidEnabled(bool enabled) {
-    if (enabled == usePyramid) return;
-    usePyramid = enabled;
+    if (enabled == pyramidEnabled()) return;
     ImageLayerItem::setUsePyramid(enabled);
     for (ImageView* v : instances()) {
         if (v->frame_.empty()) continue;
@@ -222,10 +218,6 @@ std::shared_ptr<fv::ImageDocument> ImageView::document() const {
     return frame_.layers().size() == 1 ? frame_.layers().front().document : nullptr;
 }
 
-std::string ImageView::turnKey(const fv::Layer& layer, std::size_t index) {
-    return fv::turnKey(layer, index);
-}
-
 void ImageView::applyTurns(fv::Frame& frame, bool update) {
     std::vector<fv::Affine2D> given;
     for (std::size_t i = 0; i < frame.layers().size(); ++i) {
@@ -237,7 +229,7 @@ void ImageView::applyTurns(fv::Frame& frame, bool update) {
             continue;
         }
         given.push_back(layer.toFrame);
-        if (const auto it = turns_.find(turnKey(layer, i)); it != turns_.end()) fv::orientLayer(layer, it->second);
+        if (const auto it = turns_.find(fv::turnKey(layer, i)); it != turns_.end()) fv::orientLayer(layer, it->second);
     }
     givenToFrame_ = std::move(given);
 }
@@ -248,7 +240,7 @@ void ImageView::orientLayers(const std::vector<std::size_t>& layers, fv::Orienta
     for (std::size_t i : layers) {
         if (i >= frame_.layers().size()) continue;
         fv::Layer& layer = frame_.layers()[i];
-        const std::string key = turnKey(layer, i);
+        const std::string key = fv::turnKey(layer, i);
         const auto it = turns_.find(key);
         const fv::Affine2D total = m * (it != turns_.end() ? it->second : fv::Affine2D{});
         if (total == fv::Affine2D{}) turns_.erase(key);
@@ -256,10 +248,7 @@ void ImageView::orientLayers(const std::vector<std::size_t>& layers, fv::Orienta
         fv::orientLayer(layer, m);
         changed = true;
     }
-    if (!changed) return;
-    updateWorld();
-    render(/*resetView=*/false);
-    emit dataChanged();
+    if (changed) layersMoved();
 }
 
 void ImageView::setTurns(std::map<std::string, fv::Affine2D> turns) {
@@ -270,10 +259,13 @@ void ImageView::setTurns(std::map<std::string, fv::Affine2D> turns) {
         fv::Layer& layer = frame_.layers()[i];
         const fv::Affine2D before = layer.toFrame;
         layer.toFrame = givenToFrame_[i];
-        if (const auto it = turns_.find(turnKey(layer, i)); it != turns_.end()) fv::orientLayer(layer, it->second);
+        if (const auto it = turns_.find(fv::turnKey(layer, i)); it != turns_.end()) fv::orientLayer(layer, it->second);
         changed = changed || layer.toFrame != before;
     }
-    if (!changed) return;
+    if (changed) layersMoved();
+}
+
+void ImageView::layersMoved() {
     updateWorld();
     render(/*resetView=*/false);
     emit dataChanged();
@@ -287,15 +279,12 @@ void ImageView::resetOrientation(const std::vector<std::size_t>& layers) {
     bool changed = false;
     for (std::size_t i : layers) {
         if (i >= frame_.layers().size() || i >= givenToFrame_.size()) continue;
-        turns_.erase(turnKey(frame_.layers()[i], i));
+        turns_.erase(fv::turnKey(frame_.layers()[i], i));
         if (frame_.layers()[i].toFrame == givenToFrame_[i]) continue;
         frame_.layers()[i].toFrame = givenToFrame_[i];
         changed = true;
     }
-    if (!changed) return;
-    updateWorld();
-    render(/*resetView=*/false);
-    emit dataChanged();
+    if (changed) layersMoved();
 }
 
 fv::Affine2D ImageView::layerTurn(std::size_t layer) const {
@@ -394,11 +383,15 @@ void ImageView::updateFrame(fv::Frame frame, bool resetLevels) {
     }
 }
 
-void ImageView::setLevels(fv::Levels levels) {
+void ImageView::setSharedLevels(fv::Levels levels) {
     settings_.levels = levels;
-    autoLevelsPending_ = false;
     lut_->setLevels(levels);
     layerLevels_.assign(views_.size(), levels);
+}
+
+void ImageView::setLevels(fv::Levels levels) {
+    autoLevelsPending_ = false;
+    setSharedLevels(levels);
     if (perLayerLevels_) {
         perLayerLevels_ = false;
         emit perLayerLevelsChanged(false);
@@ -428,9 +421,7 @@ bool ImageView::applyAutoLevelsInside(const fv::Region& rect, const fv::AutoLeve
             if (inside[i].valid() && fv::planeStats(inside[i]).validCount > 0)
                 layerLevels_[i] = fv::autoLevels(inside[i], method);
     } else {
-        settings_.levels = fv::autoLevels(covered, method);
-        lut_->setLevels(settings_.levels);
-        layerLevels_.assign(views_.size(), settings_.levels);
+        setSharedLevels(fv::autoLevels(covered, method));
     }
     stretchedDirty_ = true;
     scheduleRender();
@@ -509,9 +500,7 @@ void ImageView::moveColorDrag(double bias, double contrast) {
     fv::Levels shown;
     if (!perLayerLevels_) {
         shown = fv::contrastBiasLevels(d.shared, settings_.stretch, c, b);
-        settings_.levels = shown;
-        lut_->setLevels(shown);
-        layerLevels_.assign(views_.size(), shown);
+        setSharedLevels(shown);
     } else {
         for (std::size_t i = 0; i < layerLevels_.size() && i < d.layers.size(); ++i)
             if (!d.layer || *d.layer == i) layerLevels_[i] = fv::contrastBiasLevels(d.layers[i], settings_.stretch, c, b);
@@ -649,9 +638,7 @@ void ImageView::showPlane(bool resetView, bool resetLevels) {
 
 void ImageView::computeAutoLevels(const fv::AutoLevels& method) {
     // Shared levels from all visible layers together; per-layer ones from each.
-    settings_.levels = fv::autoLevels(visibleViews(), method);
-    lut_->setLevels(settings_.levels);
-    layerLevels_.assign(views_.size(), settings_.levels);
+    setSharedLevels(fv::autoLevels(visibleViews(), method));
     if (perLayerLevels_) {
         for (std::size_t i = 0; i < views_.size(); ++i)
             if (views_[i].valid()) layerLevels_[i] = fv::autoLevels(views_[i], method);
@@ -717,7 +704,7 @@ std::vector<fv::PlaneView> ImageView::histogramViews() const {
     // Few while layers are still arriving: made again for each batch, they
     // would hold up the window (and the loading ring).
     if (awaited_ > 0) return fv::sampledViews(visibleViews(), kStretchedSamples);
-    return fv::sampledViews(visibleViews(), usePyramid ? kHistogramSamples : 0);   // 0: every pixel
+    return fv::sampledViews(visibleViews(), pyramidEnabled() ? kHistogramSamples : 0);   // 0: every pixel
 }
 
 void ImageView::updateHistogram() {
@@ -770,7 +757,7 @@ void ImageView::updateStretchedHistogram(bool sampled) {
         const double share = static_cast<double>(views_[i].pixelCount()) / static_cast<double>(totalPixels);
         const std::size_t budget =
             sampled      ? std::max<std::size_t>(1, static_cast<std::size_t>(share * kStretchedSamples))
-            : usePyramid ? std::max<std::size_t>(1, static_cast<std::size_t>(share * kHistogramSamples))
+            : pyramidEnabled() ? std::max<std::size_t>(1, static_cast<std::size_t>(share * kHistogramSamples))
                          : 0;   // every pixel
         const fv::Levels levels = perLayerLevels_ ? layerLevels_[i] : settings_.levels;
         sum.add(fv::computeStretchedHistogram(views_[i], levels, settings_.stretch, kStretchedBins, budget));
@@ -904,7 +891,7 @@ CanvasView::ScaleBar ImageView::exportScaleBar(const QRectF& area) const {
         const auto b = world_.toWorld(c.x() + 1.0, c.y(), plane_);
         if (a && b && lon < a->size() && lat < a->size() && lon < b->size() && lat < b->size()) {
             // Haversine: the angle between the two points, in degrees.
-            constexpr double rad = 3.14159265358979323846 / 180.0;
+            constexpr double rad = std::numbers::pi / 180.0;
             const double lat1 = (*a)[lat] * rad, lat2 = (*b)[lat] * rad;
             const double dLat = lat2 - lat1, dLon = ((*b)[lon] - (*a)[lon]) * rad;
             const double h = std::pow(std::sin(dLat / 2.0), 2) +
