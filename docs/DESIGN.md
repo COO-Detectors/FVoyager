@@ -4118,7 +4118,8 @@ For 1.0 (each is described in §12 unless another section is named):
   histogram (written, 2026-12-28); splitting an image into its
   outputs (by a grid or a profile: written, 2026-12-28; not yet tried on
   a real file); fits of y against x by a model or a formula (one series at a
-  time; written, 2026-12-28);
+  time; written, 2026-12-28); histograms of a table column, with the same
+  fits (added 2026-12-29);
   what is left of instrument profiles: the plugin parts and instrument
   plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
   mosaic definitions.
@@ -4128,7 +4129,8 @@ For 1.0 (each is described in §12 unless another section is named):
 - *Viewer:* exporting data from every panel through one dialog; editing
   keyboard shortcuts; the overview panel; image moments; the interface in
   other languages (i18n).
-- *For others to build on:* the plugin SDK as a CMake package; CURVE for
+- *For others to build on:* the plugin SDK as a CMake package, with a way for
+  a plugin to hand over a table (added 2026-12-29); CURVE for
   direct remote connections (§8); the compatibility checks within a major
   version, which start with 1.0.
 
@@ -4779,8 +4781,8 @@ Steps:
     extract them: an event list, a table with one row per hit. Both are
     wanted: cosmic rays are mostly to be masked, but in dark frames they are
     the signal, and Fe-55 hits are always to be measured. It is developed on
-    its own once the plugin SDK is a CMake
-    package, so it is not part of a viewer release. A sketch:
+    its own once the plugin SDK is a CMake package, so it is not part of a
+    viewer release. A sketch:
     - *Two finders, one event list.* Cosmic rays and X-rays need different
       ones: L.A.Cosmic looks for sharp edges and spares what is shaped like
       a star, which an X-ray hit spread over a few pixels can resemble.
@@ -4816,11 +4818,13 @@ Steps:
       row in the Plot panel gives the charge transfer inefficiency; choosing
       single-pixel events only gives the narrowest peaks. Rows and marks on
       the image should select each other.
-    - *Needed from the SDK:* a plugin can hand over images and series but
-      not a table. `fv::TableReader` can be implemented over
-      memory, so what is missing is a way to give one to the Table
-      panel, to the exports and to Python. The histogram and its fits have to
-      take a column of it too.
+    - *Needed from the viewer first (both for 1.0, decided 2026-12-29):*
+      - A plugin can hand over images and series but not a table.
+        `fv::TableReader` can be implemented over memory, so what is missing
+        is a way to give one to the Table panel, to the exports and to
+        Python. To be designed with the SDK package.
+      - The Histogram panel takes only images and ROIs. It and its fits
+        should take a numeric table column too, from a file or a plugin.
     - *DIPlib's limits:* its median filter takes no mask, so blank pixels
       need filling first, and the median of good pixels only needs code of
       its own.
