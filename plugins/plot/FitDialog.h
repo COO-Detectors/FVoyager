@@ -9,9 +9,9 @@
 #include "fv/ui/plugin/PluginSettings.h"
 
 #include <QDialog>
-#include <QPointer>
 #include <QString>
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <utility>
@@ -70,9 +70,12 @@ private:
     void modelChosen();
     void formulaEdited();
     void change(FitSettings settings);
+    /// Changes the chosen fit's settings, if there is one.
+    void edit(const std::function<void(FitSettings&)>& changes);
     void readRange();
     void saveFormula();
     void forgetFormula();
+    void storeFormulas();
     QString text(QChar separator, bool withPoints) const;
     void exportCsv();
 

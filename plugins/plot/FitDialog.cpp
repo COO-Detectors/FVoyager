@@ -290,11 +290,7 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
     connect(save_, &QToolButton::clicked, this, &FitDialog::saveFormula);
     connect(forget_, &QToolButton::clicked, this, &FitDialog::forgetFormula);
     connect(robust_, &QCheckBox::toggled, this, [this](bool on) {
-        const Fit* f = current();
-        if (!f || syncing_) return;
-        FitSettings settings = f->settings;
-        settings.robust = on;
-        change(std::move(settings));
+        if (!syncing_) edit([on](FitSettings& settings) { settings.robust = on; });
     });
     connect(autoRefit_, &QCheckBox::toggled, this, [this](bool on) {
         if (!syncing_) panel_.setAutoRefit(on);
@@ -309,11 +305,7 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
     connect(overlay_, &fv::ui::RangeOverlay::pickCancelled, pick_, [this] { pick_->setChecked(false); });
     connect(overlay_, &fv::ui::RangeOverlay::rangeChosen, this, [this](double low, double high) {
         pick_->setChecked(false);
-        const Fit* f = current();
-        if (!f) return;
-        FitSettings settings = f->settings;
-        settings.range = fv::ui::PlotRange{low, high};
-        change(std::move(settings));
+        edit([low, high](FitSettings& settings) { settings.range = fv::ui::PlotRange{low, high}; });
     });
     connect(includeAll_, &QToolButton::clicked, this, [this] { panel_.includeAll(curve_); });
     for (QCheckBox* box : {logX_, logY_}) connect(box, &QCheckBox::toggled, this, &FitDialog::updatePlots);
@@ -321,14 +313,12 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
         hovered_ = curve == 0 ? point : -1;
     });
     connect(table_, &FitParameterTable::edited, this, [this] {
-        const Fit* f = current();
-        if (!f) return;
-        FitSettings settings = f->settings;
-        // Those of names the formula had before stay, for when they come back.
-        auto& specs = settings.parameters[settings.parametersKey()];
-        for (const fv::CurveParameter& p : fv::curveModel(settings.model).parameters) specs.erase(p.name);
-        specs.merge(table_->specs());
-        change(std::move(settings));
+        edit([this](FitSettings& settings) {
+            // Those of names the formula had before stay, for when they come back.
+            auto& specs = settings.parameters[settings.parametersKey()];
+            for (const fv::CurveParameter& p : fv::curveModel(settings.model).parameters) specs.erase(p.name);
+            specs.merge(table_->specs());
+        });
     });
     connect(guessButton_, &QToolButton::clicked, this, [this] {
         table_->setStarts(guess_, /*fixedToo=*/false);
@@ -341,11 +331,7 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
         emit table_->edited();
     });
     connect(reset_, &QToolButton::clicked, this, [this] {
-        const Fit* f = current();
-        if (!f) return;
-        FitSettings settings = f->settings;
-        settings.parameters.erase(settings.parametersKey());
-        change(std::move(settings));
+        edit([](FitSettings& settings) { settings.parameters.erase(settings.parametersKey()); });
     });
     connect(run_, &QPushButton::clicked, this, [this] {
         if (formulaError_.isEmpty()) panel_.runFit(curve_, fit_);
@@ -382,6 +368,14 @@ void FitDialog::chooseFit(int key) {
 void FitDialog::change(FitSettings settings) {
     panel_.setFitSettings(curve_, fit_, std::move(settings));
     sync();   // also if nothing changed: what was typed may have been refused
+}
+
+void FitDialog::edit(const std::function<void(FitSettings&)>& changes) {
+    const Fit* f = current();
+    if (!f) return;
+    FitSettings settings = f->settings;
+    changes(settings);
+    change(std::move(settings));
 }
 
 // --- what is shown -------------------------------------------------------------------
@@ -721,19 +715,21 @@ void FitDialog::saveFormula() {
     const QString name = QInputDialog::getText(this, tr("Save Formula"), tr("Name for %1:").arg(formula.simplified())).trimmed();
     if (name.isEmpty()) return;
     saved_[name] = formula;   // one of that name is replaced
-    QVariantMap all;
-    for (const auto& [key, value] : saved_) all[key] = value;
-    store_.setValue(kFormulasKey, all);
+    storeFormulas();
     sync();
 }
 
 void FitDialog::forgetFormula() {
     if (model_->currentData(kKindRole).toInt() != Saved) return;
     saved_.erase(model_->currentText());
+    storeFormulas();
+    sync();   // the formula itself stays, as one typed in
+}
+
+void FitDialog::storeFormulas() {
     QVariantMap all;
     for (const auto& [key, value] : saved_) all[key] = value;
     store_.setValue(kFormulasKey, all);
-    sync();   // the formula itself stays, as one typed in
 }
 
 bool FitDialog::eventFilter(QObject* watched, QEvent* event) {
