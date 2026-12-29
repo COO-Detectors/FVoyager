@@ -49,12 +49,24 @@ graph, so the key changes exactly when a binary would. The
 a set whose key is new, and publishes it as `PROFILE-KEY.tgz` (a `conan cache
 save` archive), with `PROFILE-KEY.txt` listing its packages, on the
 `conan-deps` prerelease. CI calls it as its first job, on every push to
-`main` and every pull request: when nothing changed, each of its jobs only
-computes the key and finds the asset; when a change alters the
-dependencies, they are built once, on that branch, and every later run
-fetches them. It can also be run by hand (*Run workflow*, with `force` to
+`main` and every pull request: when nothing changed, one job on Linux computes
+the keys (they do not depend on the machine) and finds the assets; when a
+change alters the dependencies, they are built once, on that branch, and
+every later run fetches them. It can also be run by hand (*Run workflow*, with `force` to
 rebuild what is there). Runs on `main` also delete each profile's assets
 with another key.
+
+A dependency of the Mac build is best changed when GitHub has a Mac free
+(the *Retry macOS* workflow runs jobs again that got none). Any Apple silicon
+Mac with Xcode 16.4 can build the set too, with a Conan home of its own:
+
+```bash
+CONAN_HOME=~/fvoyager-conan python3 packaging/conan/deps.py build macos-armv8 --out dist --repo weatherhead99/FVoyager
+```
+
+```bash
+gh release upload conan-deps dist/macos-armv8-* --repo weatherhead99/FVoyager
+```
 
 The tag has no digits on purpose: the version comes from the last tag that
 has some (`git describe --match *[0-9]*`).

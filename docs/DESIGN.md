@@ -3732,7 +3732,11 @@ package) has module-level functions over a **current viewer**:
   hash of the graph's package references and IDs
   (`packaging/conan/deps.py`). CI and the packaging jobs restore it and
   install with `--build=never`; only a fork's pull request, which cannot
-  publish, builds them from source. A changed set is built starting from
+  publish, builds them from source. The keys come out the same on any
+  machine, so one Linux job computes them all: Windows machines and Macs
+  are needed only to build a set. GitHub is often out of Macs, and then
+  cancels the job after 15 minutes; the *Retry macOS* workflow looks every
+  half hour and runs such jobs of `main` and open pull requests again. A changed set is built starting from
   the newest published one, so a bump rebuilds only the packages it moves
   and those that depend on them. `deps.py lock` updates the lockfiles
   keeping what is locked; the Conan version is pinned once

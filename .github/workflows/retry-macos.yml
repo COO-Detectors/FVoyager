@@ -1,0 +1,32 @@
+name: Retry macOS
+
+# GitHub is often out of Macs: a job then waits 15 minutes and is cancelled
+# without having run. This runs those of CI again, some time later, when
+# there may be one. See .github/scripts/retry-macos.sh.
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+concurrency: retry-macos
+
+permissions:
+  actions: write         # to run a job again
+  checks: read           # why a job was cancelled
+  contents: read
+  pull-requests: read
+
+jobs:
+  retry:
+    name: Run macOS jobs again that got no Mac
+    if: github.repository == 'weatherhead99/FVoyager'   # not in forks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: .github/scripts/retry-macos.sh
