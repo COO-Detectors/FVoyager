@@ -1968,16 +1968,15 @@ void Panel::applyJson(const QJsonObject& p, bool run) {
             key == "auto_refit" || key == "model" || key == "per_layer" || key == "fits") {
             continue;   // below, once the histogram's settings are applied
         } else if (key == "source") {
-            if (!v.isString()) throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'source' must be a string");
+            if (!v.isString()) throw bad("'source' must be a string");
             const QString src = v.toString();
             s.source = src == "image" || src == "view" || src.startsWith("roi:") || src.startsWith("layer:") ? src : "roi:" + src;
         } else if (key == "bins") {
             if (v.isString()) {
                 const std::optional<fv::BinRule> rule = fv::binRuleFromName(v.toString().toStdString());
                 if (!rule || *rule == fv::BinRule::Count || *rule == fv::BinRule::Width)
-                    throw RemoteError(RemoteError::Code::BadRequest,
-                                      "histogram: 'bins' must be a count or one of auto, fd, scott, doane, "
-                                      "entropy, sturges, rice, sqrt, integer (use bin_width= for fixed widths)");
+                    throw bad("'bins' must be a count or one of auto, fd, scott, doane, "
+                              "entropy, sturges, rice, sqrt, integer (use bin_width= for fixed widths)");
                 s.binRule = *rule;
             } else if (const double b = number(v, "bins"); b == 0) {   // 0: automatic, as before
                 s.binRule = fv::BinRule::FreedmanDiaconis;
@@ -1985,25 +1984,23 @@ void Panel::applyJson(const QJsonObject& p, bool run) {
                 s.binRule = fv::BinRule::Count;
                 s.bins = static_cast<int>(b);
             } else {
-                throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'bins' must be 1.." +
-                                                                     std::to_string(fv::kMaxHistogramBins) + " or a rule name");
+                throw bad("'bins' must be 1.." + std::to_string(fv::kMaxHistogramBins) + " or a rule name");
             }
         } else if (key == "bin_width") {
             const double w = number(v, "bin_width");
-            if (!(w > 0.0)) throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'bin_width' must be > 0");
+            if (!(w > 0.0)) throw bad("'bin_width' must be > 0");
             s.binRule = fv::BinRule::Width;
             s.binWidth = w;
         } else if (key == "entropy_m") {
             const double m = number(v, "entropy_m");
-            if (!(m >= 1.0 && m <= 10.0))
-                throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'entropy_m' must be 1..10");
+            if (!(m >= 1.0 && m <= 10.0)) throw bad("'entropy_m' must be 1..10");
             s.entropyM = m;
         } else if (key == "range") {
             const QString r = v.toString();
             if (r == "data") s.range = RangeMode::Data;
             else if (r == "levels") s.range = RangeMode::Levels;
             else if (r == "manual") s.range = RangeMode::Manual;
-            else throw RemoteError(RemoteError::Code::BadRequest, "histogram: 'range' must be data, levels or manual");
+            else throw bad("'range' must be data, levels or manual");
         } else if (key == "low") {
             s.low = number(v, "low");
             s.range = RangeMode::Manual;
@@ -2011,10 +2008,10 @@ void Panel::applyJson(const QJsonObject& p, bool run) {
             s.high = number(v, "high");
             s.range = RangeMode::Manual;
         } else if (key == "log" || key == "cumulative" || key == "density" || key == "same_bins") {
-            if (!v.isBool()) throw RemoteError(RemoteError::Code::BadRequest, "histogram: '" + key.toStdString() + "' must be true or false");
+            if (!v.isBool()) throw bad("'" + key.toStdString() + "' must be true or false");
             (key == "log" ? s.log : key == "density" ? s.density : key == "same_bins" ? s.sameBins : s.cumulative) = v.toBool();
         } else {
-            throw RemoteError(RemoteError::Code::BadRequest, "histogram: unknown setting '" + key.toStdString() + "'");
+            throw bad("unknown setting '" + key.toStdString() + "'");
         }
     }
     // entropy_m alone selects the entropy rule; with bins it only sets M.
