@@ -126,6 +126,7 @@ struct Fit {
     FitSettings settings = {};
     bool shown = false;   ///< fitted and drawn; then it has a result or an error
     bool stale = false;   ///< the histogram changed since (and it was not refitted)
+    bool integrated = false;   ///< the result's settings.integrate; the box can change since
     std::optional<fv::FitResult> result = {};
     QString error = {};
 };

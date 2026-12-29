@@ -109,6 +109,8 @@ private:
     /// The window shows one of this plugin's targets (an image source would
     /// then be the FFT itself).
     bool windowShowsOwnTarget() const;
+    /// Keeps what the window shows as the image to transform, unless it is one of ours.
+    void noteImage();
     void invalidate(int delayMs = 0);
     /// For a server's target the raster is fetched and transformed in the
     /// background (shown when done) unless `wait`.
@@ -126,6 +128,14 @@ private:
     fv::ui::PluginSettings store_;   // preferences, QSettings plugins/<id>/
     Settings settings_;
     Result result_;
+    struct Image {
+        fv::Frame frame;
+        std::size_t plane = 0;
+        QString name;
+        std::vector<fv::Region> rois;
+        QRectF view;
+    };
+    Image image_;   ///< the input: what the window showed last, not our output
     bool dirty_ = true;
     fv::ui::LatestTask* task_ = nullptr;   ///< server targets: off the GUI thread
     bool targetsShown_ = false;   // targets exist for the current result's form

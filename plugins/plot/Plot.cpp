@@ -530,7 +530,7 @@ void Panel::keepCopy() {
             return std::any_of(entries_.begin(), entries_.end(), [&](const Entry& e) { return e.title() == t; });
         };
         c.name = tr("%1, copy").arg(title);
-        for (int n = 2; taken(c.name); ++n) c.name = tr("%1, copy %2").arg(title).arg(n);
+        for (int n = 2; taken(c.name); ++n) c.name = tr("%1, copy %2").arg(title, QString::number(n));
         c.id.clear();
         c.curve.visible = true;
         c.curve.color = freshColor();

@@ -85,5 +85,25 @@ int main(int argc, char** argv) {
         FV_CHECK(f.plot(0)->curves().empty() && f.plot(1)->curves().empty());
     });
 
+    fv::test::run("the image's spectrum while the window shows it", [] {
+        Fixture f;
+        f.call({{"source", "image"}, {"form", "polar"}, {"window", "none"}});
+        settle(300);
+        FV_CHECK(f.targets.count("fft.magnitude") == 1);
+        const auto peak = [&] {
+            return dip::Maximum(f.targets.at("fft.magnitude").frame.layers().at(0).document->image()).As<double>();
+        };
+        const double before = peak();
+        FV_CHECK(f.shown.startsWith("fft."));   // the fixture shows what a plugin makes
+        f.call({{"window", "hann"}});   // still of the image, not of its spectrum
+        settle(300);
+        FV_CHECK(f.shown.startsWith("fft.") && peak() < before);
+        const double windowed = peak();
+        f.shown.clear();
+        f.view->setDocument(fv::test::makeImage(32, 32, [](int x, int y) { return x + y; }));
+        settle(300);
+        FV_CHECK_NEAR(peak(), windowed, 1e-3);
+    });
+
     return fv::test::report();
 }

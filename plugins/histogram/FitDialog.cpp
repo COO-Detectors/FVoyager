@@ -638,7 +638,7 @@ void FitDialog::updatePlot() {
         for (std::size_t i = 0; i < h.counts.size(); ++i) {
             const double centre = 0.5 * (h.edges[i] + h.edges[i + 1]);
             if (centre < r.low || centre > r.high) continue;
-            const double m = fitExpected(r.model, r.values, h.edges[i], h.edges[i + 1], fit->settings.integrate);
+            const double m = fitExpected(r.model, r.values, h.edges[i], h.edges[i + 1], fit->integrated);
             if (!(m > 0.0) || !std::isfinite(m)) continue;
             centres.push_back(centre);
             values.push_back((h.counts[i] - m) / std::sqrt(m));
@@ -706,7 +706,7 @@ QString FitDialog::text(QChar separator, bool withBins) const {
         for (std::size_t i = 0; i < h.counts.size() && !h.cumulative; ++i) {
             const double centre = 0.5 * (h.edges[i] + h.edges[i + 1]);
             if (centre < r.low || centre > r.high) continue;
-            const double m = fitExpected(r.model, r.values, h.edges[i], h.edges[i + 1], f->settings.integrate);
+            const double m = fitExpected(r.model, r.values, h.edges[i], h.edges[i + 1], f->integrated);
             s << name(*f) << separator << QString::number(h.edges[i], 'g', 17) << separator
               << QString::number(h.edges[i + 1], 'g', 17) << separator << QString::number(h.counts[i], 'g', 17) << separator
               << QString::number(m, 'g', 17) << separator
