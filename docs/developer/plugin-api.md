@@ -26,6 +26,41 @@ and in yours, and
 :members:
 ```
 
+## Tables
+
+A plugin offers an [`fv::TableReader`](core-api.md), usually an
+`fv::MemoryTable`, with `PluginHost::addTable()`.
+
+## Answers to Python
+
+```{doxygenfile} RemoteReply.h
+```
+
+## Panels' widgets
+
+```{doxygenfile} CurveList.h
+```
+
+```{doxygenfile} PlotNavigator.h
+```
+
+```{doxygenfile} PlotRange.h
+```
+
+```{doxygenfile} FitWidgets.h
+```
+
+```{doxygenfile} ExpressionEdit.h
+```
+
+```{doxygenfile} TargetPicker.h
+```
+
+## Splitting an image
+
+```{doxygenfile} ImageSplitter.h
+```
+
 ## CanvasTool
 
 ```{doxygenclass} fv::ui::CanvasTool

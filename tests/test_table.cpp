@@ -490,6 +490,62 @@ void testHdf5OtherTables() {
     if (numbers) FV_CHECK_THROWS(file.openTable(numbers->index), io::Hdf5Error);
 }
 
+void testMemoryTable() {
+    MemoryTable t("Events", 1);
+    FV_CHECK(t.rowCount() == 0 && t.columns().empty());
+    t.addColumn("ID", std::vector<std::int64_t>{-1, 2, 3}, {}, "what it is");
+    t.addColumn("CHARGE", std::vector<double>{1.5, 2.5, 3.5}, "e-");
+    t.addColumn("BIG", std::vector<std::uint64_t>{1, 2, 18446744073709551615u});
+    t.addColumn("Z", std::vector<std::complex<double>>{{1, 2}, {3, 4}, {5, 6}});
+    t.addColumn("FLAG", std::vector<std::string>{"a", "b", "c"});
+    TableColumn vec;
+    vec.name = "VEC";
+    vec.cellShape = {2};
+    t.addColumn(vec, std::vector<double>{1, 2, 3, 4, 5, 6}, {false, false, false, true, false, false});
+    TableColumn good;
+    good.name = "GOOD";
+    good.type = ColumnType::Bool;
+    t.addColumn(good, std::vector<std::int64_t>{1, 0, 1});
+
+    FV_CHECK(t.title() == "Events" && t.firstRowNumber() == 1 && t.rowCount() == 3 && t.columns().size() == 7);
+    const auto& c = t.columns();
+    FV_CHECK(c[0].type == ColumnType::Int && c[0].typeName == "int64" && c[0].description == "what it is");
+    FV_CHECK(c[1].type == ColumnType::Float && c[1].unit == "e-" && c[2].type == ColumnType::UInt);
+    FV_CHECK(c[3].type == ColumnType::Complex && c[4].type == ColumnType::String && c[6].typeName == "bool");
+    FV_CHECK(t.findColumn("charge") == 1u);
+    FV_CHECK(columnAsDoubles(t, 1) == (std::vector<double>{1.5, 2.5, 3.5}));
+
+    // Some of the rows, and more than there are.
+    const ColumnBlock big = t.read(2, 1, 100);
+    FV_CHECK(big.firstRow == 1 && big.rowCount() == 2);
+    FV_CHECK(std::get<std::vector<std::uint64_t>>(big.values) == (std::vector<std::uint64_t>{2, 18446744073709551615u}));
+    FV_CHECK(t.read(0, 3, 1).rowCount() == 0 && t.read(0, 99, 1).rowCount() == 0);
+    const ColumnBlock cells = t.read(5, 1, 1);
+    FV_CHECK(cells.rowCount() == 1 && cells.elementCount() == 2 && cells.number(0) == 3 && cells.isNull(1));
+    FV_CHECK(formatCell(c[5], cells, 0) == "[3, null]" && formatCell(c[6], t.read(6, 0, 3), 1) == "F");
+    FV_CHECK_THROWS(t.read(7, 0, 1), std::invalid_argument);
+
+    // What does not fit is refused, and changes nothing.
+    FV_CHECK_THROWS(t.addColumn("SHORT", std::vector<double>{1, 2}), std::invalid_argument);
+    FV_CHECK_THROWS(t.addColumn("ID", std::vector<double>{1, 2, 3}), std::invalid_argument);
+    FV_CHECK_THROWS(t.addColumn("", std::vector<double>{1, 2, 3}), std::invalid_argument);
+    TableColumn odd;
+    odd.name = "ODD";
+    FV_CHECK_THROWS(t.addColumn(odd, std::vector<std::int64_t>{1, 2, 3}), std::invalid_argument);   // not Float
+    FV_CHECK_THROWS(t.addColumn(odd, std::vector<double>{1, 2, 3}, {true}), std::invalid_argument);
+    odd.cellShape = {2};
+    FV_CHECK_THROWS(t.addColumn(odd, std::vector<double>{1, 2, 3}), std::invalid_argument);
+    odd.cellShape = {};
+    odd.variableLength = true;
+    FV_CHECK_THROWS(t.addColumn(odd, std::vector<double>{1, 2, 3}), std::invalid_argument);
+    FV_CHECK(t.columns().size() == 7 && t.rowCount() == 3);
+
+    MemoryTable none("No events");   // columns without rows
+    none.addColumn("x", std::vector<double>{});
+    FV_CHECK(none.rowCount() == 0 && none.columns().size() == 1 && none.read(0, 0, 10).rowCount() == 0);
+    FV_CHECK_THROWS(none.addColumn("y", std::vector<double>{1}), std::invalid_argument);
+}
+
 } // namespace
 
 int main() {
@@ -499,5 +555,6 @@ int main() {
     fv::test::run("HDF5 grid and string tables", testHdf5OtherTables);
     std::error_code ec;
     fs::remove_all(tempDir(), ec);
+    fv::test::run("table in memory", testMemoryTable);
     return fv::test::report();
 }

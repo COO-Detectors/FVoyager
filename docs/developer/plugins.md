@@ -125,8 +125,8 @@ compiles with every later version of the same major version. Things are added
 to the plugin API, but not removed or changed. Until 1.0 anything may change.
 
 - **What counts** as the plugin API is listed in `tools/plugin_surface.h`: the
-  plugin SDK, `SeriesPlot`, and the core types in the
-  [core API reference](core-api.md). Other headers are installed too, and may
+  plugin SDK, the widgets in the [plugin API reference](plugin-api.md), and the
+  core types in the [core API reference](core-api.md). Other headers are installed too, and may
   change at any time (`CanvasView.h` and `ImageView.h` among them), as may the
   parts of `PluginHost` that only the viewer calls.
 - **A built plugin** still has to be rebuilt for each FVoyager version, even
@@ -162,6 +162,22 @@ id wins.
   (the FFT panel transforms the cut lines' and histogram's series, the Plot
   panel lists them all). Call `notifySeriesChanged` when the data changes,
   also while your panel is hidden.
+- **Tables:** `addTable(id, section, table)` offers rows and named columns, such
+  as a list of events. It can be picked in the Table panel, which plots its
+  columns and exports it, and read from Python with
+  `viewer.table(source=id)`. Fill an `fv::MemoryTable`:
+
+  ```cpp
+  auto table = std::make_shared<fv::MemoryTable>("Events");
+  table->addColumn("x", x);                    // std::vector<double>
+  table->addColumn("charge", charge, "e-");
+  host.addTable("myplugin:events", "My plugin", table);
+  host.showTable("myplugin:events");           // open the Table panel with it
+  ```
+
+  When the data changes, offer a new table under the same id rather than
+  changing the old one. For more rows than fit in memory, derive your own
+  class from `fv::TableReader`, which reads some rows of a column at a time.
 - **Settings and memory:** `settings(plugin)` for settings kept between
   runs, and `memory(plugin)` for what is remembered per file.
 - **Work off the GUI thread:** `fv::ui::LatestTask` runs a job in the

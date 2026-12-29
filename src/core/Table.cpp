@@ -44,6 +44,77 @@ std::optional<std::size_t> TableReader::findColumn(const std::string& name) cons
     return std::nullopt;
 }
 
+// --- MemoryTable -------------------------------------------------------------------
+
+MemoryTable::MemoryTable(std::string title, int firstRowNumber)
+    : title_(std::move(title)), firstRowNumber_(firstRowNumber) {}
+
+void MemoryTable::addColumn(std::string name, ColumnValues values, std::string unit, std::string description) {
+    constexpr ColumnType kTypes[] = {ColumnType::Int, ColumnType::UInt, ColumnType::Float, ColumnType::Complex,
+                                     ColumnType::String};
+    TableColumn column;
+    column.name = std::move(name);
+    column.unit = std::move(unit);
+    column.description = std::move(description);
+    column.type = kTypes[values.index()];
+    addColumn(std::move(column), std::move(values));
+}
+
+void MemoryTable::addColumn(TableColumn column, ColumnValues values, std::vector<bool> null) {
+    const std::string what = "table column '" + column.name + "': ";
+    if (column.name.empty()) throw InvalidInput("a table column needs a name");
+    for (const TableColumn& c : columns_)
+        if (c.name == column.name) throw InvalidInput(what + "the table already has one of that name");
+    if (column.type == ColumnType::Other || column.variableLength)
+        throw InvalidInput(what + "unreadable and variable-length columns cannot be held");
+
+    struct Kind {
+        std::size_t values;     // index in ColumnValues
+        const char* typeName;
+    };
+    const Kind kind = [&]() -> Kind {
+        switch (column.type) {
+        case ColumnType::Bool: return {0, "bool"};
+        case ColumnType::Int: return {0, "int64"};
+        case ColumnType::UInt: return {1, "uint64"};
+        case ColumnType::Float: return {2, "float64"};
+        case ColumnType::Complex: return {3, "complex128"};
+        default: return {4, "string"};
+        }
+    }();
+    if (values.index() != kind.values) throw InvalidInput(what + "its values are not of its type");
+    const std::size_t size = std::visit([](const auto& v) { return v.size(); }, values);
+    const std::size_t cell = column.cellSize();
+    if (cell == 0 || size % cell != 0) throw InvalidInput(what + "its values do not fill whole rows");
+    if (!columns_.empty() && size / cell != rows_)
+        throw InvalidInput(what + std::to_string(size / cell) + " rows, but the table has " + std::to_string(rows_));
+    if (!null.empty() && null.size() != size) throw InvalidInput(what + "'null' must have one entry per value");
+
+    if (column.typeName.empty()) column.typeName = kind.typeName;
+    rows_ = size / cell;
+    columns_.push_back(std::move(column));
+    data_.push_back({std::move(values), std::move(null)});
+}
+
+ColumnBlock MemoryTable::read(std::size_t column, std::uint64_t first, std::uint64_t count) {
+    if (column >= columns_.size()) throw InvalidInput("no column " + std::to_string(column));
+    first = std::min(first, rows_);
+    count = std::min(count, rows_ - first);
+    const Data& data = data_[column];
+    const std::size_t cell = columns_[column].cellSize();
+    const auto begin = static_cast<std::ptrdiff_t>(first * cell);
+    const auto end = static_cast<std::ptrdiff_t>((first + count) * cell);
+    ColumnBlock block;
+    block.firstRow = first;
+    block.values = std::visit(
+        [&](const auto& v) -> ColumnValues { return std::decay_t<decltype(v)>(v.begin() + begin, v.begin() + end); },
+        data.values);
+    if (!data.null.empty()) block.null.assign(data.null.begin() + begin, data.null.begin() + end);
+    block.offsets.reserve(static_cast<std::size_t>(count) + 1);
+    for (std::size_t r = 0; r <= count; ++r) block.offsets.push_back(r * cell);
+    return block;
+}
+
 namespace {
 
 std::string formatDouble(double v, int precision) {

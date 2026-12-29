@@ -2239,6 +2239,17 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   gives the same memory as a `dip::Image`. What needs equal steps asks with
   `equalStep()` or `equalSamples()`: the FFT panel refuses a series without
   them.
+- **Tables** (2026-12-29): `addTable(id, section, table)` offers an
+  `fv::TableReader`, normally an `fv::MemoryTable`, to the Table panel (which
+  plots and exports it) and to Python (`viewer.table(source=id)`,
+  `viewer.tables()`). Apart from series, since whoever gets a series must know
+  which values are x, y and errors, and a table may be too large to pass
+  whole. The table itself is given, not a function that makes it: nothing is
+  copied, and a plugin with new rows offers another table under the same id,
+  which the panel shows at the cell the user was at. A plugin's table stays
+  when the file changes; the plugin removes it if it no longer applies.
+  `showTable(id)` opens the panel with one. Not there yet: rows and regions
+  that select each other (§12).
 - **Canvas tools** (`fv::ui::CanvasTool`): mouse/key handlers and an overlay
   `draw` in frame coordinates. At most one tool is *active* (it gets
   presses on empty canvas; activating it ends the ROI tool and vice versa).
@@ -4177,7 +4188,8 @@ For 0.1 (each is described in §12 unless another section is named):
   keyboard shortcuts; the overview panel; image moments; the interface in
   other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
-  2026-12-29), and a way for a plugin to hand over a table (added 2026-12-29);
+  2026-12-29), and a way for a plugin to hand over a table (§7; added and written
+  2026-12-29);
   CURVE for direct remote connections (§8).
 
 After 0.1, in which release is not decided: the gain and photon
@@ -4867,10 +4879,7 @@ Steps:
       single-pixel events only gives the narrowest peaks. Rows and marks on
       the image should select each other.
     - *Needed from the viewer:*
-      - First, for 0.1: a plugin can hand over images and series but not a table.
-        `fv::TableReader` can be implemented over memory, so what is missing
-        is a way to give one to the Table panel, to the exports and to
-        Python.
+      - A way to hand over a table: written (`PluginHost::addTable()`, §7).
       - Later, after 0.1: the Histogram panel takes only images and ROIs. It
         and its fits should take a numeric table column too, from a file or a
         plugin. Until then the charge can be binned and fitted in Python.
@@ -5306,7 +5315,7 @@ Steps:
     condition holds). Builds on several views in one window and the
     layer list; rendering would move toward the GPU (OpenGL or QRhi) for
     speed. Exporting the composite follows the rendered-image export.
-- Plugins: tables handed over by plugins; cut-line drawing/editing from
+- Plugins: cut-line drawing/editing from
   Python. (Saving
   plugin settings between runs: designed in §5, Settings and memory
   between runs.)

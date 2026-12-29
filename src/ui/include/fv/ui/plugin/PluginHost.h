@@ -7,6 +7,7 @@
 #include "fv/core/Region.h"
 #include "fv/core/World.h"
 #include "fv/core/Series.h"
+#include "fv/core/Table.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/export.h"
 #include "fv/ui/plugin/PluginSettings.h"
@@ -24,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -236,6 +238,31 @@ public:
     /// std::invalid_argument if the series' parts do not fit together.
     bool plotSeries(const fv::Series& series, const QString& section);
 
+    // --- tables ---------------------------------------------------------------
+    /// A table offered, without its data.
+    struct TableInfo {
+        QString id;
+        QString title;     ///< the table's own (TableReader::title())
+        QString section;
+    };
+    /// Offers a table under `id` (e.g. "cosmics:events"): in the Table panel,
+    /// where it can be plotted and exported, and to Python
+    /// (viewer.table(source=id)). `section` is a heading for the user, e.g.
+    /// the plugin's name. A fv::MemoryTable will do for most; one too large
+    /// for that can be a fv::TableReader of the plugin's own, which is called
+    /// on the user interface's thread. Do not change a table once offered:
+    /// offer a new one under the same id, which replaces it. Throws
+    /// std::invalid_argument without an id or a table.
+    void addTable(const QString& id, const QString& section, std::shared_ptr<fv::TableReader> table);
+    void removeTable(const QString& id);
+    /// The tables offered, in the order added.
+    std::vector<TableInfo> tables() const;
+    /// The table `id`; null if there is none.
+    std::shared_ptr<fv::TableReader> table(const QString& id) const;
+    /// Opens the Table panel with the table `id`; false if there is no such
+    /// table, or the Table plugin is not loaded.
+    bool showTable(const QString& id);
+
     // --- for the application ---------------------------------------------
     /// Runs a remote method; plugin "" + "list" lists them. Throws
     /// remote::RemoteError (NotFound, BadRequest).
@@ -292,6 +319,12 @@ signals:
     void seriesRequested(const QString& id);
     /// plotSeries(): connected to by the Plot plugin.
     void plotRequested(const fv::Series& series, const QString& section);
+    /// Tables were added, removed or given another title.
+    void tableListChanged();
+    /// Another table was offered under `id`.
+    void tableChanged(const QString& id);
+    /// showTable(): connected to by the Table plugin.
+    void tableRequested(const QString& id);
     /// What PluginMemory's Entry scope refers to changed, or whether memory
     /// is available: plugins with per-file memory read it again.
     void shownEntryChanged();
@@ -312,6 +345,11 @@ private:
         SeriesSource fetch;
     };
     std::vector<SeriesEntry> series_;
+    struct TableEntry {
+        TableInfo info;
+        std::shared_ptr<fv::TableReader> table;
+    };
+    std::vector<TableEntry> tables_;
 };
 
 } // namespace fv::ui

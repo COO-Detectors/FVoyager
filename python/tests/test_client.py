@@ -778,6 +778,38 @@ def test_table_from_reply():
     empty = fv.Table._from_reply({**reply, "start": 4, "stop": 4, "strings": {"NAME": []},
                                   "lists": {"VLA": [], "C": []}, "masked": []}, {})
     assert empty["VEC"].shape == (0, 2, 3) and empty["ID"].dtype == np.int64
+    assert t.source == "" and fv.Table._from_reply({**reply, "source": "cosmics:events"}, arrays).source == "cosmics:events"
+
+
+def test_table_requests(viewer, monkeypatch):
+    """What the table calls ask the "table" plugin for (which the test server
+    does not have): a table of the file by `entry`, a plugin's by `source`."""
+    sent = []
+    reply = {"tables": [{"id": "cosmics:events", "title": "Events", "section": "Cosmic rays", "rows": 3,
+                         "columns": ["x", "charge"]}]}
+
+    def call(plugin, method, **params):
+        sent.append((plugin, method, params))
+        return reply, {}
+
+    monkeypatch.setattr(viewer, "call_plugin", call)
+    assert viewer.tables() == [fv.OfferedTable("cosmics:events", "Events", "Cosmic rays", 3, ["x", "charge"])]
+    viewer.table("charge", stop=2, source="cosmics:events")
+    viewer.table_info()
+    viewer.table_info(source="cosmics:events")
+    viewer.show_table(0)
+    viewer.show_table(source="cosmics:events")
+    assert sent == [
+        ("table", "list", {}),
+        ("table", "get", {"columns": ["charge"], "stop": 2, "source": "cosmics:events"}),
+        ("table", "info", {}),
+        ("table", "info", {"source": "cosmics:events"}),
+        ("table", "show", {"entry": 0}),
+        ("table", "show", {"source": "cosmics:events"}),
+    ]
+    for wrong in ({}, {"entry": 1, "source": "cosmics:events"}):
+        with pytest.raises(ValueError, match="either entry"):
+            viewer.show_table(**wrong)
 
 
 def test_overscan_from_reply():

@@ -1,6 +1,6 @@
 #pragma once
-// A small plugin with a panel that follows the image, and a method for Python:
-// viewer.call_plugin("example", "mean").
+// A small plugin with a panel that follows the image, a table of the image's
+// layers, and a method for Python: viewer.call_plugin("example", "mean").
 
 #include <fv/ui/plugin/Plugin.h>
 

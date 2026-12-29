@@ -11,6 +11,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
 #include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
@@ -127,6 +128,10 @@ QJsonValue jsonNumber(const fv::ColumnBlock& block, std::size_t element) {
 Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_(host) {
     model_ = new TableModel(this);
 
+    sources_ = new QComboBox;
+    sources_->setObjectName(QStringLiteral("tableSource"));
+    sources_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    sources_->setToolTip(tr("Which table to show: the one picked in the HDU list, or one a plugin made"));
     title_ = new QLabel;
     title_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     filter_ = new QLineEdit;
@@ -173,6 +178,7 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     info_->setTextFormat(Qt::PlainText);
 
     auto* controls = new QHBoxLayout;
+    controls->addWidget(sources_);
     controls->addWidget(title_, 1);
     controls->addWidget(filter_);
     controls->addWidget(goTo_);
@@ -185,6 +191,9 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     layout->addWidget(view_, 1);
     layout->addWidget(info_);
 
+    connect(sources_, &QComboBox::activated, this, &Panel::pickSource);
+    connect(&host_, &fv::ui::PluginHost::tableListChanged, this, &Panel::updateSources);
+    connect(&host_, &fv::ui::PluginHost::tableChanged, this, &Panel::offeredChanged);
     connect(filter_, &QLineEdit::textChanged, this, &Panel::applyFilter);
     connect(goTo_, &QSpinBox::valueChanged, this, &Panel::goToRow);
     connect(copyButton_, &QToolButton::clicked, this, &Panel::copySelection);
@@ -201,6 +210,12 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
 
 void Panel::clear() {
     entry_ = -1;
+    showNothing();
+}
+
+void Panel::showNothing() {
+    offered_.clear();
+    updateSources();
     model_->setReader(nullptr);
     title_->setText(tr("No table: pick a table in the HDU list (%1)")
                         .arg(QKeySequence(Qt::CTRL | Qt::Key_E).toString(QKeySequence::NativeText)));
@@ -213,7 +228,7 @@ bool Panel::showEntry(int entry) {
     fv::io::ImageFile* file = host_.file();
     if (!file || entry < 0 || entry >= static_cast<int>(file->hdus().size())) return false;
     if (!file->hdus()[static_cast<std::size_t>(entry)].isTable()) return false;
-    if (entry == entry_ && model_->reader()) return true;
+    if (entry == entry_ && offered_.isEmpty() && model_->reader()) return true;
 
     std::shared_ptr<fv::TableReader> reader;
     try {
@@ -227,6 +242,68 @@ bool Panel::showEntry(int entry) {
         return false;
     }
     entry_ = entry;
+    offered_.clear();
+    showReader(std::move(reader));
+    return true;
+}
+
+bool Panel::showOffered(const QString& id) {
+    std::shared_ptr<fv::TableReader> reader = host_.table(id);
+    if (!reader) return false;
+    offered_ = id;
+    showReader(std::move(reader));
+    return true;
+}
+
+void Panel::fileChanged() {
+    entry_ = -1;
+    if (offered_.isEmpty()) showNothing();
+}
+
+void Panel::pickSource(int index) {
+    const QString id = sources_->itemData(index).toString();
+    if (!id.isEmpty()) {
+        showOffered(id);
+    } else if (!offered_.isEmpty()) {
+        const int entry = entry_;
+        showNothing();
+        showEntry(entry);
+    }
+}
+
+void Panel::updateSources() {
+    const std::vector<fv::ui::PluginHost::TableInfo> offered = host_.tables();
+    const auto shown = [&](const fv::ui::PluginHost::TableInfo& t) { return t.id == offered_; };
+    if (!offered_.isEmpty() && std::none_of(offered.begin(), offered.end(), shown)) {   // taken away
+        const int entry = entry_;
+        showNothing();   // comes back here
+        showEntry(entry);
+        return;
+    }
+    sources_->clear();
+    sources_->addItem(tr("Table of the file"), QString());
+    for (const fv::ui::PluginHost::TableInfo& t : offered) {
+        const QString title = t.title.isEmpty() ? t.id : t.title;
+        sources_->addItem(t.section.isEmpty() ? title : tr("%1: %2").arg(t.section, title), t.id);
+    }
+    sources_->setCurrentIndex(std::max(sources_->findData(offered_), 0));
+    sources_->setVisible(!offered.empty());
+}
+
+void Panel::offeredChanged(const QString& id) {
+    if (id != offered_) return;
+    // Its new rows: stay at the cell the user was at, if there still is one.
+    const QModelIndex at = view_->currentIndex();
+    const int row = at.row(), column = at.column(), top = view_->rowAt(0);
+    showOffered(id);
+    if (top >= 0 && model_->rowCount() > 0 && model_->columnCount() > 0)
+        view_->scrollTo(model_->index(std::min(top, model_->rowCount() - 1), 0), QAbstractItemView::PositionAtTop);
+    if (row >= 0 && row < model_->rowCount() && column < model_->columnCount())
+        view_->selectionModel()->setCurrentIndex(model_->index(row, column), QItemSelectionModel::ClearAndSelect);
+}
+
+void Panel::showReader(std::shared_ptr<fv::TableReader> reader) {
+    updateSources();
     model_->setReader(reader);
     QString title = QStringLiteral("<b>%3</b> — %L1 rows × %2 columns")
                         .arg(static_cast<qint64>(reader->rowCount()))
@@ -243,7 +320,6 @@ bool Panel::showEntry(int entry) {
     info_->clear();
     applyFilter();   // keeps the filter across tables, and says so
     setSeriesColumn(std::nullopt);
-    return true;
 }
 
 void Panel::applyFilter() {
@@ -521,7 +597,8 @@ void Panel::showContextMenu(const QPoint& pos, bool header) {
 
 // --- remote API ----------------------------------------------------------------------
 
-QJsonObject Panel::infoJson(const std::shared_ptr<fv::TableReader>& reader, int entry) const {
+QJsonObject Panel::infoJson(const Source& source) const {
+    const auto& [reader, entry, offered] = source;
     QJsonArray columns;
     for (const fv::TableColumn& c : reader->columns()) {
         QJsonArray shape;   // numpy order: slowest first
@@ -536,12 +613,13 @@ QJsonObject Panel::infoJson(const std::shared_ptr<fv::TableReader>& reader, int 
         if (c.nullValue) o["null"] = static_cast<qint64>(*c.nullValue);
         columns.append(o);
     }
-    const fv::io::ImageFile* file = host_.file();
+    const fv::io::ImageFile* file = offered.isEmpty() ? host_.file() : nullptr;
     QString entryName;
     if (file && entry >= 0 && entry < static_cast<int>(file->hdus().size()))
         entryName = QString::fromStdString(file->hdus()[static_cast<std::size_t>(entry)].extName);
     return QJsonObject{{"title", QString::fromStdString(reader->title())},
                        {"file", file ? QFile::decodeName(QByteArray::fromStdString(file->path())) : QString()},
+                       {"source", offered},
                        {"entry", entry},
                        {"entry_name", entryName},
                        {"rows", static_cast<qint64>(reader->rowCount())},
@@ -549,12 +627,42 @@ QJsonObject Panel::infoJson(const std::shared_ptr<fv::TableReader>& reader, int 
                        {"columns", columns}};
 }
 
-std::pair<std::shared_ptr<fv::TableReader>, int> Panel::resolve(const QJsonObject& params) const {
-    if (!params.contains("entry") || params["entry"].isNull()) {
+QJsonObject Panel::listJson() const {
+    QJsonArray tables;
+    for (const fv::ui::PluginHost::TableInfo& t : host_.tables()) {
+        const std::shared_ptr<fv::TableReader> reader = host_.table(t.id);
+        QJsonArray columns;
+        for (const fv::TableColumn& c : reader->columns()) columns.append(QString::fromStdString(c.name));
+        tables.append(QJsonObject{{"id", t.id},
+                                  {"title", t.title},
+                                  {"section", t.section},
+                                  {"rows", static_cast<qint64>(reader->rowCount())},
+                                  {"columns", columns}});
+    }
+    return QJsonObject{{"tables", tables}};
+}
+
+Panel::Source Panel::resolve(const QJsonObject& params) const {
+    const bool byEntry = params.contains("entry") && !params["entry"].isNull();
+    if (params.contains("source") && !params["source"].isNull()) {
+        if (byEntry) badRequest("give 'entry' (a table of the file) or 'source' (a plugin's), not both");
+        if (!params["source"].isString()) badRequest("'source' must be the id of a plugin's table");
+        const QString id = params["source"].toString();
+        std::shared_ptr<fv::TableReader> reader = host_.table(id);
+        if (!reader) {
+            QStringList ids;
+            for (const fv::ui::PluginHost::TableInfo& t : host_.tables()) ids << t.id;
+            throw RemoteError(RemoteError::Code::NotFound,
+                              "table: no plugin offers a table '" + id.toStdString() + "' (offered: " +
+                                  (ids.isEmpty() ? std::string("none") : ids.join(QStringLiteral(", ")).toStdString()) + ")");
+        }
+        return {std::move(reader), -1, id};
+    }
+    if (!byEntry) {
         if (!model_->reader())
             throw RemoteError(RemoteError::Code::NotFound,
-                              "table: no table is shown; pick one in the HDU list or pass entry=");
-        return {model_->reader(), entry_};
+                              "table: no table is shown; pick one in the HDU list, or pass entry= or source=");
+        return {model_->reader(), offered_.isEmpty() ? entry_ : -1, offered_};
     }
     fv::io::ImageFile* file = host_.file();
     if (!file) throw RemoteError(RemoteError::Code::NotFound, "table: no file is shown");
@@ -582,9 +690,9 @@ std::pair<std::shared_ptr<fv::TableReader>, int> Panel::resolve(const QJsonObjec
     }
     if (!hdus[static_cast<std::size_t>(entry)].isTable())
         throw RemoteError(RemoteError::Code::BadRequest, "table: entry " + std::to_string(entry) + " is not a table");
-    if (entry == entry_ && model_->reader()) return {model_->reader(), entry};
+    if (entry == entry_ && offered_.isEmpty() && model_->reader()) return {model_->reader(), entry, {}};
     try {
-        return {std::shared_ptr<fv::TableReader>(file->openTable(entry)), entry};
+        return {std::shared_ptr<fv::TableReader>(file->openTable(entry)), entry, {}};
     } catch (const std::exception& e) {
         throw RemoteError(RemoteError::Code::BadRequest, std::string("table: ") + e.what());
     }
@@ -592,9 +700,10 @@ std::pair<std::shared_ptr<fv::TableReader>, int> Panel::resolve(const QJsonObjec
 
 fv::remote::PluginResult Panel::get(const QJsonObject& params) const {
     for (auto it = params.begin(); it != params.end(); ++it)
-        if (it.key() != "entry" && it.key() != "columns" && it.key() != "start" && it.key() != "stop")
+        if (it.key() != "entry" && it.key() != "source" && it.key() != "columns" && it.key() != "start" && it.key() != "stop")
             badRequest("unknown parameter '" + it.key().toStdString() + "'");
-    const auto [reader, entry] = resolve(params);
+    const Source source = resolve(params);
+    const std::shared_ptr<fv::TableReader>& reader = source.reader;
     const auto& cols = reader->columns();
 
     std::vector<std::size_t> wanted;
@@ -629,7 +738,7 @@ fv::remote::PluginResult Panel::get(const QJsonObject& params) const {
     const std::int64_t start = bound("start", 0);
     const std::int64_t stop = std::max(bound("stop", rows), start);
 
-    QJsonObject json = infoJson(reader, entry);
+    QJsonObject json = infoJson(source);
     json["start"] = static_cast<qint64>(start);
     json["stop"] = static_cast<qint64>(stop);
     QJsonArray names, skipped, masked;   // masked: columns with a "mask/<name>" array of nulls
@@ -731,9 +840,14 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     host.addToolAction(action);
 
     // Picking a table in the HDU list shows it here.
-    connect(&host, &fv::ui::PluginHost::fileChanged, panel_, [this] { panel_->clear(); });
+    connect(&host, &fv::ui::PluginHost::fileChanged, panel_, &Panel::fileChanged);
     connect(&host, &fv::ui::PluginHost::entrySelected, panel_, [this, dock](int entry) {
         if (!panel_->showEntry(entry)) return;
+        dock->show();
+        dock->raise();
+    });
+    connect(&host, &fv::ui::PluginHost::tableRequested, panel_, [this, dock](const QString& id) {
+        if (!panel_->showOffered(id)) return;
         dock->show();
         dock->raise();
     });
@@ -741,22 +855,27 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     // The current numeric column, for the FFT panel.
     host.addSeries(kSeriesId, tr("Table column"), tr("Tables"), [this] { return panel_->series(); }, false);
 
-    // Python: viewer.table_info(entry=None), viewer.table(columns, start, stop, entry).
+    // Python: viewer.table_info(entry, source), viewer.table(columns, start, stop, entry, source).
     host.addRemoteMethod("table", "info", [this](const QJsonObject& params) {
         for (auto it = params.begin(); it != params.end(); ++it)
-            if (it.key() != "entry") badRequest("unknown parameter '" + it.key().toStdString() + "'");
-        const auto [reader, entry] = panel_->resolve(params);
-        return fv::remote::PluginResult{fv::ui::jsonText(panel_->infoJson(reader, entry)), {}};
+            if (it.key() != "entry" && it.key() != "source")
+                badRequest("unknown parameter '" + it.key().toStdString() + "'");
+        return fv::remote::PluginResult{fv::ui::jsonText(panel_->infoJson(panel_->resolve(params))), {}};
     });
     host.addRemoteMethod("table", "get", [this](const QJsonObject& params) { return panel_->get(params); });
-    // Python: viewer.show_table(entry) puts a table of the file shown in the panel.
+    // Python: viewer.tables().
+    host.addRemoteMethod("table", "list", [this](const QJsonObject&) {
+        return fv::remote::PluginResult{fv::ui::jsonText(panel_->listJson()), {}};
+    });
+    // Python: viewer.show_table(entry, source) puts a table in the panel.
     host.addRemoteMethod("table", "show", [this, dock](const QJsonObject& params) {
-        if (!params.contains("entry")) badRequest("'entry' is required");
-        const auto [reader, entry] = panel_->resolve(params);
-        panel_->showEntry(entry);
+        if (!params.contains("entry") && !params.contains("source")) badRequest("'entry' or 'source' is required");
+        const Panel::Source source = panel_->resolve(params);
+        if (source.offered.isEmpty()) panel_->showEntry(source.entry);
+        else panel_->showOffered(source.offered);
         dock->show();
         dock->raise();
-        return fv::remote::PluginResult{fv::ui::jsonText(panel_->infoJson(reader, entry)), {}};
+        return fv::remote::PluginResult{fv::ui::jsonText(panel_->infoJson(source)), {}};
     });
 }
 

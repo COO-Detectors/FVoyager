@@ -1137,9 +1137,22 @@ def _table_cell(values: Sequence[Any], dtype: Any) -> np.ndarray:
 
 
 @dataclass
+class OfferedTable:
+    """A table a plugin offers (Viewer.tables()); read it with
+    `viewer.table(source=t.id)`."""
+
+    id: str
+    title: str
+    section: str          # whose it is, e.g. the plugin's name
+    rows: int
+    columns: List[str]
+
+
+@dataclass
 class Table:
-    """A table of the file the viewer shows (plugin "table"): a FITS ASCII or
-    binary table HDU or an HDF5 compound dataset. `rows` counts the whole
+    """A table of the viewer (plugin "table"): of the file it shows, a FITS
+    ASCII or binary table HDU or an HDF5 compound dataset, or one a plugin
+    offers (`source` is then its id, `entry` -1 and `file` empty). `rows` counts the whole
     table; `data` holds the columns read (rows start..stop-1, 0-based):
     numpy arrays of shape `(rows, *column.shape)` - masked arrays where the
     file marks nulls - and, for variable-length columns, lists of arrays.
@@ -1157,6 +1170,7 @@ class Table:
     stop: int = 0
     data: Dict[str, Any] = field(default_factory=dict)
     skipped: List[str] = field(default_factory=list)   # requested columns that cannot be read
+    source: str = ""   # id of a plugin's table; "": a table of the file
 
     def __getitem__(self, name: str) -> Any:
         return self.data[name]
@@ -1201,6 +1215,7 @@ class Table:
             start=int(result.get("start", 0)),
             stop=int(result.get("stop", 0)),
             skipped=list(result.get("skipped", [])),
+            source=result.get("source", ""),
         )
         info = {c.name: c for c in columns}
         n = table.stop - table.start
@@ -2806,10 +2821,12 @@ class Viewer:
         start: Optional[int] = None,
         stop: Optional[int] = None,
         entry: Union[None, int, str] = None,
+        source: Optional[str] = None,
     ) -> Table:
-        """Reads a table of the file the viewer shows: by default the one the
-        Table panel shows, else `entry` (an HDU index, an EXTNAME or an HDF5
-        dataset path such as "/catalog"). `columns` picks columns by name
+        """Reads a table: by default the one the Table panel shows, else
+        `entry` of the file shown (an HDU index, an EXTNAME or an HDF5 dataset
+        path such as "/catalog"), or the one a plugin offers under the id
+        `source` (see tables()). `columns` picks columns by name
         (case-insensitive if not exact) or index, default all; `start` and
         `stop` pick rows like a slice (0-based, negative from the end).
 
@@ -2824,19 +2841,31 @@ class Viewer:
             params["stop"] = int(stop)
         if entry is not None:
             params["entry"] = entry
+        if source is not None:
+            params["source"] = source
         result, data = self.call_plugin("table", "get", **params)
         return Table._from_reply(result, data)
 
-    def table_info(self, entry: Union[None, int, str] = None) -> Table:
+    def tables(self) -> List[OfferedTable]:
+        """The tables plugins offer. Those of the file shown are in hdus()."""
+        result, _ = self.call_plugin("table", "list")
+        return [OfferedTable(t["id"], t["title"], t["section"], int(t["rows"]), list(t["columns"]))
+                for t in result["tables"]]
+
+    def table_info(self, entry: Union[None, int, str] = None, source: Optional[str] = None) -> Table:
         """The columns and size of a table (see table()), without data."""
-        result, _ = self.call_plugin("table", "info", **({} if entry is None else {"entry": entry}))
+        params = {k: v for k, v in {"entry": entry, "source": source}.items() if v is not None}
+        result, _ = self.call_plugin("table", "info", **params)
         return Table._from_reply(result, {})
 
-    def show_table(self, entry: Union[int, str]) -> Table:
-        """Shows a table of the file shown in the viewer's Table panel
-        (entry: an HDU index, EXTNAME or HDF5 dataset path); returns its
-        columns, without data."""
-        result, _ = self.call_plugin("table", "show", entry=entry)
+    def show_table(self, entry: Union[None, int, str] = None, source: Optional[str] = None) -> Table:
+        """Shows a table in the viewer's Table panel: `entry` of the file
+        shown (an HDU index, EXTNAME or HDF5 dataset path) or a plugin's
+        (`source`, see tables()); returns its columns, without data."""
+        if (entry is None) == (source is None):
+            raise ValueError("give either entry (a table of the file) or source (a plugin's)")
+        params = {"entry": entry} if source is None else {"source": source}
+        result, _ = self.call_plugin("table", "show", **params)
         return Table._from_reply(result, {})
 
     # --- events -------------------------------------------------------------------

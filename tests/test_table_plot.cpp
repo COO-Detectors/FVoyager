@@ -1,22 +1,27 @@
-// Columns of the Table panel as series for the Plot panel, and the dialog
-// that picks them. Offscreen.
+// The Table panel: columns as series for the Plot panel and the dialog that
+// picks them, and tables that plugins offer. Offscreen.
 
 #include "testing.h"
 
 #include "Table.h"
 
 #include "fv/core/io/ImageFile.h"
+#include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/ImageView.h"
 #include "fv/ui/plugin/PluginHost.h"
 
 #include <QApplication>
 #include <QComboBox>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QTemporaryDir>
+#include <QTableView>
 #include <QTimer>
 #include <QToolButton>
 #include <fitsio.h>
 
 #include <cmath>
+#include <memory>
 #include <optional>
 
 using namespace fv;
@@ -44,6 +49,14 @@ std::string writeTable(const QString& dir) {
     fits_close_file(f, &status);
     FV_CHECK(status == 0);
     return path;
+}
+
+std::shared_ptr<MemoryTable> events(std::vector<double> charge, const std::string& title = "Events") {
+    auto t = std::make_shared<MemoryTable>(title);
+    std::vector<std::int64_t> x(charge.size(), 7);
+    t->addColumn("x", std::move(x), "px");
+    t->addColumn("charge", std::move(charge), "e-");
+    return t;
 }
 
 } // namespace
@@ -90,6 +103,82 @@ int main(int argc, char** argv) {
         for (auto* b : panel.findChildren<QToolButton*>())
             if (b->text() == QStringLiteral("Plot…")) b->click();
         FV_CHECK(sent && sent->title == "ptc.fits[1] PTC: VAR against MEAN" && sent->error.empty());
+    });
+
+    fv::test::run("tables plugins offer", [] {
+        QTemporaryDir dir;
+        auto file = io::openImageFile(writeTable(dir.path()));
+        ui::ImageView view;
+        ui::PluginHost::Backend backend;
+        backend.file = [&] { return file.get(); };
+        ui::PluginHost host(&view, backend);
+        FV_CHECK_THROWS(host.addTable("a", "A", nullptr), std::invalid_argument);
+        FV_CHECK_THROWS(host.addTable("", "A", events({1})), std::invalid_argument);
+        FV_CHECK(!host.showTable("cosmics:events"));
+
+        Panel panel(host);
+        auto* sources = panel.findChild<QComboBox*>("tableSource");
+        auto* cells = panel.findChild<QTableView*>();
+        const auto text = [&](int row, int column) { return cells->model()->index(row, column).data().toString(); };
+        FV_CHECK(sources && sources->isHidden());
+        FV_CHECK(panel.showEntry(1) && cells->model()->rowCount() == 3 && cells->model()->columnCount() == 6);
+
+        // Offered: listed, but the file's table stays until it is picked.
+        host.addTable("cosmics:events", "Cosmic rays", events({10, 20, 30, 40}));
+        host.addTable("other", "", events({5}, "Other"));
+        FV_CHECK(!sources->isHidden() && sources->count() == 3 && sources->currentIndex() == 0);
+        FV_CHECK(sources->itemText(1) == "Cosmic rays: Events" && sources->itemText(2) == "Other");
+        FV_CHECK(cells->model()->columnCount() == 6);
+        FV_CHECK(!host.showTable("cosmics:events"));   // nobody is connected: the plugin does that
+        sources->setCurrentIndex(1);
+        emit sources->activated(1);
+        FV_CHECK(cells->model()->rowCount() == 4 && cells->model()->columnCount() == 2 && text(3, 1) == "40");
+        const Series s = panel.columnSeries({1, 0, {}, {}});
+        FV_CHECK(s.title == "Events: charge against x" && s.y.label() == "charge [e-]" && s.values[2] == 30);
+
+        // A new one under its id: shown at once, at the cell the user was at.
+        cells->setCurrentIndex(cells->model()->index(2, 1));
+        FV_CHECK(panel.series().values[0] == 10);
+        host.addTable("cosmics:events", "Cosmic rays", events({11, 21, 31}));
+        FV_CHECK(cells->model()->rowCount() == 3 && text(2, 1) == "31");
+        FV_CHECK(cells->currentIndex().row() == 2 && cells->currentIndex().column() == 1);
+        FV_CHECK(panel.series().values[0] == 11);
+        host.addTable("other", "", events({6}, "Another"));   // not the one shown
+        FV_CHECK(text(2, 1) == "31" && sources->itemText(2) == "Another" && sources->currentIndex() == 1);
+        host.addTable("cosmics:events", "Cosmic rays", events({}));
+        FV_CHECK(cells->model()->rowCount() == 0);
+        host.addTable("cosmics:events", "Cosmic rays", events({12}));
+
+        // For Python: the one shown, or by id, or by entry of the file.
+        const auto names = [](const Panel::Source& p) { return p.reader->columns().front().name; };
+        Panel::Source p = panel.resolve({});
+        FV_CHECK(p.offered == "cosmics:events" && p.entry == -1 && names(p) == "x");
+        QJsonObject info = panel.infoJson(p);
+        FV_CHECK(info["source"] == "cosmics:events" && info["entry"] == -1 && info["file"] == "" && info["rows"] == 1);
+        FV_CHECK(panel.resolve({{"source", "other"}}).reader->title() == "Another");
+        p = panel.resolve({{"entry", 1}});
+        FV_CHECK(p.offered.isEmpty() && p.entry == 1 && names(p) == "NAME" && panel.infoJson(p)["source"] == "");
+        FV_CHECK_THROWS(panel.resolve({{"source", "none"}}), remote::RemoteError);
+        FV_CHECK_THROWS(panel.resolve({{"source", "other"}, {"entry", 1}}), remote::RemoteError);
+        const remote::PluginResult got = panel.get({{"source", "cosmics:events"}, {"columns", "charge"}});
+        FV_CHECK(got.arrays.size() == 1 && got.arrays[0].name == "charge" && got.arrays[0].image.At(0).As<double>() == 12);
+        const QJsonArray listed = panel.listJson()["tables"].toArray();
+        FV_CHECK(listed.size() == 2 && listed[0]["id"] == "cosmics:events" && listed[0]["rows"] == 1 &&
+                 listed[0]["columns"] == QJsonArray({"x", "charge"}) && listed[0]["section"] == "Cosmic rays");
+
+        // Taken away: back to the file's table.
+        host.removeTable("cosmics:events");
+        FV_CHECK(sources->count() == 2 && sources->currentIndex() == 0);
+        FV_CHECK(cells->model()->columnCount() == 6 && panel.resolve({}).entry == 1);
+        host.removeTable("cosmics:events");   // nothing to do
+
+        // It outlives the file; the file's table does not.
+        FV_CHECK(panel.showOffered("other") && !panel.showOffered("none"));
+        file = nullptr;
+        panel.fileChanged();
+        FV_CHECK(text(0, 1) == "6");
+        host.removeTable("other");
+        FV_CHECK(sources->isHidden() && cells->model()->rowCount() == 0);
     });
 
     return fv::test::report();
