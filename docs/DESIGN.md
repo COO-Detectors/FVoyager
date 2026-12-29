@@ -4137,8 +4137,12 @@ transfer plugin (2026-12-28: for now better done by external batch tools,
 whose results can be plotted and fitted here as tables); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
-and S3, xrootd and the Keck Observatory Archive; a plugin that masks cosmic
-rays (§12); and an MCP server, so that AI assistants can use the viewer (§12).
+and S3, xrootd and the Keck Observatory Archive; and an MCP server, so that
+AI assistants can use the viewer (§12).
+
+Developed separately, once the plugin SDK is a CMake package, and so not tied
+to a release of the viewer: a plugin that masks cosmic rays and extracts them
+and Fe-55 hits as event lists (§12).
 
 **Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
 Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
@@ -4770,12 +4774,21 @@ Steps:
     = K·σ(bias₁ − bias₂)/√2. With one flat only, mean / variance (fixed
     pattern noise inflates the variance). Results per layer of a mosaic,
     from targets or files, and from Python.
-  - **A cosmic ray masking plugin (asked for 2026-12-29; after 1.0; not
-    designed).** Finds cosmic rays in a single exposure, shows them as a
-    mask, and can make a cleaned copy. The first method would be L.A.Cosmic
-    (van Dokkum 2001, PASP 113, 1420), written from the paper with DIPlib
-    operations, so that there is no new dependency. A sketch:
-    - *Method:* double the size by repeating pixels, take the Laplacian, set
+  - **A plugin for cosmic rays and X-ray hits (asked for 2026-12-29; not
+    designed).** Finds hits in a single exposure. It can mask them, or
+    extract them: an event list, a table with one row per hit. Both are
+    wanted: cosmic rays are mostly to be masked, but in dark frames they are
+    the signal, and Fe-55 hits are always to be measured. It is developed on
+    its own once the plugin SDK is a CMake
+    package, so it is not part of a viewer release. A sketch:
+    - *Two finders, one event list.* Cosmic rays and X-rays need different
+      ones: L.A.Cosmic looks for sharp edges and spares what is shaped like
+      a star, which an X-ray hit spread over a few pixels can resemble.
+      What comes after finding is shared: the columns, the overlay, the
+      export.
+    - *Cosmic rays:* L.A.Cosmic (van Dokkum 2001, PASP 113, 1420), written
+      from the paper with DIPlib operations, so there is no new dependency.
+      Double the size by repeating pixels, take the Laplacian, set
       negative values to 0 and average back to the original size. Divided by
       the expected noise (gain, read noise and a 5 × 5 median of the image),
       and less its own 5 × 5 median, this is the significance. A pixel is hit
@@ -4784,29 +4797,51 @@ Steps:
       spares stars. Neighbours are added at a lower limit, hits are
       replaced by the median of the good pixels around them, and it repeats
       until nothing new is found, 4 times at most.
-    - *DIPlib:* `MedianFilter`, `Convolution` or `GeneralConvolution`, and
-      `BinaryDilation` do most of it. Its median filter takes no mask, so
-      blank pixels need filling first, and the median of good pixels
-      only needs code of its own.
-    - *Where:* the algorithm in fvcore, without Qt, as overscan's is; the
-      panel, a `call_plugin` request and the Python call in the plugin.
+    - *X-rays (Fe-55):* pixels that are the highest of their neighbours and
+      above a limit in units of the noise, each with a 3 × 3 or 5 × 5 window.
+      The event's charge is the sum of the window's pixels above a second,
+      lower limit; which pixels those are gives how the charge was split
+      (single, two pixels, more), as for X-ray CCD event grades.
+    - *From mask to events:* connected hit pixels are one event
+      (`dip::Label`, diagonals included), measured with
+      `dip::MeasurementTool`. The charge is summed over the original image
+      less its local background, over the hit pixels and a border around them,
+      as the finder leaves out the faint edges.
+    - *Columns:* layer, position (charge-weighted, and the highest pixel),
+      charge in ADU and in e⁻ if the gain is known, highest value, number of
+      pixels, length and angle (tracks), split type, and flags: touches an
+      edge or blank pixels, saturated, or probably several hits in one.
+    - *Then, with what the viewer has or plans:* a histogram of the charge
+      with Fe-55's Kα and Kβ fitted gives the gain; charge against column or
+      row in the Plot panel gives the charge transfer inefficiency; choosing
+      single-pixel events only gives the narrowest peaks. Rows and marks on
+      the image should select each other.
+    - *Needed from the SDK:* a plugin can hand over images and series but
+      not a table. `fv::TableReader` can be implemented over
+      memory, so what is missing is a way to give one to the Table
+      panel, to the exports and to Python. The histogram and its fits have to
+      take a column of it too.
+    - *DIPlib's limits:* its median filter takes no mask, so blank pixels
+      need filling first, and the median of good pixels only needs code of
+      its own.
     - *Input:* one output at a time, with overscan subtracted and trimmed,
       so that no edge between amplifiers looks like a hit. Gain and read
       noise per output, from the header, a profile or typed in.
-    - *Output:* the mask as a target of its own and drawn over the image, the
-      number of hits and the fraction of pixels per layer, and a cleaned copy
-      with the hits as NaN (which statistics already ignore) or
+    - *Mask output:* the mask as a target of its own and drawn over the image,
+      the number of hits and the fraction of pixels per layer, and a cleaned
+      copy with the hits as NaN (which statistics already ignore) or
       replaced. The original is never changed.
     - *To settle:* whether the mask belongs to the image as a separate mask
       (§3, ImageDocument), so that statistics, histograms and fits can leave
-      hits out without a copy; a preview on the visible area while the limits
-      are changed; images read in parts or on a server; saturated stars
-      and their bleed trails; and spectra, where sky lines and the
-      object's trace are to be fitted and subtracted first, as the paper does.
-    - *Checking it:* made-up images with known hits, stars and noise, and a
-      comparison with astroscrappy on real frames. For dark frames, whose
-      hits are the signal, a list of hits with their size and charge
-      would be the natural next step.
+      hits out without a copy; events of many exposures in one list, which
+      Fe-55 usually needs for enough counts; a preview on the visible area
+      while the limits are changed; images read in parts or on a server;
+      saturated stars and their bleed trails; and spectra, where sky lines and
+      the object's trace are to be fitted and subtracted first, as the paper
+      does.
+    - *Checking it:* made-up images with hits of known place and charge, stars
+      and noise, for the mask and the event list; and a comparison with
+      astroscrappy on real frames.
   - **More DIPlib-based plugins:** contours (iso-level lines drawn over the
     image, levels from the display levels or listed), image moments of an
     ROI (centroid, second moments, size, ellipticity and angle; DIPlib's
