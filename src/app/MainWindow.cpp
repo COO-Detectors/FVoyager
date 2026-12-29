@@ -149,6 +149,16 @@ QString keepPartWord(fv::KeepPart part) {
 }
 } // namespace
 
+QDockWidget* MainWindow::addPanel(QWidget* panel, const QString& title, const QString& objectName,
+                                  Qt::DockWidgetArea area) {
+    auto* dock = new QDockWidget(title, this);
+    dock->setObjectName(objectName);
+    dock->setWidget(panel);
+    addDockWidget(area, dock);
+    dock->hide();
+    return dock;
+}
+
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle(QStringLiteral("FVoyager"));
     setAcceptDrops(true);
@@ -161,27 +171,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     viewArea_->addView(imageView_, viewArea_->freeName());
 
     header_ = new ui::MetadataTable(this);
-    headerDock_ = new QDockWidget(tr("Header"), this);
-    headerDock_->setObjectName(QStringLiteral("headerDock"));
-    headerDock_->setWidget(header_);
-    addDockWidget(Qt::BottomDockWidgetArea, headerDock_);
-    headerDock_->hide();
+    headerDock_ = addPanel(header_, tr("Header"), QStringLiteral("headerDock"), Qt::BottomDockWidgetArea);
 
     hduList_ = new ui::HduList(this);
-    hduDock_ = new QDockWidget(tr("HDUs"), this);
-    hduDock_->setObjectName(QStringLiteral("hduDock"));
-    hduDock_->setWidget(hduList_);
-    addDockWidget(Qt::LeftDockWidgetArea, hduDock_);
-    hduDock_->hide();
+    hduDock_ = addPanel(hduList_, tr("HDUs"), QStringLiteral("hduDock"), Qt::LeftDockWidgetArea);
     connect(hduList_, &ui::HduList::hduSelected, this, &MainWindow::selectHdu);
     connect(hduList_, &ui::HduList::showInNewViewRequested, this, &MainWindow::showHduInNewView);
 
     regionList_ = new ui::RegionList(this);
-    regionDock_ = new QDockWidget(tr("Regions"), this);
-    regionDock_->setObjectName(QStringLiteral("regionDock"));
-    regionDock_->setWidget(regionList_);
-    addDockWidget(Qt::LeftDockWidgetArea, regionDock_);
-    regionDock_->hide();
+    regionDock_ = addPanel(regionList_, tr("Regions"), QStringLiteral("regionDock"), Qt::LeftDockWidgetArea);
     connect(regionList_, &ui::RegionList::regionsChanged, this,
             [this](const std::vector<fv::Region>& regions) { imageView_->canvas()->setRegions(regions); });
     connect(regionList_, &ui::RegionList::convertToRoisRequested, this, &MainWindow::convertToRois);
@@ -195,11 +193,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(regionList_, &ui::RegionList::roiStyleRequested, this, &MainWindow::setRoiStyle);
 
     layerPanel_ = new ui::LayerPanel(this);
-    layerDock_ = new QDockWidget(tr("Layers"), this);
-    layerDock_->setObjectName(QStringLiteral("layerDock"));
-    layerDock_->setWidget(layerPanel_);
-    addDockWidget(Qt::LeftDockWidgetArea, layerDock_);
-    layerDock_->hide();
+    layerDock_ = addPanel(layerPanel_, tr("Layers"), QStringLiteral("layerDock"), Qt::LeftDockWidgetArea);
     connect(layerPanel_, &ui::LayerPanel::layerVisibilityChanged, this, [this](std::size_t layer, bool visible) {
         imageView_->setLayerVisible(layer, visible);
         updateModeActions();
@@ -235,11 +229,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     targetList_->setToolTip(tr("Opened files and images sent from Python; click one to show it, "
                                "right-click to close it"));
     targetList_->setContextMenuPolicy(Qt::CustomContextMenu);
-    targetDock_ = new QDockWidget(tr("Targets"), this);
-    targetDock_->setObjectName(QStringLiteral("targetDock"));
-    targetDock_->setWidget(targetList_);
-    addDockWidget(Qt::LeftDockWidgetArea, targetDock_);
-    targetDock_->hide();
+    targetDock_ = addPanel(targetList_, tr("Targets"), QStringLiteral("targetDock"), Qt::LeftDockWidgetArea);
     remote_ = new RemoteController(this);
     remote_->setCurrentViewSource([this] {
         ViewPane* pane = viewArea_ ? viewArea_->current() : nullptr;
@@ -329,11 +319,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     // Servers whose data is pulled as it is viewed.
     serverPanel_ = new ServerPanel(this);
     serverPanel_->setProfiles([this] { return profiles_ ? profiles_->texts() : std::vector<std::string>{}; });
-    serverDock_ = new QDockWidget(tr("Servers"), this);
-    serverDock_->setObjectName(QStringLiteral("serverDock"));
-    serverDock_->setWidget(serverPanel_);
-    addDockWidget(Qt::LeftDockWidgetArea, serverDock_);
-    serverDock_->hide();
+    serverDock_ = addPanel(serverPanel_, tr("Servers"), QStringLiteral("serverDock"), Qt::LeftDockWidgetArea);
     connect(serverPanel_, &ServerPanel::targetActivated, this, &MainWindow::openServerTarget);
     connect(serverPanel_, &ServerPanel::serverTargetChanged, this, &MainWindow::serverTargetChanged);
     connect(serverPanel_, &ServerPanel::disconnecting, this, &MainWindow::closeMirrors);
@@ -343,11 +329,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     // with statistics in the ROIs dock.
     roiPanel_ = new ui::RoiPanel(this);
     roiStatsTask_ = new ui::LatestTask(this);
-    roiDock_ = new QDockWidget(tr("ROIs"), this);
-    roiDock_->setObjectName(QStringLiteral("roiDock"));
-    roiDock_->setWidget(roiPanel_);
-    addDockWidget(Qt::BottomDockWidgetArea, roiDock_);
-    roiDock_->hide();
+    roiDock_ = addPanel(roiPanel_, tr("ROIs"), QStringLiteral("roiDock"), Qt::BottomDockWidgetArea);
 
     // Image Math: expressions over targets, run into new targets.
     ImageMathPanel::Host mathHost;
@@ -371,11 +353,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         remote_->startMath(cmd, std::move(done));
     };
     imageMathPanel_ = new ImageMathPanel(std::move(mathHost), this);
-    imageMathDock_ = new QDockWidget(tr("Image Math"), this);
-    imageMathDock_->setObjectName(QStringLiteral("imageMathDock"));
-    imageMathDock_->setWidget(imageMathPanel_);
-    addDockWidget(Qt::BottomDockWidgetArea, imageMathDock_);
-    imageMathDock_->hide();
+    imageMathDock_ = addPanel(imageMathPanel_, tr("Image Math"), QStringLiteral("imageMathDock"), Qt::BottomDockWidgetArea);
     connect(imageMathDock_, &QDockWidget::visibilityChanged, this, [this](bool visible) {
         if (visible) imageMathPanel_->focusExpression();
     });
@@ -1474,8 +1452,17 @@ void MainWindow::applyView(const remote::ViewCommand& command) {
 
 // --- records of what was shown, and Keep View -------------------------------------
 
+namespace {
+constexpr QLatin1String kTargetPrefix("target:");
+}
+
 QString MainWindow::targetKey(const std::string& name) {
-    return QStringLiteral("target:") + QString::fromStdString(name);
+    return kTargetPrefix + QString::fromStdString(name);
+}
+
+std::optional<std::string> MainWindow::targetOf(const QString& key) {
+    if (!key.startsWith(kTargetPrefix)) return std::nullopt;
+    return key.mid(kTargetPrefix.size()).toStdString();
 }
 
 fv::ViewRecord MainWindow::captureRecord() const {
@@ -1533,11 +1520,10 @@ void MainWindow::leaveShown() {
     fv::ViewRecord record = captureOwnRecord();
     carried_.reset();
     leftKey_ = key;
-    if (key.startsWith(QLatin1String("target:"))) {
-        const std::string name = key.mid(7).toStdString();
-        rememberEntry(name, &record);   // a file's entry: for the file, between runs too
+    if (const std::optional<std::string> target = targetOf(key)) {
+        rememberEntry(*target, &record);   // a file's entry: for the file, between runs too
         // A target's trims, turns and world settings live in the store, where clients see them.
-        remote_->storeTargetSettings(name, record.settings);
+        remote_->storeTargetSettings(*target, record.settings);
         record.settings = {};
     }
     records_[key] = std::move(record);
@@ -1546,8 +1532,8 @@ void MainWindow::leaveShown() {
 fv::ViewRecord MainWindow::recordFor(const QString& key) const {
     fv::ViewRecord r;
     if (const auto it = records_.find(key); it != records_.end()) r = it->second;
-    if (key.startsWith(QLatin1String("target:")))
-        if (const remote::Target* t = remote_->store().find(key.mid(7).toStdString())) r.settings = t->settings;
+    if (const auto target = targetOf(key))
+        if (const remote::Target* t = remote_->store().find(*target)) r.settings = t->settings;
     return r;
 }
 
@@ -1580,7 +1566,7 @@ QString MainWindow::enterShown(const QString& key, bool allowKeep) {
         if (!notKeptWords.isEmpty())
             note += (note.isEmpty() ? QString() : QStringLiteral("; ")) +
                     tr("not kept (they do not apply here): %1").arg(notKeptWords.join(QStringLiteral(", ")));
-        if (kept.replaced && key.startsWith(QLatin1String("target:")))
+        if (kept.replaced && targetOf(key))
             note += tr(", over this target's own settings");
     }
     leaving_.reset();
@@ -1588,8 +1574,7 @@ QString MainWindow::enterShown(const QString& key, bool allowKeep) {
     if (carried_) carried_->shown = captureRecord();
     if (pluginHost_) pluginHost_->notifyShownEntryChanged();   // PluginMemory's Entry scope
     // A target's store follows what is shown (unset parts took the window's).
-    if (key.startsWith(QLatin1String("target:")))
-        remote_->storeTargetSettings(key.mid(7).toStdString(), shownFrameSettings());
+    if (const auto target = targetOf(key)) remote_->storeTargetSettings(*target, shownFrameSettings());
     return note;
 }
 
@@ -1677,8 +1662,7 @@ void MainWindow::setKeepView(bool on) {
         const fv::ViewRecord own = captureOwnRecord();
         carried_.reset();
         applyRecord(own);
-        if (shownKey_.startsWith(QLatin1String("target:")))
-            remote_->storeTargetSettings(shownKey_.mid(7).toStdString(), shownFrameSettings());
+        if (const auto target = targetOf(shownKey_)) remote_->storeTargetSettings(*target, shownFrameSettings());
     }
     if (remote_) remote_->setKeepView(keepView_, fv::keepPartIds(keepParts_));
 }
@@ -1706,7 +1690,7 @@ void MainWindow::swapWithPrevious() {
         statusBar()->showMessage(tr("Nothing was shown before this"), 5000);
         return;
     }
-    const QString name = key.mid(7);   // "target:<name>"
+    const QString name = QString::fromStdString(targetOf(key).value_or(std::string()));
     if (remote_->store().find(name.toStdString())) remote_->displayTarget(name);
     else statusBar()->showMessage(tr("Target %1 is closed").arg(name), 5000);
 }
@@ -1869,6 +1853,22 @@ void MainWindow::clearView() {
     setWindowTitle(QStringLiteral("FVoyager"));
 }
 
+void MainWindow::fillLayerPanel(const fv::Frame& frame) {
+    if (frame.layers().size() < 2) {
+        layerPanel_->clear();
+        return;
+    }
+    layerPanel_->setFrame(frame);
+    layerPanel_->setPerLayerLevels(imageView_->perLayerLevels());
+    layerPanel_->selectLayer(0);
+}
+
+void MainWindow::keepVisibility(fv::Frame& frame, const fv::Frame& before) {
+    for (fv::Layer& layer : frame.layers())
+        for (const fv::Layer& old : before.layers())
+            if (old.name == layer.name) layer.visible = old.visible;
+}
+
 void MainWindow::showRemoteTarget(bool newTarget, bool resetView, bool resetLevels) {
     const remote::Target* t = remote_->displayedTarget();
     if (!t) return;
@@ -1885,23 +1885,14 @@ void MainWindow::showRemoteTarget(bool newTarget, bool resetView, bool resetLeve
         imageView_->setFrame(frame, /*resetView=*/true);
     } else {
         // Keep the user's layer visibility across updates.
-        for (fv::Layer& layer : frame.layers())
-            for (const fv::Layer& old : imageView_->frame().layers())
-                if (old.name == layer.name) layer.visible = old.visible;
+        keepVisibility(frame, imageView_->frame());
         imageView_->updateFrame(frame, resetLevels);
     }
     if (newTarget) applyRemoteDisplay(t->display);
 
     if (newTarget || resetView) {
-        if (frame.layers().size() > 1) {
-            layerPanel_->setFrame(frame);
-            layerPanel_->setPerLayerLevels(imageView_->perLayerLevels());
-            layerPanel_->selectLayer(0);
-            layerDock_->show();
-        } else {
-            layerPanel_->clear();
-            layerDock_->hide();
-        }
+        fillLayerPanel(frame);
+        layerDock_->setVisible(frame.layers().size() > 1);
     }
     // How the window last showed it (or Keep View), after the layer panel
     // so restored visibility shows there too.
@@ -2558,12 +2549,12 @@ void MainWindow::closeRemoteTarget() {
 }
 
 void MainWindow::updateTargetList() {
-    std::erase_if(records_, [this](const auto& entry) {
-        return entry.first.startsWith(QLatin1String("target:")) &&
-               !remote_->store().find(entry.first.mid(7).toStdString());
-    });
-    if (previousKey_.startsWith(QLatin1String("target:")) && !remote_->store().find(previousKey_.mid(7).toStdString()))
-        previousKey_.clear();
+    const auto closed = [this](const QString& key) {
+        const auto target = targetOf(key);
+        return target && !remote_->store().find(*target);
+    };
+    std::erase_if(records_, [&](const auto& entry) { return closed(entry.first); });
+    if (closed(previousKey_)) previousKey_.clear();
     std::erase_if(targetMemory_, [this](const auto& entry) { return !remote_->store().find(entry.first); });
     const bool hadTargets = targetList_->count() > 0;
     targetList_->clear();
@@ -2839,6 +2830,13 @@ std::optional<fv::LinearWorld> profileMap(const remote::FrameSettings& s) {
 
 bool hasParts(const remote::FrameSettings& s) { return s.trims || s.turns || s.world; }
 
+/// Puts the parts `from` has over those of `onto`.
+void overlay(remote::FrameSettings& onto, const remote::FrameSettings& from) {
+    if (from.trims) onto.trims = from.trims;
+    if (from.turns) onto.turns = from.turns;
+    if (from.world) onto.world = from.world;
+}
+
 } // namespace
 
 void MainWindow::fetchMirrorSettings(const QString& name) {
@@ -2900,9 +2898,7 @@ void MainWindow::fetchMirrorSettings(const QString& name) {
                     remote_->storeTargetSettings(local, shownFrameSettings());
                 } else {
                     remote::FrameSettings merged = t->settings;   // parts the server leaves unset stay
-                    if (settings.trims) merged.trims = settings.trims;
-                    if (settings.turns) merged.turns = settings.turns;
-                    if (settings.world) merged.world = settings.world;
+                    overlay(merged, settings);
                     remote_->storeTargetSettings(local, merged);
                 }
                 pushMirrorSettings(name);   // what this side has that the server does not say
@@ -2933,10 +2929,7 @@ void MainWindow::pushMirrorSettings(const QString& name) {
     qCDebug(lcMirror) << "sending to the server for" << name << ":" << (command.settings.trims ? "trims" : "")
                       << (command.settings.turns ? "turns" : "") << (command.settings.world ? "world" : "");
     // Taken as sent; the server's Settings event brings back what it kept.
-    remote::FrameSettings& known = *it->second.serverSettings;
-    if (command.settings.trims) known.trims = command.settings.trims;
-    if (command.settings.turns) known.turns = command.settings.turns;
-    if (command.settings.world) known.world = command.settings.world;
+    overlay(*it->second.serverSettings, command.settings);
     it->second.connection->inBackground(
         this, std::chrono::seconds(20), [this, name, command](remote::RemoteClient& client) -> std::function<void()> {
             try {

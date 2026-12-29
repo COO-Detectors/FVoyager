@@ -193,10 +193,9 @@ void MainWindow::connectView(ui::ImageView* view) {
 void MainWindow::recordShown() {
     if (shownKey_.isEmpty() || imageView_->frame().empty()) return;
     fv::ViewRecord record = captureOwnRecord();
-    if (shownKey_.startsWith(QLatin1String("target:"))) {
-        const std::string name = shownKey_.mid(7).toStdString();
-        rememberEntry(name, &record);   // a file's entry: for the file, between runs too
-        remote_->storeTargetSettings(name, shownFrameSettings());   // still on screen, in its view
+    if (const std::optional<std::string> target = targetOf(shownKey_)) {
+        rememberEntry(*target, &record);   // a file's entry: for the file, between runs too
+        remote_->storeTargetSettings(*target, shownFrameSettings());   // still on screen, in its view
         record.settings = {};
     }
     records_[shownKey_] = std::move(record);
@@ -256,13 +255,7 @@ void MainWindow::refreshShownPanels() {
         return;
     }
     const fv::Frame& frame = imageView_->frame();
-    if (frame.layers().size() > 1) {
-        layerPanel_->setFrame(frame);
-        layerPanel_->setPerLayerLevels(imageView_->perLayerLevels());
-        layerPanel_->selectLayer(0);
-    } else {
-        layerPanel_->clear();
-    }
+    fillLayerPanel(frame);
     header_->setMetadata(frame.empty() ? fv::Metadata{} : frame.layers().front().metadata());
     if (remote_->displayedTarget()) {
         showMirrorHdus();
@@ -340,9 +333,7 @@ void MainWindow::updateOtherViews(const QString& name, bool resetView, bool rese
         if (resetView) {
             view->setFrame(frame, /*resetView=*/true);
         } else {
-            for (fv::Layer& layer : frame.layers())   // keep the layers hidden there
-                for (const fv::Layer& old : view->frame().layers())
-                    if (old.name == layer.name) layer.visible = old.visible;
+            keepVisibility(frame, view->frame());   // keep the layers hidden there
             view->updateFrame(frame, resetLevels);
         }
     }

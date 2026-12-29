@@ -672,8 +672,9 @@ void MainWindow::rememberAll() {
 }
 
 std::optional<MainWindow::MemorySlot> MainWindow::shownMemory(bool suffixed) {
-    if (!shownKey_.startsWith(QLatin1String("target:"))) return std::nullopt;
-    const std::string name = shownKey_.mid(7).toStdString();
+    const std::optional<std::string> target = targetOf(shownKey_);
+    if (!target) return std::nullopt;
+    const std::string& name = *target;
     // A plugin's target made from a file's entry: that entry's, under its name.
     if (const auto it = targetMemory_.find(name); it != targetMemory_.end()) {
         MemorySlot s = it->second;

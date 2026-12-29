@@ -185,6 +185,10 @@ private:
     // Remote API targets (docs/DESIGN.md §8).
     void applyRemoteEnabled();
     void showRemoteTarget(bool newTarget, bool resetView, bool resetLevels);
+    /// The Layers panel for `frame`: empty unless it has several.
+    void fillLayerPanel(const fv::Frame& frame);
+    /// Shows and hides `frame`'s layers as those of the same name in `before`.
+    static void keepVisibility(fv::Frame& frame, const fv::Frame& before);
     void applyRemoteDisplay(const remote::TargetDisplay& display);
     void closeRemoteTarget();
     void updateTargetList();
@@ -396,6 +400,8 @@ private:
     // Records of how each target was shown, and Keep View (docs/DESIGN.md
     // §8, "Target settings and Keep View"). Keys: "target:<name>".
     static QString targetKey(const std::string& name);
+    /// The target such a key names; nullopt for any other key.
+    static std::optional<std::string> targetOf(const QString& key);
     /// What the window shows now, as a record (trims, turns, world included).
     fv::ViewRecord captureRecord() const;
     /// The same as the target's own record: without what Keep View carried
@@ -577,6 +583,9 @@ private:
     void updateOtherViews(const QString& name, bool resetView, bool resetLevels);
     /// Empties a view that is not current.
     void clearOtherView(ViewPane* pane);
+    /// A panel in a dock of its own, hidden. `objectName` keeps its place in
+    /// saved layouts.
+    QDockWidget* addPanel(QWidget* panel, const QString& title, const QString& objectName, Qt::DockWidgetArea area);
     /// The Window menu.
     void createWindowMenu();
     /// Levels from a box: the status bar says how it went.
