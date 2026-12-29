@@ -254,7 +254,8 @@ void Panel::split(bool resetView) {
     const QString name = source.name;
     const std::size_t images = source.layers.size(), count = layers.size();
     splitter_.show(std::move(source), std::move(layers), options_.toJson(), resetView);
-    status_ = several ? tr("Split the %1 images of %2 into %3 outputs.").arg(images).arg(name).arg(count)
+    status_ = several ? tr("Split the %1 images of %2 into %3 outputs.").arg(QString::number(images), name,
+                                                                             QString::number(count))
                       : tr("Split %1 into %2.").arg(name, sizeText(last));
     updateControls();
 }

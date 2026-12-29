@@ -50,7 +50,6 @@ public:
 
     /// Count axis of the stretched histogram: log (default) or linear.
     void setLogCounts(bool log);
-    bool logCounts() const { return logCounts_; }
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;

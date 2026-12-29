@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QSettings>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -188,9 +189,12 @@ int main(int argc, char** argv) {
         // Removing a detached view closes its window.
         f.area->setDetached(two, true);
         settle();
+        const QPointer<QWidget> own = two->window();
+        FV_CHECK(two->detached() && own != &f.window && own->isVisible());
         FV_CHECK(f.area->removeView(two));
         settle();
         FV_CHECK(f.area->views().size() == 1);
+        FV_CHECK(!own || !own->isVisible());
     });
 
     run("the downsampling method changes what is drawn, not the levels", [] {

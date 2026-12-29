@@ -61,6 +61,55 @@ TargetEvent fromPb(fvpb::TargetChanged::Kind kind) {
     return TargetEvent::Updated;
 }
 
+void toPb(const Metadata& metadata, google::protobuf::RepeatedPtrField<fvpb::MetadataRecord>* out) {
+    for (const MetadataRecord& rec : metadata.records()) {
+        fvpb::MetadataRecord* m = out->Add();
+        m->set_key(rec.key);
+        m->set_value(rec.value);
+        m->set_comment(rec.comment);
+    }
+}
+
+Metadata fromPb(const google::protobuf::RepeatedPtrField<fvpb::MetadataRecord>& records) {
+    Metadata out;
+    for (const fvpb::MetadataRecord& m : records) out.append({m.key(), m.value(), m.comment()});
+    return out;
+}
+
+namespace {
+
+/// As the wire has it: 0xRRGGBBAA.
+std::uint32_t packed(const Rgba& c) {
+    return (std::uint32_t{c.r} << 24) | (std::uint32_t{c.g} << 16) | (std::uint32_t{c.b} << 8) | c.a;
+}
+
+Rgba unpacked(std::uint32_t v) {
+    return Rgba{static_cast<std::uint8_t>(v >> 24), static_cast<std::uint8_t>(v >> 16), static_cast<std::uint8_t>(v >> 8),
+                static_cast<std::uint8_t>(v)};
+}
+
+void toPb(const PixelRect& r, fvpb::PixelRect* out) {
+    out->set_x0(r.x0);
+    out->set_x1(r.x1);
+    out->set_y0(r.y0);
+    out->set_y1(r.y1);
+}
+
+PixelRect fromPb(const fvpb::PixelRect& in) { return PixelRect{in.x0(), in.x1(), in.y0(), in.y1()}; }
+
+void toPb(const Affine2D& m, fvpb::Transform* out) {
+    out->set_a(m.a);
+    out->set_b(m.b);
+    out->set_c(m.c);
+    out->set_d(m.d);
+    out->set_tx(m.tx);
+    out->set_ty(m.ty);
+}
+
+Affine2D fromPb(const fvpb::Transform& in) { return Affine2D{in.a(), in.b(), in.c(), in.d(), in.tx(), in.ty()}; }
+
+} // namespace
+
 void toPb(const Region& r, fvpb::Region* out) {
     out->set_name(r.name);
     out->set_source(r.source);
@@ -69,14 +118,12 @@ void toPb(const Region& r, fvpb::Region* out) {
     out->set_x_max(r.xMax);
     out->set_y_min(r.yMin);
     out->set_y_max(r.yMax);
-    const Rgba c = r.style.color;
-    out->set_rgba((std::uint32_t{c.r} << 24) | (std::uint32_t{c.g} << 16) | (std::uint32_t{c.b} << 8) | c.a);
+    out->set_rgba(packed(r.style.color));
     out->set_visible(r.visible);
     out->set_dashed(r.style.dashed);
     if (r.style.line != LineStyle::Default) out->set_line_style(lineStyleName(r.style.line));
     out->set_line_width(r.style.lineWidth);
-    const Rgba f = r.style.fill;
-    out->set_fill_rgba((std::uint32_t{f.r} << 24) | (std::uint32_t{f.g} << 16) | (std::uint32_t{f.b} << 8) | f.a);
+    out->set_fill_rgba(packed(r.style.fill));
     out->set_shape(regionShapeName(r.shape));
     out->set_cx(r.cx);
     out->set_cy(r.cy);
@@ -167,18 +214,12 @@ Region fromPb(const fvpb::Region& in) {
     r.xMax = std::max(in.x_min(), in.x_max());
     r.yMin = std::min(in.y_min(), in.y_max());
     r.yMax = std::max(in.y_min(), in.y_max());
-    if (in.rgba() != 0) {
-        const std::uint32_t v = in.rgba();
-        r.style.color = Rgba{static_cast<std::uint8_t>(v >> 24), static_cast<std::uint8_t>(v >> 16),
-                             static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v)};
-    }
+    if (in.rgba() != 0) r.style.color = unpacked(in.rgba());
     r.visible = in.visible();
     r.style.dashed = in.dashed();
     r.style.line = parseLineStyle(in.line_style()).value_or(LineStyle::Default);   // clients check the names
     if (std::isfinite(in.line_width()) && in.line_width() > 0.0) r.style.lineWidth = std::min(in.line_width(), 50.0);
-    const std::uint32_t f = in.fill_rgba();
-    r.style.fill = Rgba{static_cast<std::uint8_t>(f >> 24), static_cast<std::uint8_t>(f >> 16),
-                        static_cast<std::uint8_t>(f >> 8), static_cast<std::uint8_t>(f)};
+    r.style.fill = unpacked(in.fill_rgba());
 
     const std::optional<RegionShape> shape = parseRegionShape(in.shape());
     if (!shape) throw RemoteError(RemoteError::Code::BadRequest, "unknown region shape '" + in.shape() + "'");
@@ -399,29 +440,10 @@ void encodeLayers(const std::vector<LayerData>& layers,
         }
         h->set_name(layer.name);
         h->set_label(layer.label);
-        for (const MetadataRecord& rec : layer.metadata.records()) {
-            fvpb::MetadataRecord* m = h->add_metadata();
-            m->set_key(rec.key);
-            m->set_value(rec.value);
-            m->set_comment(rec.comment);
-        }
+        toPb(layer.metadata, h->mutable_metadata());
         h->set_origin(fvpb::ORIGIN_LOWER);
-        if (layer.toFrame) {
-            fvpb::Transform* t = h->mutable_transform();
-            t->set_a(layer.toFrame->a);
-            t->set_b(layer.toFrame->b);
-            t->set_c(layer.toFrame->c);
-            t->set_d(layer.toFrame->d);
-            t->set_tx(layer.toFrame->tx);
-            t->set_ty(layer.toFrame->ty);
-        }
-        if (layer.crop) {
-            fvpb::PixelRect* c = h->mutable_crop();
-            c->set_x0(layer.crop->x0);
-            c->set_x1(layer.crop->x1);
-            c->set_y0(layer.crop->y0);
-            c->set_y1(layer.crop->y1);
-        }
+        if (layer.toFrame) toPb(*layer.toFrame, h->mutable_transform());
+        if (layer.crop) toPb(*layer.crop, h->mutable_crop());
         buffers.push_back(array ? arrayMessage(*array) : zmq::message_t());
     }
 }
@@ -451,15 +473,9 @@ std::vector<LayerData> decodeLayers(const google::protobuf::RepeatedPtrField<fvp
         } catch (const ArrayError& e) {
             throw RemoteError(RemoteError::Code::BadRequest, "array " + std::to_string(i) + ": " + e.what());
         }
-        for (const fvpb::MetadataRecord& m : h.metadata()) layer.metadata.append({m.key(), m.value(), m.comment()});
-        if (h.has_transform()) {
-            const fvpb::Transform& t = h.transform();
-            layer.toFrame = Affine2D{t.a(), t.b(), t.c(), t.d(), t.tx(), t.ty()};
-        }
-        if (h.has_crop()) {
-            const fvpb::PixelRect& c = h.crop();
-            layer.crop = PixelRect{c.x0(), c.x1(), c.y0(), c.y1()};
-        }
+        layer.metadata = fromPb(h.metadata());
+        if (h.has_transform()) layer.toFrame = fromPb(h.transform());
+        if (h.has_crop()) layer.crop = fromPb(h.crop());
         layers.push_back(std::move(layer));
     }
     return layers;
@@ -473,28 +489,11 @@ void toPb(const LayerInfo& info, fvpb::LayerGeometry* out) {
     h->add_shape(info.width);
     h->set_name(info.name);
     h->set_label(info.label);
-    for (const MetadataRecord& rec : info.metadata.records()) {
-        fvpb::MetadataRecord* m = h->add_metadata();
-        m->set_key(rec.key);
-        m->set_value(rec.value);
-        m->set_comment(rec.comment);
-    }
+    toPb(info.metadata, h->mutable_metadata());
     h->set_origin(fvpb::ORIGIN_LOWER);
-    fvpb::Transform* t = h->mutable_transform();
-    t->set_a(info.toFrame.a);
-    t->set_b(info.toFrame.b);
-    t->set_c(info.toFrame.c);
-    t->set_d(info.toFrame.d);
-    t->set_tx(info.toFrame.tx);
-    t->set_ty(info.toFrame.ty);
-    const auto rect = [](const PixelRect& r, fvpb::PixelRect* p) {
-        p->set_x0(r.x0);
-        p->set_x1(r.x1);
-        p->set_y0(r.y0);
-        p->set_y1(r.y1);
-    };
-    if (info.crop) rect(*info.crop, h->mutable_crop());
-    rect(info.shown, out->mutable_shown());
+    toPb(info.toFrame, h->mutable_transform());
+    if (info.crop) toPb(*info.crop, h->mutable_crop());
+    toPb(info.shown, out->mutable_shown());
     if (info.blank) out->set_blank(*info.blank);
     if (info.scan) {
         fvpb::ScanOrder* s = out->mutable_scan();
@@ -536,17 +535,10 @@ LayerInfo fromPb(const fvpb::LayerGeometry& geometry) {
     info.width = h.shape(n - 1);
     info.height = h.shape(n - 2);
     info.planes = n == 3 ? h.shape(0) : 1;
-    for (const fvpb::MetadataRecord& m : h.metadata()) info.metadata.append({m.key(), m.value(), m.comment()});
-    if (h.has_transform()) {
-        const fvpb::Transform& t = h.transform();
-        info.toFrame = Affine2D{t.a(), t.b(), t.c(), t.d(), t.tx(), t.ty()};
-    }
-    if (h.has_crop()) {
-        const fvpb::PixelRect& c = h.crop();
-        info.crop = PixelRect{c.x0(), c.x1(), c.y0(), c.y1()};
-    }
-    const fvpb::PixelRect& s = geometry.shown();
-    info.shown = PixelRect{s.x0(), s.x1(), s.y0(), s.y1()};
+    info.metadata = fromPb(h.metadata());
+    if (h.has_transform()) info.toFrame = fromPb(h.transform());
+    if (h.has_crop()) info.crop = fromPb(h.crop());
+    info.shown = fromPb(geometry.shown());
     if (geometry.has_blank()) info.blank = geometry.blank();
     if (geometry.has_scan())
         info.scan = ScanOrder{geometry.scan().from_right(), geometry.scan().from_top(), geometry.scan().fast_along_y()};
@@ -598,13 +590,7 @@ void toPb(const FrameQuery& q, fvpb::FrameQuery* out) {
         fvpb::LayerState* s = out->add_layers();
         s->set_name(l.name);
         s->set_visible(l.visible);
-        if (l.crop) {
-            fvpb::PixelRect* c = s->mutable_crop();
-            c->set_x0(l.crop->x0);
-            c->set_x1(l.crop->x1);
-            c->set_y0(l.crop->y0);
-            c->set_y1(l.crop->y1);
-        }
+        if (l.crop) toPb(*l.crop, s->mutable_crop());
     }
     if (q.area) toPb(*q.area, out->mutable_area());
 }
@@ -615,10 +601,7 @@ FrameQuery fromPb(const fvpb::FrameQuery& in) {
     q.plane = in.plane();
     for (const fvpb::LayerState& s : in.layers()) {
         LayerState l{s.name(), s.visible(), std::nullopt};
-        if (s.has_crop()) {
-            const fvpb::PixelRect& c = s.crop();
-            l.crop = PixelRect{c.x0(), c.x1(), c.y0(), c.y1()};
-        }
+        if (s.has_crop()) l.crop = fromPb(s.crop());
         q.layers.push_back(std::move(l));
     }
     if (in.has_area()) {

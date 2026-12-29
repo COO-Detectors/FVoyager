@@ -5,6 +5,7 @@
 
 #include "fv/core/ImagePlane.h"
 #include "fv/core/Display.h"
+#include "fv/core/io/FileCache.h"
 #include "fv/core/io/FitsFile.h"
 #include "fv/core/io/HeaderSections.h"
 
@@ -383,6 +384,19 @@ void testUnreadableSections() {
     FV_CHECK(bad[0].value == "[2:4105:1,51:1074:1]" && !bad[0].reason.empty() && bad[0].layer.empty());
 }
 
+void testPackedByContent() {
+    // Held unpacked in memory whatever it is called, and counted so.
+    const fs::path gz = tempDir() / "packed.fits.gz", path = tempDir() / "packed.fits";
+    {
+        Writer w(gz);
+        w.image(SHORT_IMG, {100, 100});
+        w.pixels(TSHORT, std::vector<short>(10000, 7));
+    }
+    fs::rename(gz, path);
+    const FitsFile file = FitsFile::open(path.string());
+    FV_CHECK(io::FileCache::estimatedBytes(file) == 20000);
+}
+
 void testMissingFile() {
     FV_CHECK_THROWS(FitsFile::open((tempDir() / "does-not-exist.fits").string()), FitsError);
 }
@@ -401,6 +415,7 @@ int main() {
     test::run("section parsing", testSectionParsing);
     test::run("section regions", testSectionRegions);
     test::run("unreadable sections", testUnreadableSections);
+    test::run("packed, told by content", testPackedByContent);
     test::run("missing file", testMissingFile);
     std::error_code ec;
     fs::remove_all(tempDir(), ec);

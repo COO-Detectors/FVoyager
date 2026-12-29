@@ -136,7 +136,8 @@ dip::Image decodeArray(const ArraySpec& spec, std::shared_ptr<void> owner, const
         if (n == 0) throw ArrayError("array is empty");
         count = checkedMul(count, n);
     }
-    checkedMul(count, item);
+    constexpr auto kMost = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    if (checkedMul(count, item) > kMost) throw ArrayError("array size overflows");
 
     // Byte strides in numpy order; C-contiguous when not given.
     std::vector<std::int64_t> strides(nd);
@@ -151,18 +152,20 @@ dip::Image decodeArray(const ArraySpec& spec, std::shared_ptr<void> owner, const
     }
 
     // Extent reached from element [0, ..., 0]; every stride a whole number of items.
+    // `reach`, from the lowest to the highest, is what may not overflow.
     std::int64_t lowest = 0, highest = 0;
+    std::uint64_t reach = 0;
     for (std::size_t i = 0; i < nd; ++i) {
         if (strides[i] % static_cast<std::int64_t>(item) != 0)
             throw ArrayError("stride is not a multiple of the item size");
-        if (spec.shape[i] > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
-            throw ArrayError("array size overflows");
-        const auto span = static_cast<std::int64_t>(spec.shape[i] - 1);
-        if (strides[i] != 0 && span > std::numeric_limits<std::int64_t>::max() / std::abs(strides[i]))
-            throw ArrayError("array size overflows");
-        (strides[i] < 0 ? lowest : highest) += span * strides[i];
+        const std::uint64_t span = spec.shape[i] - 1;
+        const std::uint64_t step = strides[i] < 0 ? 0 - static_cast<std::uint64_t>(strides[i])
+                                                  : static_cast<std::uint64_t>(strides[i]);
+        if (step != 0 && span > (kMost - item - reach) / step) throw ArrayError("array size overflows");
+        reach += span * step;
+        if (span != 0) (strides[i] < 0 ? lowest : highest) += static_cast<std::int64_t>(span) * strides[i];
     }
-    const std::uint64_t needed = static_cast<std::uint64_t>(highest - lowest) + item;
+    const std::uint64_t needed = reach + item;
     if (size < needed)
         throw ArrayError("buffer too small: " + std::to_string(size) + " bytes for an array needing " +
                          std::to_string(needed));
@@ -177,7 +180,7 @@ dip::Image decodeArray(const ArraySpec& spec, std::shared_ptr<void> owner, const
     if (!segment || info.swap || !aligned) {
         auto staging = std::shared_ptr<std::byte[]>(new std::byte[needed]);
         std::memcpy(staging.get(), base, needed);
-        if (info.swap) byteSwap(staging.get(), needed, swapUnit(info.type));
+        if (info.swap) byteSwap(staging.get(), needed, align);
         start = staging.get();
         segment = std::shared_ptr<void>(staging, staging.get());
     }
@@ -191,11 +194,7 @@ dip::Image decodeArray(const ArraySpec& spec, std::shared_ptr<void> owner, const
     }
     void* origin = start - lowest;
     dip::Image view(dip::DataSegment(segment), origin, info.type, sizes, dipStrides);
-    if (spec.origin == Origin::Upper && nd >= 2) {
-        dip::BooleanArray flip(nd, false);
-        flip[1] = true;
-        view.Mirror(flip);
-    }
+    if (spec.origin == Origin::Upper && nd >= 2) view.Mirror(1);
     if (view.HasNormalStrides()) return view;
 
     dip::Image out(view.Sizes(), 1, view.DataType());
@@ -217,11 +216,7 @@ EncodedArray encodeArray(const dip::Image& image, Origin origin) {
     out.spec.origin = origin;
 
     dip::Image view = image;
-    if (origin == Origin::Upper && view.Dimensionality() >= 2) {
-        dip::BooleanArray flip(view.Dimensionality(), false);
-        flip[1] = true;
-        view.Mirror(flip);
-    }
+    if (origin == Origin::Upper && view.Dimensionality() >= 2) view.Mirror(1);
     if (view.HasNormalStrides()) {
         out.image = view;
     } else {

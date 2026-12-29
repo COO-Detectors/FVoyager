@@ -92,7 +92,7 @@ void testNoHeader() {
 }
 
 void testHeaderFlipped() {
-    if (!Wcs::available()) return;
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     // A layer drawn mirrored (toFrame x' = 9 - x) whose own WCS runs the
     // other way: frame x 0 is its pixel 9, world 9 * 0.015.
     const Metadata h = mmHeader(0.0, 0.015, "focal plane");
@@ -117,7 +117,7 @@ void testHeaderFlipped() {
 }
 
 void testMosaic() {
-    if (!Wcs::available()) return;
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     // Two 10-pixel layers side by side; B's WCS continues A's.
     const Metadata a = mmHeader(0.0), b = mmHeader(0.15);
     std::vector<WorldLayer> layers{layer("A", &a, {}), layer("B", &b, Affine2D::translation(10.0, 0.0))};
@@ -147,7 +147,7 @@ void testMosaic() {
 }
 
 void testBadHeader() {
-    if (!Wcs::available()) return;
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
     Metadata bad = mmHeader(0.0);
     bad.append({"CD1_1", "0", ""});
     bad.append({"CD1_2", "0", ""});

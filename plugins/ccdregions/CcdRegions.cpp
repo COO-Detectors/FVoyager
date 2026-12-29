@@ -177,13 +177,15 @@ void Panel::readControls() {
     Settings s = settings_;
     if (enabled_->isEnabled()) s.enabled = enabled_->isChecked();   // greyed: ticked for the profile's
     s.useProfile = useProfile_->isChecked();
-    s.geometry.serialPrescan = serialPrescan_->value();
-    s.geometry.parallelPrescan = parallelPrescan_->value();
-    s.geometry.columns = columns_->value();
-    s.geometry.rows = rows_->value();
+    if (columns_->isEnabled()) {   // greyed with the others: they show the profile's
+        s.geometry.serialPrescan = serialPrescan_->value();
+        s.geometry.parallelPrescan = parallelPrescan_->value();
+        s.geometry.columns = columns_->value();
+        s.geometry.rows = rows_->value();
+        s.geometry.serialAlongY = serialAxis_->currentData().toBool();
+    }
     s.geometry.binX = binX_->value();
     s.geometry.binY = binY_->value();
-    s.geometry.serialAlongY = serialAxis_->currentData().toBool();
     setSettings(s);
 }
 
@@ -405,7 +407,7 @@ void Panel::recall() {
     const QJsonValue mine = memory_.value(QStringLiteral("settings"), memoryScope());
     if (mine.isObject()) {
         try {
-            s = parse(mine.toObject(), s);
+            s = parse(mine.toObject(), s, /*leastSize=*/0);
         } catch (const std::exception&) {
             // Remembered by another version and no longer understood: the last used.
         }
@@ -418,7 +420,7 @@ void Panel::recall() {
 
 void Panel::applyJson(const QJsonObject& p) { setSettings(parse(p, settings_)); }
 
-Settings Panel::parse(const QJsonObject& p, Settings s) const {
+Settings Panel::parse(const QJsonObject& p, Settings s, long long leastSize) const {
     const auto bad = [](const std::string& why) { throw RemoteError(RemoteError::Code::BadRequest, "ccdregions: " + why); };
     const auto count = [&](const QJsonValue& v, const std::string& key, long long lo) {
         const double d = v.toDouble(-1e300);
@@ -446,9 +448,9 @@ Settings Panel::parse(const QJsonObject& p, Settings s) const {
         } else if (key == "parallel_prescan") {
             s.geometry.parallelPrescan = count(v, key, 0);
         } else if (key == "columns") {
-            s.geometry.columns = count(v, key, 1);
+            s.geometry.columns = count(v, key, leastSize);
         } else if (key == "rows") {
-            s.geometry.rows = count(v, key, 1);
+            s.geometry.rows = count(v, key, leastSize);
         } else if (key == "binning") {
             if (v.isDouble()) {
                 s.geometry.binX = s.geometry.binY = int(count(v, key, 1));

@@ -5,6 +5,7 @@
 
 #include <fitsio.h>
 
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -42,6 +43,16 @@ inline void check(int status, const std::string& context) {
         message += detail;
     }
     throw FitsError(message, status);
+}
+
+/// Whether CFITSIO holds the file whole in memory, unpacked: by its first
+/// bytes, gzip 1f 8b, compress 1f 9d or bzip2 "BZh".
+inline bool unpackedWhole(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    unsigned char magic[3] = {};
+    in.read(reinterpret_cast<char*>(magic), 3);
+    return in.gcount() == 3 && ((magic[0] == 0x1f && (magic[1] == 0x8b || magic[1] == 0x9d)) ||
+                                (magic[0] == 'B' && magic[1] == 'Z' && magic[2] == 'h'));
 }
 
 inline std::string trim(const char* s) {

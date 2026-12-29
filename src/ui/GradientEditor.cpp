@@ -367,19 +367,23 @@ void GradientEditor::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 void GradientEditor::editStopColour(int index) {
-    const fv::ColorStop current = map_.stops()[static_cast<std::size_t>(index)];
+    const auto at = static_cast<std::size_t>(index);
+    if (at >= map_.stops().size()) return;   // the map changed while the menu was open
+    const fv::ColorStop current = map_.stops()[at];
     const QColor colour = QColorDialog::getColor(toQColor(current.color), this, tr("Stop colour"),
                                                  QColorDialog::ShowAlphaChannel);
     if (!colour.isValid()) return;
     auto stops = map_.stops();
-    stops[static_cast<std::size_t>(index)].color = toRgba(colour);
+    // The map can change while the dialog is open: only the stop that was asked about.
+    if (at >= stops.size() || stops[at].position != current.position) return;
+    stops[at].color = toRgba(colour);
     dragIndex_ = -1;
     applyStops(std::move(stops), nullptr);
 }
 
 void GradientEditor::removeStop(int index) {
     auto stops = map_.stops();
-    if (stops.size() <= 2) return;
+    if (stops.size() <= 2 || static_cast<std::size_t>(index) >= stops.size()) return;
     stops.erase(stops.begin() + index);
     dragIndex_ = -1;
     applyStops(std::move(stops), nullptr);

@@ -353,13 +353,24 @@ int main(int argc, char** argv) {
         for (Region& r : f.rois) r.source = kRoiSource;
         f.host->notifyRoisChanged();
         ui::CanvasView* canvas = f.view->canvas();
+        canvas->setRegions(f.rois);   // as MainWindow does
+        // Whether the ROI with an edge at x is drawn in its own colour: green, unlike the image.
+        const auto coloured = [&](double x) {
+            settle();
+            return fv::test::drawnAt(f.canvas(), f.screen({x, 50}), QColor(0, 255, 0));
+        };
+        constexpr double left = -0.5, middle = 1.5, right = 9.5;
         f.list()->setCurrentItem(f.item("ROI left"));
         settle();
         FV_CHECK(canvas->greyRois().empty());
+        FV_CHECK(coloured(left) && coloured(middle) && coloured(right));
         f.button("Grey Others")->click();
         FV_CHECK((canvas->greyRois() == Names{"middle", "right"}));
+        FV_CHECK(coloured(left) && !coloured(middle) && !coloured(right));
+        FV_CHECK(fv::test::drawnAt(f.canvas(), f.screen({middle, 50}), ui::SeriesPlot::greyOnImage()));
         f.item("ROI right")->setSelected(true);
         FV_CHECK((canvas->greyRois() == Names{"middle"}));
+        FV_CHECK(coloured(left) && !coloured(middle) && coloured(right));
         f.list()->setCurrentItem(f.item("Whole image"));   // no ROI stands out
         settle();
         FV_CHECK(canvas->greyRois().empty());
@@ -590,29 +601,31 @@ int main(int argc, char** argv) {
 
     fv::test::run("fit choices are kept: the model everywhere, the range with the image", [] {
         FitSettings s;
-        s.model = "gauss";
+        s.model = "gauss_const";   // not the default
         s.statistic = FitStatistic::LeastSquares;
         s.integrate = true;
         s.autoRefit = false;
         s.range = ui::PlotRange{1.5, 2.5};
-        s.parameters["gauss"]["mu"].value = 2.0;
-        s.parameters["gauss"]["mu"].fixed = true;
+        s.parameters["gauss_const"]["mu"].value = 2.0;
+        s.parameters["gauss_const"]["mu"].fixed = true;
         const FitSettings back = FitSettings::fromJson(s.toJson(), {});
         FV_CHECK(back.toJson() == s.toJson() && back.integrate && !back.autoRefit && back.range == s.range);
-        FV_CHECK(back.specs().at("mu").fixed);
+        FV_CHECK(back.model == "gauss_const" && back.specs().at("mu").fixed);
 
         {
             Fixture f;
             f.entry = "hdu:1";
-            f.json({{"statistic", "least_squares"}, {"fit_range", QJsonArray{1, 5}}});
+            f.json({{"model", "gauss_const"}, {"statistic", "least_squares"}, {"fit_range", QJsonArray{1, 5}}});
             f.entry = "hdu:2";
             f.host->notifyShownEntryChanged();
+            FV_CHECK(f.panel->fitSettings().model == "gauss_const");
             f.json({{"fit_range", QJsonArray{2, 6}}});
             f.entry = "hdu:1";
             f.host->notifyShownEntryChanged();
             FV_CHECK(f.panel->fitSettings().range == ui::PlotRange(1.0, 5.0));
         }
         Fixture again;
+        FV_CHECK(again.panel->fitSettings().model == "gauss_const");
         FV_CHECK(again.panel->fitSettings().statistic == FitStatistic::LeastSquares);
         FV_CHECK(!again.panel->fitSettings().range);
     });

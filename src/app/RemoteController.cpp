@@ -365,10 +365,6 @@ void RemoteController::addFileFrame(const QString& name, fv::Frame frame, remote
     store_->addFileFrame(name.toStdString(), std::move(frame), std::move(from), display);
 }
 
-remote::MathOutcome RemoteController::math(const remote::MathCommand& command) {
-    return store_->math(command);
-}
-
 void RemoteController::startMath(const remote::MathCommand& command, remote::TargetStore::MathDone done) {
     store_->startMath(command, std::move(done));
 }

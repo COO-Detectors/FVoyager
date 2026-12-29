@@ -66,7 +66,6 @@ public:
     /// Where the instrument profiles sent along when a file is opened come
     /// from (ProfileLibrary::texts()).
     void setProfiles(std::function<std::vector<std::string>()> texts) { profileTexts_ = std::move(texts); }
-    const std::vector<std::unique_ptr<ServerConnection>>& connections() const { return connections_; }
 
 signals:
     /// A target was double-clicked.

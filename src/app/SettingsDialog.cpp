@@ -94,15 +94,21 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     : QDialog(parent), settings_(settings) {
     setWindowTitle(tr("Settings"));
 
+    // Explains the setting above it; indented, under a check box's text.
+    const auto helpLabel = [this](const QString& text, bool indented = false) {
+        auto* label = new QLabel(text, this);
+        label->setWordWrap(true);
+        label->setForegroundRole(QPalette::PlaceholderText);
+        if (indented) label->setContentsMargins(20, 0, 0, 0);
+        return label;
+    };
+
     livePanning_ = new QCheckBox(tr("Live panning"), this);
     livePanning_->setChecked(settings_.livePanning);
-    auto* liveHelp = new QLabel(tr("Redraw the image continuously while dragging with the left button. "
-                                   "Turn off for very large zoomed-out images if panning feels sluggish: "
-                                   "the canvas is then moved as a snapshot and redrawn on release."),
-                                this);
-    liveHelp->setWordWrap(true);
-    liveHelp->setForegroundRole(QPalette::PlaceholderText);
-    liveHelp->setContentsMargins(20, 0, 0, 0);   // indent under the checkbox text
+    auto* liveHelp = helpLabel(tr("Redraw the image continuously while dragging with the left button. "
+                                  "Turn off for very large zoomed-out images if panning feels sluggish: "
+                                  "the canvas is then moved as a snapshot and redrawn on release."),
+                               /*indented=*/true);
 
     // Background: a chosen colour, or the colour map's low end.
     color_ = settings_.background.color;
@@ -132,11 +138,8 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     backgroundRow->addSpacing(12);
     backgroundRow->addWidget(backgroundColorMap_);
     backgroundRow->addStretch(1);
-    auto* backgroundHelp = new QLabel(tr("Shown around the image and through NaN or blank pixels, in the main "
-                                         "view and plugin panels."),
-                                      this);
-    backgroundHelp->setWordWrap(true);
-    backgroundHelp->setForegroundRole(QPalette::PlaceholderText);
+    auto* backgroundHelp = helpLabel(tr("Shown around the image and through NaN or blank pixels, in the main "
+                                        "view and plugin panels."));
 
     coloredHistogram_ = new QCheckBox(tr("Colour the stretched histogram with the colour map"), this);
     coloredHistogram_->setChecked(settings_.coloredHistogram);
@@ -162,12 +165,9 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     dropAction_->addItem(tr("Open, replacing the file shown"));
     dropAction_->addItem(tr("Add to targets"));
     dropAction_->setCurrentIndex(settings_.dropAddsTargets ? 1 : 0);
-    auto* dropHelp = new QLabel(tr("Opened, the dropped file (several: one mosaic of them) replaces the file "
-                                   "the current view shows. Added to targets, each dropped file becomes its own "
-                                   "target and what is open stays. Hold Ctrl while dropping to do the other one."),
-                                this);
-    dropHelp->setWordWrap(true);
-    dropHelp->setForegroundRole(QPalette::PlaceholderText);
+    auto* dropHelp = helpLabel(tr("Opened, the dropped file (several: one mosaic of them) replaces the file "
+                                  "the current view shows. Added to targets, each dropped file becomes its own "
+                                  "target and what is open stays. Hold Ctrl while dropping to do the other one."));
     auto* filesGroup = new QGroupBox(tr("Files"), this);
     auto* filesLayout = new QVBoxLayout(filesGroup);
     auto* filesForm = new QFormLayout;
@@ -233,13 +233,10 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
 
     remoteApi_ = new QCheckBox(tr("Accept connections from Python"), this);
     remoteApi_->setChecked(settings_.remoteApi);
-    auto* remoteHelp = new QLabel(tr("Lets scripts and notebooks on this computer show images and read data "
-                                     "and regions back (the fvoyager Python package). Only local programs "
-                                     "of your user can connect; use an SSH tunnel for other machines."),
-                                  this);
-    remoteHelp->setWordWrap(true);
-    remoteHelp->setForegroundRole(QPalette::PlaceholderText);
-    remoteHelp->setContentsMargins(20, 0, 0, 0);
+    auto* remoteHelp = helpLabel(tr("Lets scripts and notebooks on this computer show images and read data "
+                                    "and regions back (the fvoyager Python package). Only local programs "
+                                    "of your user can connect; use an SSH tunnel for other machines."),
+                                 /*indented=*/true);
 
     auto* remoteGroup = new QGroupBox(tr("Remote API"), this);
     auto* remoteLayout = new QVBoxLayout(remoteGroup);
@@ -263,13 +260,10 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
                                   "layers and views together), so panning back does not colour them again."));
     pyramid_ = new QCheckBox(tr("Use the resolution pyramid"), this);
     pyramid_->setChecked(settings_.pyramid);
-    auto* pyramidHelp = new QLabel(tr("Zoomed out, images are drawn from averaged smaller copies, and the "
-                                      "histograms beside the image read a sample of about 4 million pixels. "
-                                      "Turn off to draw and count every pixel: exact, but slow for large "
-                                      "images. Memory is only used as needed."),
-                                   this);
-    pyramidHelp->setWordWrap(true);
-    pyramidHelp->setForegroundRole(QPalette::PlaceholderText);
+    auto* pyramidHelp = helpLabel(tr("Zoomed out, images are drawn from averaged smaller copies, and the "
+                                     "histograms beside the image read a sample of about 4 million pixels. "
+                                     "Turn off to draw and count every pixel: exact, but slow for large "
+                                     "images. Memory is only used as needed."));
 
     auto* pyramidGroup = new QGroupBox(tr("Image Pyramid"), this);
     auto* pyramidLayout = new QVBoxLayout(pyramidGroup);
@@ -286,14 +280,11 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     // Memory between runs (docs/DESIGN.md §5).
     rememberFiles_ = new QCheckBox(tr("Remember how files were shown"), this);
     rememberFiles_->setChecked(settings_.rememberFiles);
-    auto* memoryHelp = new QLabel(tr("Opening a file again shows each HDU or mosaic as you left it: view, "
-                                     "levels, colour map, trims, flips and world coordinates. A file that "
-                                     "changed since keeps its settings but is fitted anew. Kept on this "
-                                     "computer for up to a year (at most 1000 files)."),
-                                  this);
-    memoryHelp->setWordWrap(true);
-    memoryHelp->setForegroundRole(QPalette::PlaceholderText);
-    memoryHelp->setContentsMargins(20, 0, 0, 0);
+    auto* memoryHelp = helpLabel(tr("Opening a file again shows each HDU or mosaic as you left it: view, "
+                                    "levels, colour map, trims, flips and world coordinates. A file that "
+                                    "changed since keeps its settings but is fitted anew. Kept on this "
+                                    "computer for up to a year (at most 1000 files)."),
+                                 /*indented=*/true);
     auto* memoryCount = new QLabel(this);
     const auto showCount = [memoryCount](std::size_t n) {
         memoryCount->setText(tr("%n file(s) remembered", nullptr, static_cast<int>(n)));
@@ -325,10 +316,7 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     if (crashReportsAvailable()) {
         sendReports_ = new QCheckBox(tr("Send crash reports"), this);
         sendReports_->setChecked(settings_.sendReports == "yes");
-        auto* reportsHelp = new QLabel(crashReportsExplained(), this);
-        reportsHelp->setWordWrap(true);
-        reportsHelp->setForegroundRole(QPalette::PlaceholderText);
-        reportsHelp->setContentsMargins(20, 0, 0, 0);
+        auto* reportsHelp = helpLabel(crashReportsExplained(), /*indented=*/true);
         reportsGroup = new QGroupBox(tr("Crash Reports"), this);
         auto* reportsLayout = new QVBoxLayout(reportsGroup);
         reportsLayout->addWidget(sendReports_);

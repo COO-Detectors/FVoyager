@@ -57,7 +57,7 @@ int archonBits(const dip::DataType& type) {
 } // namespace
 
 Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings settings, fv::ui::PluginMemory memory, QWidget* parent)
-    : QWidget(parent), store_(std::move(settings)), splitter_(host, std::move(memory), kOwner) {
+    : QWidget(parent), host_(host), store_(std::move(settings)), splitter_(host, std::move(memory), kOwner) {
     auto* open = new QPushButton(tr("Open .acf…"));
     open->setToolTip(tr("Read the Archon configuration the frame was taken with"));
     auto* paste = new QPushButton(tr("Paste…"));
@@ -280,11 +280,10 @@ void Panel::split(bool resetView) {
 
     sourceName_ = QString::fromStdString(frame->displayName());
     status_ = tr("Split %1 into %2 taps%3%4%5.")
-                  .arg(sourceName_)
-                  .arg(layout.blocks.size())
-                  .arg(hdr ? tr(", HDR rescaled to 16-bit units") : QString())
-                  .arg(readoutOrder_ ? tr(", flipped to readout order") : QString())
-                  .arg(archonOrientation_ ? tr(", shown as in the Archon GUI") : QString());
+                  .arg(sourceName_, QString::number(layout.blocks.size()),
+                       hdr ? tr(", HDR rescaled to 16-bit units") : QString(),
+                       readoutOrder_ ? tr(", flipped to readout order") : QString(),
+                       archonOrientation_ ? tr(", shown as in the Archon GUI") : QString());
     for (const std::string& p : problems) status_ += tr(" Note: %1.").arg(QString::fromStdString(p));
     if (config_->hdr && hdr_ && !hdr) status_ += tr(" Not rescaled: the frame is not 32-bit unsigned.");
     updateControls();
@@ -304,9 +303,17 @@ void Panel::optionsChanged() {
     archonOrientation_ = archonOrientationBox_->isChecked();
     hdr_ = hdrBox_->isChecked();
     save();
-    // Redo a split that is still around, keeping the view.
-    if (splitter_.splitIsOpen()) splitClicked();
-    else updateControls();
+    followOptions();
+    updateControls();
+}
+
+void Panel::followOptions() {
+    if (host_.displayName() != kOwner || !splitter_.splitIsOpen()) return;   // another image is not to be split
+    try {
+        split(/*resetView=*/false);
+    } catch (const std::exception& e) {
+        status_ = tr("Not split: %1").arg(QString::fromStdString(e.what()));
+    }
 }
 
 void Panel::updateControls() {
@@ -404,13 +411,7 @@ void Panel::applyJson(const QJsonObject& p) {
     if (p.contains("hdr")) hdr_ = p["hdr"].toBool();
     if (p.contains("regions")) regions_ = p["regions"].toBool();
     save();
-    if ((p.contains("readout_order") || p.contains("archon_orientation") || p.contains("hdr")) && splitter_.splitIsOpen()) {
-        try {
-            split(/*resetView=*/false);
-        } catch (const std::exception& e) {
-            status_ = tr("Not split: %1").arg(QString::fromStdString(e.what()));
-        }
-    }
+    if (p.contains("readout_order") || p.contains("archon_orientation") || p.contains("hdr")) followOptions();
     updateControls();
     splitter_.setOutlines(regions_);
 }

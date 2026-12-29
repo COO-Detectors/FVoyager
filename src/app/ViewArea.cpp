@@ -262,14 +262,12 @@ void ViewArea::setArrangement(Arrangement arrangement) {
     if (arrangement_ == arrangement) return;
     arrangement_ = arrangement;
     relayout();
-    emit arrangementChanged();
 }
 
 void ViewArea::setTiling(Tiling tiling) {
     if (tiling_ == tiling) return;
     tiling_ = tiling;
     if (arrangement_ == Arrangement::Tiled) relayout();
-    emit arrangementChanged();
 }
 
 void ViewArea::evenOut() {

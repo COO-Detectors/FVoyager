@@ -15,6 +15,7 @@
 #include "fv/core/io/FitsFile.h"
 #include "fv/core/io/Hdf5File.h"
 #include "fv/core/io/Mosaic.h"
+#include "fv/core/remote/TargetStore.h"
 
 #include <fitsio.h>
 #include <hdf5.h>
@@ -160,15 +161,18 @@ void testFilePixels() {
     v = await(*source, {2, 0, 0}, keep);
     FV_CHECK(v.valid() && v.width == 175 && v.height == 150);
     // Exact (level ≤ kExactLevels): the mean of the 4×4 block, not a sample.
-    for (int i = 0; i < 500; ++i) {
-        v = source->readyTile({2, 0, 0}, keep);
-        if (sampleAt(v, 10, 10) && *sampleAt(v, 10, 10) != value(40, 40, 1)) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
+    const auto settles = [&](const TileSource& tiles, double expected) {
+        for (int i = 0; i < 1000; ++i) {
+            const PlaneView t = tiles.readyTile({2, 0, 0}, keep);
+            if (sampleAt(t, 10, 10) && std::abs(*sampleAt(t, 10, 10) - expected) < 0.2) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return false;
+    };
     double mean = 0;
     for (long y = 40; y < 44; ++y)
         for (long x = 40; x < 44; ++x) mean += value(x, y, 1) / 16.0;
-    FV_CHECK(sampleAt(v, 10, 10) && std::abs(*sampleAt(v, 10, 10) - mean) < 1e-2 * std::abs(mean));
+    FV_CHECK(settles(*source, mean));
 
     // A cut-out, and the analyses through the layer.
     const auto cut = pixels->readCutout({4, 9, 6, 8}, 0);
@@ -252,6 +256,7 @@ void testFilePixels() {
     FV_CHECK(v.valid() && sampleAt(v, 3, 2) == fixed(259, 2, 1));
     v = await(*fixedTiles, {2, 0, 0}, keep);   // sampled first, then the mean: both corrected
     FV_CHECK(v.valid() && sampleAt(v, 10, 10) && std::abs(*sampleAt(v, 10, 10) - fixed(40, 40, 1)) < 2000);
+    FV_CHECK(settles(*fixedTiles, mean / 2 + 1));
     const auto fixedCut = corrected->readCutout({4, 9, 6, 8}, 0);
     FV_CHECK(sampleAt(planeView(*fixedCut), 0, 0) == fixed(4, 6, 0) && !sampleAt(planeView(*fixedCut), 1, 1));
     const auto fixedWhole = corrected->readWhole();
@@ -280,6 +285,44 @@ void testFilePixels() {
     FV_CHECK(refused);
     io::ReadLimits::set({});
     FV_CHECK(!io::readsInParts(*io::FileCache::shared().open(path), 0));   // 20 % of memory: a small file loads whole
+}
+
+/// Every plane of an ROI on a cube one pixel wide, and of one a pixel high.
+void testThinCubes() {
+    for (const auto& [w, h] : {std::pair<long, long>{1, 6}, {6, 1}}) {
+        const std::string path = (tempDir() / ("thin" + std::to_string(w) + ".fits")).string();
+        fitsfile* f = nullptr;
+        int status = 0;
+        fits_create_file(&f, ("!" + path).c_str(), &status);
+        long axes[3] = {w, h, 3};
+        fits_create_img(f, LONG_IMG, 3, axes, &status);
+        std::vector<int> px;
+        for (int i = 0; i < 18; ++i) px.push_back(i);
+        fits_write_img(f, TINT, 1, 18, px.data(), &status);
+        fits_close_file(f, &status);
+        FV_CHECK(status == 0);
+
+        Frame frame;
+        Layer layer;
+        layer.name = "thin";
+        {
+            const io::FileCache::Lease file = io::FileCache::shared().open(path);
+            layer.remote = io::FilePixels::open(*file, 0);
+        }
+        frame.layers() = {layer};
+        remote::TargetStore store;
+        store.showFrame("thin", frame, true, false, false);
+        store.setRoi("thin", Region::pixelRect("all", 0, w - 1, 0, h - 1));
+        const auto data = store.roiData("thin", "all", std::nullopt);
+        FV_CHECK(data.size() == 1 &&
+                 data[0].image.Sizes() == dip::UnsignedArray({static_cast<dip::uint>(w), static_cast<dip::uint>(h), 3}));
+        bool same = data.size() == 1;
+        for (dip::uint i = 0; same && i < 18; ++i) {
+            const dip::uint in = i % 6;
+            same = data[0].image.At(w == 1 ? 0 : in, w == 1 ? in : 0, i / 6).As<double>() == static_cast<double>(i);
+        }
+        FV_CHECK(same);
+    }
 }
 
 /// Sources of one plane with different downsampling methods, at the same
@@ -361,6 +404,7 @@ void testHdf5Mosaic() {
 int main() {
     test::run("regions of FITS and HDF5 images", testRegions);
     test::run("an image read in parts", testFilePixels);
+    test::run("cubes one pixel wide or high", testThinCubes);
     test::run("downsampling methods", testDownsamplingMethods);
     test::run("an HDF5 mosaic planned", testHdf5Mosaic);
     std::error_code ec;

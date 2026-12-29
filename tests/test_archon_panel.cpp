@@ -64,6 +64,19 @@ void testSplit() {
     FV_CHECK(f.view->frame().layers()[1].document->image().DataType() == dip::DT_UINT32);
 }
 
+/// Options changed while another image is shown leave that image alone.
+void testOptionsElsewhere() {
+    Fixture f("archon", frame());
+    call(f, "set", {{"config", kConfig}, {"readout_order", false}, {"archon_orientation", false}, {"hdr", true}});
+    call(f, "split");
+    f.shown.clear();
+    f.view->setDocument(frame());
+    f.host->notifyFileChanged();
+    fv::test::settle();
+    call(f, "set", {{"readout_order", true}});
+    FV_CHECK(f.shown.isEmpty() && f.view->frame().layers().size() == 1);
+}
+
 void testSplitAgain() {
     Fixture f("archon", frame());
     f.entry = "hdu:0";
@@ -85,6 +98,7 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     const fv::test::IsolatedSettings settings;
     fv::test::run("splitting a frame", testSplit);
+    fv::test::run("options changed elsewhere", testOptionsElsewhere);
     fv::test::run("splitting again", testSplitAgain);
     return fv::test::report();
 }

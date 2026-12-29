@@ -66,6 +66,31 @@ void testRaster() {
     FV_CHECK(px(r, 0, 2) == 12);   // frame (-1, 2) <- layer (2, 1)
 }
 
+void testRasterOverlap() {
+    // Two layers half a turn round, so not copied: a hole in the top one
+    // shows the one below, as it does for aligned layers.
+    Frame f;
+    Layer below, top;
+    below.document = grid(3, 3);
+    dip::Image holed = grid(3, 3, 100)->image().Copy();
+    holed.At(1, 1) = std::nan("");
+    top.document = std::make_shared<ImageDocument>(holed);
+    const double c = std::cos(0.01), s = std::sin(0.01);
+    below.toFrame = top.toFrame = {c, -s, s, c, 0, 0};
+    f.layers() = {below, top};
+    FrameRaster r = frameRaster(f, 0);
+    const auto x = static_cast<dip::uint>(1 - r.x0), y = static_cast<dip::uint>(1 - r.y0);
+    FV_CHECK(px(r, x, y) == 11 && px(r, x + 1, y) == 112);
+
+    // One on top whose pixels are still being read is left out.
+    Layer pending;
+    pending.remote = std::make_shared<PendingPixels>(3, 3, 1, Metadata{}, "pending");
+    pending.toFrame = below.toFrame;
+    f.layers().push_back(pending);
+    r = frameRaster(f, 0);
+    FV_CHECK(px(r, x, y) == 11 && px(r, x + 1, y) == 112);
+}
+
 void testFft1D() {
     // cos(2π·3x/16): peaks of n/2 at ±3/16 cycles per sample, nothing at 0.
     const std::size_t n = 16;
@@ -433,6 +458,7 @@ void testFramePsd() {
 
 int main() {
     test::run("frame raster", testRaster);
+    test::run("raster of overlapping layers", testRasterOverlap);
     test::run("fft 1-D", testFft1D);
     test::run("fft 2-D", testFft2D);
     test::run("fft against its definition", testDefinition);

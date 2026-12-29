@@ -6,6 +6,7 @@ import dataclasses
 import itertools
 import json
 import math
+import queue
 import threading
 import time
 import traceback
@@ -20,7 +21,7 @@ import zmq
 from . import arrays
 from ._proto import fvoyager_pb2 as pb
 from .arrays import Layer, MetadataLike, PixelRect, Transform
-from .connection import PROTOCOL_VERSION, ConnectionInfo, choose_viewer, list_viewers
+from .connection import PROTOCOL_VERSION, ConnectionInfo, choose_viewer, has_gone, list_viewers
 
 __all__ = [
     "FVoyagerError",
@@ -30,6 +31,8 @@ __all__ = [
     "TargetInfo",
     "View",
     "Event",
+    "Subscription",
+    "CutLine",
     "LinearWorld",
     "WorldSettings",
     "WorldAxis",
@@ -1055,6 +1058,57 @@ class Autocorrelation:
         return self.covariance / self.variance
 
 
+def _no_values() -> np.ndarray:
+    return np.empty(0)
+
+
+@dataclass
+class CutLine:
+    """A cut line drawn in the viewer and its profile (Viewer.cut_lines()):
+    the pixel values `value` at `distance` pixels from `start`, taken at
+    (`x`, `y`); NaN where the image has no data.
+
+    `start` and `end` are (x, y), 0-based pixels. A line `width` pixels wide
+    takes the mean or median (`reduce`) across it. `target` is the image it
+    is measured on, `closed` that this one has been closed since. A line on
+    several targets or, with `every_layer`, on every layer has one of
+    `copies` for each other one, with its own target, `layer` and profile."""
+
+    name: str
+    start: Tuple[float, float]
+    end: Tuple[float, float]
+    distance: np.ndarray = field(default_factory=_no_values, repr=False)
+    value: np.ndarray = field(default_factory=_no_values, repr=False)
+    x: np.ndarray = field(default_factory=_no_values, repr=False)
+    y: np.ndarray = field(default_factory=_no_values, repr=False)
+    target: str = ""
+    layer: str = ""
+    width: int = 1
+    reduce: str = "mean"
+    color: Rgba = (0, 0, 0, 255)
+    selected: bool = False      # in the Cut Lines panel
+    closed: bool = False
+    every_layer: bool = False
+    copies: List["CutLine"] = field(default_factory=list)
+
+    @property
+    def length(self) -> float:
+        """From `start` to `end`, in pixels."""
+        return math.dist(self.start, self.end)
+
+    @classmethod
+    def _from_reply(cls, l: Dict[str, Any], data: Mapping[str, np.ndarray], selected: bool) -> "CutLine":
+        def line(d: Dict[str, Any], key: str, copies: List["CutLine"]) -> "CutLine":
+            profile = {k: data.get(f"{key}.{k}", np.empty(0)) for k in ("distance", "value", "x", "y")}
+            return cls(l["name"], (d["x0"], d["y0"]), (d["x1"], d["y1"]), target=d.get("target", ""),
+                       layer=d.get("layer", ""), width=int(l.get("width", 1)), reduce=l.get("reduce", "mean"),
+                       color=_rgba(l.get("color", "black")), selected=selected, closed=bool(d.get("closed", False)),
+                       every_layer=bool(l.get("every_layer", False)), copies=copies, **profile)
+
+        copies = [line(c, f"{l['name']}.copy{i}", []) for i, c in enumerate(l.get("copies", []))]
+        return line(l, l["name"], copies)
+
+
 @dataclass
 class TableColumn:
     """A column of a table in a file the viewer shows. `shape` is the shape
@@ -1661,6 +1715,30 @@ ShowData = Union[ArrayLike, Mapping[str, ArrayLike], Sequence[ArrayLike], Sequen
 EventCallback = Callable[[Event], None]
 
 
+class Subscription:
+    """What Viewer.on() returns: cancel() ends the calls, as does leaving a
+    `with` block."""
+
+    def __init__(self, viewer: "Viewer", kind: str, callback: EventCallback):
+        self.kind = kind
+        self._viewer = viewer
+        self._callback: Optional[EventCallback] = callback
+
+    def __repr__(self) -> str:
+        return f"<fvoyager.Subscription to {self.kind!r}{'' if self._callback else ', cancelled'}>"
+
+    def cancel(self) -> None:
+        if self._callback is not None:
+            self._viewer._listeners[self.kind].remove(self._callback)
+            self._callback = None
+
+    def __enter__(self) -> "Subscription":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self.cancel()
+
+
 def _with_labels(layers: List[Layer], labels: Optional[Mapping[str, str]]) -> List[Layer]:
     """The layers, those named in `labels` given that label."""
     if not labels:
@@ -1724,6 +1802,7 @@ class Viewer:
         self._event_thread: Optional[threading.Thread] = None
         self._stop_events = threading.Event()
         self._closed = False
+        self._closed_by_callback = False
 
     # --- lifecycle ------------------------------------------------------------
 
@@ -1732,8 +1811,14 @@ class Viewer:
             return
         self._closed = True
         self._stop_events.set()
+        if self._event_thread is threading.current_thread():
+            self._closed_by_callback = True   # the event loop disconnects, once its own socket is closed
+            return
         if self._event_thread is not None:
             self._event_thread.join(timeout=2.0)
+        self._disconnect()
+
+    def _disconnect(self) -> None:
         with self._lock:
             self._dealer.close(0)
             if self._push is not None:
@@ -2694,6 +2779,27 @@ class Viewer:
         result, _ = self.call_plugin("archon", "split")
         return result
 
+    def cut_lines(self) -> List[CutLine]:
+        """The cut lines drawn in the viewer, with their profiles, in the
+        order of the Cut Lines panel. A line that follows the view is
+        measured on the image shown."""
+        result, data = self.call_plugin("cutline", "get")
+        selected = result.get("selected", -1)
+        return [CutLine._from_reply(l, data, i == selected) for i, l in enumerate(result.get("lines", []))]
+
+    def cut_line(self, name: Optional[str] = None) -> CutLine:
+        """The cut line `name`; default: the one selected in the Cut Lines
+        panel, else the last one."""
+        lines = self.cut_lines()
+        if not lines:
+            raise FVoyagerError("not_found", "no cut line is drawn")
+        if name is None:
+            return next((l for l in lines if l.selected), lines[-1])
+        for l in lines:
+            if l.name == name:
+                return l
+        raise FVoyagerError("not_found", f"no cut line named {name!r} (drawn: {', '.join(l.name for l in lines)})")
+
     def table(
         self,
         columns: Union[None, str, Sequence[Union[str, int]]] = None,
@@ -2735,10 +2841,11 @@ class Viewer:
 
     # --- events -------------------------------------------------------------------
 
-    def on(self, kind: str, callback: EventCallback) -> None:
+    def on(self, kind: str, callback: EventCallback) -> Subscription:
         """Calls `callback(event)` on a background thread for events of `kind`:
         "target_changed" (any target event), "added", "updated", "removed",
-        "displayed", "regions_changed", or "*" for all."""
+        "displayed", "regions_changed", or "*" for all. Returns a
+        Subscription, whose cancel() ends the calls."""
         valid = {"*", "target_changed", "regions_changed", *(_EVENT_KINDS.values())}
         if kind not in valid:
             raise ValueError(f"unknown event kind {kind!r}; one of {sorted(valid)}")
@@ -2750,6 +2857,7 @@ class Viewer:
             )
             self._event_thread.start()
             ready.wait(2.0)
+        return Subscription(self, kind, callback)
 
     def _event_loop(self, ready: threading.Event) -> None:
         sub = self._context.socket(zmq.SUB)
@@ -2780,6 +2888,8 @@ class Viewer:
                             traceback.print_exc()
         finally:
             sub.close(0)
+            if self._closed_by_callback:
+                self._disconnect()
 
 
 class Target:
@@ -3362,10 +3472,55 @@ class Target:
 
     # --- ROIs -------------------------------------------------------------------
 
-    def rois(self) -> List[Region]:
-        """The ROIs: rectangles, circles and ellipses drawn in the viewer or
-        set from Python."""
+    def _roi_regions(self) -> List[Region]:
         return [r for r in self.regions() if r.source == "roi"]
+
+    def rois(self) -> List["Roi"]:
+        """The ROIs: rectangles, circles and ellipses drawn in the viewer or
+        set from Python. On v.frame(), they are those of the target shown
+        now, and stay its when the window shows another."""
+        found = self._roi_regions()
+        target = self if self.name or not found else Target(self.viewer, self.info().name)
+        return [Roi(target, r.name) for r in found]
+
+    def wait_for_roi(self, timeout: Optional[float] = None) -> "Roi":
+        """Waits until an ROI is drawn, moved or resized in the viewer, and
+        returns it; the mouse button has been released by then. On
+        v.frame(), any target will do. TimeoutError after `timeout`
+        seconds (None: never); Ctrl+C stops waiting too."""
+        def geometry(name: str) -> Dict[str, Any]:
+            return {r.name: (r.shape, r.bounds, r.cx, r.cy, r.rx, r.ry, r.angle)
+                    for r in Target(self.viewer, name)._roi_regions()}
+
+        events: "queue.Queue[str]" = queue.Queue()
+        deadline = None if timeout is None else time.monotonic() + timeout
+        with self.viewer.on("*", lambda e: events.put(e.target)):
+            names = [self.name] if self.name else [t.name for t in self.viewer.targets()]
+            before = {name: geometry(name) for name in names}
+            while True:
+                left = math.inf if deadline is None else deadline - time.monotonic()
+                try:
+                    changed = events.get(timeout=min(max(left, 0.0), 1.0))
+                except queue.Empty:
+                    if left <= 0:
+                        raise TimeoutError(f"no ROI was drawn or moved within {timeout:g} s") from None
+                    if self.viewer._tunnel is None and has_gone(self.viewer.info):
+                        raise ConnectionError(f"viewer {self.viewer.info.name!r} has been closed") from None
+                    continue
+                if self.name and changed != self.name:
+                    continue
+                try:
+                    now = geometry(changed)
+                except FVoyagerError as e:
+                    if self.name or e.code != "not_found":
+                        raise
+                    before.pop(changed, None)       # closed
+                    continue
+                old = before.get(changed, now)      # a new target may come with ROIs
+                before[changed] = now
+                new = [name for name, g in now.items() if old.get(name) != g]
+                if new:
+                    return Roi(Target(self.viewer, changed), new[-1])
 
     def roi(self, name: str) -> "Roi":
         """A handle on the ROI `name` (it is looked up on each call)."""
@@ -3434,11 +3589,12 @@ class Target:
 
 class Roi:
     """An ROI of a target, by name. Geometry and data are fetched from the
-    viewer on each call, so they follow edits made there.
+    viewer on each call, so they follow edits made there; region() gives
+    all of its geometry and style as they are now.
 
         r = v.frame().roi("roi1")
-        r.region().pixels          # (x0, x1, y0, y1), inclusive
-        r.region().size            # (width, height) in pixels
+        r.pixels                   # (x0, x1, y0, y1), inclusive
+        r.center, r.size           # (x, y); (width, height) in pixels
         r.data()                   # numpy cut-out (dict for several layers)
         r.mask()                   # True where a pixel is inside
         r.stats()                  # RoiStats on plane 0
@@ -3455,10 +3611,23 @@ class Roi:
         return f"<fvoyager.Roi {self.name!r} of {self.target!r}>"
 
     def region(self) -> Region:
-        for r in self.target.rois():
+        """Its geometry and style, as a Region of its own."""
+        found = self.target._roi_regions()
+        for r in found:
             if r.name == self.name:
                 return r
-        raise FVoyagerError("not_found", f"no ROI named {self.name!r}")
+        there = f" (there are: {', '.join(r.name for r in found)})" if found else ""
+        raise FVoyagerError("not_found", f"no ROI named {self.name!r}{there}")
+
+    @property
+    def shape(self) -> str:
+        """"rectangle", "circle" or "ellipse"."""
+        return self.region().shape
+
+    @property
+    def center(self) -> Tuple[float, float]:
+        """(x, y), in frame coordinates."""
+        return self.region().center
 
     @property
     def bounds(self) -> Tuple[float, float, float, float]:
@@ -3486,6 +3655,8 @@ class Roi:
         if plane is not None:
             request.get_roi_data.plane = _plane(plane)
         reply, frames = self.target.viewer._call(request)
+        if len(frames) != len(reply.data.arrays):
+            raise ReplyFormatError("reply has a different number of headers and buffers")
         out = [arrays.decode(h, f.buffer) for h, f in zip(reply.data.arrays, frames)]
         if origin == "upper":
             for l in out:
@@ -3631,13 +3802,12 @@ def connect(
         tunnel = SshTunnel(ssh, info)
         try:
             viewer = Viewer(tunnel.local_info, timeout=timeout, _tunnel=tunnel)
-            viewer.hello()
         except BaseException:
             tunnel.close()
             raise
-        return viewer
-    info = choose_viewer(list_viewers(Path(runtime_dir) if runtime_dir else None), name)
-    viewer = Viewer(info, timeout=timeout)
+    else:
+        info = choose_viewer(list_viewers(Path(runtime_dir) if runtime_dir else None), name)
+        viewer = Viewer(info, timeout=timeout)
     try:
         hello = viewer.hello()
     except BaseException:

@@ -145,8 +145,11 @@ def main():
         receiver.close()
 
         # Without a network the report waits, and goes out once there is one.
+        shutil.rmtree(Path(tmp) / "state", ignore_errors=True)
         run("fvoyager-server", "--send-reports=true", "--crash-test")
         time.sleep(3)
+        # Kept where the check "nothing kept or sent when off" looks.
+        check("offline: the report is kept", any(Path(tmp).rglob("crash-reports")))
         args = [str(bin_dir / ("fvoyager-server" + exe)), "--send-reports=true", "--root", tmp]
         quiet = {"env": env, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         offline = subprocess.Popen(args, **quiet)

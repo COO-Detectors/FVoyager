@@ -51,8 +51,6 @@ void MainWindow::exchangeViewState(ViewState& state) {
     swap(carried_, state.carried);
     swap(trims_, state.trims);
     swap(trimBase_, state.trimBase);
-    swap(baseRegions_, state.baseRegions);
-    swap(baseUnreadable_, state.baseUnreadable);
     swap(roiStatsShown_, state.roiStatsShown);
     swap(pluginRegions_, state.pluginRegions);
     swap(trimNotes_, state.trimNotes);
@@ -127,13 +125,11 @@ void MainWindow::connectView(ui::ImageView* view) {
                                      3000);
         else
             statusBar()->showMessage(tr("ROI %1  x %2–%3, y %4–%5  (%6 × %7)")
-                                         .arg(name)
-                                         .arg(std::llround(roi.xMin + 0.5))
-                                         .arg(std::llround(roi.xMax - 0.5))
-                                         .arg(std::llround(roi.yMin + 0.5))
-                                         .arg(std::llround(roi.yMax - 0.5))
-                                         .arg(w)
-                                         .arg(h),
+                                         .arg(name, QString::number(std::llround(roi.xMin + 0.5)),
+                                              QString::number(std::llround(roi.xMax - 0.5)),
+                                              QString::number(std::llround(roi.yMin + 0.5)),
+                                              QString::number(std::llround(roi.yMax - 0.5)), QString::number(w),
+                                              QString::number(h)),
                                      3000);
         // Live statistics while they are cheap: not from a server (a round
         // trip per mouse move); those update when the drag ends.
@@ -195,10 +191,9 @@ void MainWindow::connectView(ui::ImageView* view) {
 void MainWindow::recordShown() {
     if (shownKey_.isEmpty() || imageView_->frame().empty()) return;
     fv::ViewRecord record = captureOwnRecord();
-    if (shownKey_.startsWith(QLatin1String("target:"))) {
-        const std::string name = shownKey_.mid(7).toStdString();
-        rememberEntry(name, &record);   // a file's entry: for the file, between runs too
-        remote_->storeTargetSettings(name, shownFrameSettings());   // still on screen, in its view
+    if (const std::optional<std::string> target = targetOf(shownKey_)) {
+        rememberEntry(*target, &record);   // a file's entry: for the file, between runs too
+        remote_->storeTargetSettings(*target, shownFrameSettings());   // still on screen, in its view
         record.settings = {};
     }
     records_[shownKey_] = std::move(record);
@@ -258,20 +253,13 @@ void MainWindow::refreshShownPanels() {
         return;
     }
     const fv::Frame& frame = imageView_->frame();
-    if (frame.layers().size() > 1) {
-        layerPanel_->setFrame(frame);
-        layerPanel_->setPerLayerLevels(imageView_->perLayerLevels());
-        layerPanel_->selectLayer(0);
-    } else {
-        layerPanel_->clear();
-    }
+    fillLayerPanel(frame);
     header_->setMetadata(frame.empty() ? fv::Metadata{} : frame.layers().front().metadata());
     if (remote_->displayedTarget()) {
         showMirrorHdus();
     } else {
         hduList_->clearHdus();
     }
-    regionList_->setUnreadableSections(baseUnreadable_);
     refreshRegions();
     updateModeActions();
     showWorldStatus();
@@ -343,16 +331,14 @@ void MainWindow::updateOtherViews(const QString& name, bool resetView, bool rese
         if (resetView) {
             view->setFrame(frame, /*resetView=*/true);
         } else {
-            for (fv::Layer& layer : frame.layers())   // keep the layers hidden there
-                for (const fv::Layer& old : view->frame().layers())
-                    if (old.name == layer.name) layer.visible = old.visible;
+            keepVisibility(frame, view->frame());   // keep the layers hidden there
             view->updateFrame(frame, resetLevels);
         }
     }
 }
 
 void MainWindow::createWindowMenu() {
-    QMenu* window = windowMenu_ = menuBar()->addMenu(tr("&Window"));
+    QMenu* window = menuBar()->addMenu(tr("&Window"));
     window->setToolTipsVisible(true);
     QAction* add = window->addAction(tr("&New View"), this, [this] { newView(/*copy=*/true); });
     add->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
@@ -365,7 +351,7 @@ void MainWindow::createWindowMenu() {
         bool ok = false;
         const QString name = QInputDialog::getText(this, tr("Rename View"), tr("Name:"), QLineEdit::Normal,
                                                    pane->name(), &ok);
-        if (!ok || name.trimmed() == pane->name()) return;
+        if (!ok || name.trimmed().isEmpty() || name.trimmed() == pane->name()) return;
         if (!viewArea_->renameView(pane, name))
             statusBar()->showMessage(tr("A view called %1 exists already.").arg(name.trimmed()), 5000);
         updateTargetList();

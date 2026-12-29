@@ -123,12 +123,10 @@ public:
     }
 
     /// The window's own record of settings (docs/DESIGN.md §8, "Target
-    /// settings and Keep View"), for the window's file (`target` "") and the
-    /// displayed target (its name): `get` gives the state as the window
-    /// resolves it, `set` applies the parts given (already validated, and
-    /// for a target already stored in Target::settings). Without them the
-    /// displayed target is described from its stored settings and the
-    /// window file's settings are Unsupported.
+    /// settings and Keep View") for the displayed target: `get` gives the
+    /// state as the window resolves it, `set` applies the parts given
+    /// (already validated and stored in Target::settings). Without them the
+    /// displayed target is described from its stored settings.
     struct WindowSettings {
         std::function<FrameSettingsState(const std::string& target)> get;
         std::function<void(const std::string& target, const FrameSettings&)> set;
@@ -195,8 +193,8 @@ public:
     /// Creates target `name` from a file's frame (or replaces the one of
     /// that name), with the settings, ROIs and regions in `from`; then
     /// shows it if `display`. A target that already shows the same file(s),
-    /// at whichever entry, keeps its own ROIs and regions instead. Throws RemoteError(BadRequest) for an empty
-    /// name.
+    /// at whichever entry, keeps its own ROIs and regions instead. Throws
+    /// RemoteError(BadRequest) for an empty name.
     virtual void addFileFrame(const std::string& name, Frame frame, FileTarget from, bool display = true);
     /// Gives target `from` the name `to`: TargetEvent::Removed for the old
     /// name, then Added (and Displayed, if it is shown) for the new one.
@@ -225,17 +223,17 @@ public:
     /// see it as an update); throws NotFound.
     Region setRoiStyle(const std::string& target, const std::string& name, const RegionStyle& style);
     void removeRoi(const std::string& target, const std::string& name) override;
-    /// What copyRoiToAll did (or would do): the images that got the ROI,
-    /// by target name ("" for an unnamed window file), and those of them
-    /// whose own ROI of that name was elsewhere and was replaced.
+    /// What copyRoiToAll did (or would do): the targets that got the ROI,
+    /// and those of them whose own ROI of that name was elsewhere and was
+    /// replaced.
     struct RoiCopy {
         std::vector<std::string> copied;
         std::vector<std::string> replaced;
     };
     /// Copies the ROI `name` of `from` (a target, or "" for what is shown)
-    /// to every other target and to the window's file, at the same frame
-    /// coordinates and with the same style, replacing ROIs of that name;
-    /// with dryRun, only reports. Throws NotFound.
+    /// to every other target, at the same frame coordinates and with the
+    /// same style, replacing ROIs of that name; with dryRun, only reports.
+    /// Throws NotFound.
     RoiCopy copyRoiToAll(const std::string& from, const std::string& name, bool dryRun = false);
     std::vector<LayerData> roiData(const std::string& target, const std::string& roi,
                                    std::optional<std::size_t> plane = std::nullopt) override;
@@ -244,8 +242,8 @@ public:
                             const std::string& paramsJson) override;
     std::vector<LayerInfo> geometry(const std::string& target) override;
     /// Computed on the calling thread from pyramids kept per layer, plane
-    /// and method while the layer's data is in a target or the window's
-    /// frame; their tiles share the tile cache (Pyramid::setCacheBudget).
+    /// and method while the layer's data is in a target; their tiles share
+    /// the tile cache (Pyramid::setCacheBudget).
     std::vector<TileData> tiles(const TilesCommand& command) override;
     /// Analyses run on the calling thread over a copy of the frame with the
     /// query's layer states applied. Layer indices count the layers with
@@ -285,8 +283,7 @@ public:
     /// RemoteError(BadRequest) if there is no such entry, or nothing to show.
     static std::optional<int> entryToOpen(const io::ImageFile& file, const std::optional<int>& hdu,
                                           const std::string& name, bool together);
-    /// Inputs resolve as pullFrame does (targets, or the window's file by
-    /// its name for clients); the result copies the reference target's
+    /// Inputs resolve as pullFrame does; the result copies the reference target's
     /// settings and ROIs. Computes on the calling thread.
     MathOutcome math(const MathCommand& command) override;
     /// How math() finds its inputs, for checking an expression elsewhere
@@ -336,17 +333,11 @@ protected:
     /// Regions of a target's frame as turned by its settings.
     static std::vector<Region> targetRegions(const Target& target, const Frame& turned);
 
-    /// Where a request's ROIs live: a target's, or the window file's.
-    struct RoiOwner {
-        std::vector<Region>* rois = nullptr;
-        const Frame* frame = nullptr;
-        std::string eventName;   ///< target name for regions events ("" or the file's name)
-    };
-    RoiOwner roiOwner(const std::string& target);
     static const Region& findRoi(const std::vector<Region>& rois, const std::string& name);
 
 private:
     ViewState viewOf(const std::string& target);   // view() without the Keep View fields
+    TargetSummary summaryOf(const Target& target) const;
     bool replaceStyle_ = false;   // inside setRoiStyle
     std::vector<Target> targets_;
     std::uint64_t lastRevision_ = 0;   // the latest Target::revision given
@@ -364,13 +355,14 @@ private:
     TaskRunner taskRunner_;
     bool installing_ = false;   // inside installResult's showFrame
 
+    using Operands = std::map<std::string, std::optional<math::Operand>>;
     /// What a math command will do, checked; throws RemoteError.
     struct MathStart {
         math::Request request;
         math::Plan plan;
         std::string name;   ///< the result's
         /// The inputs' frames as they are now, for computing on a worker.
-        std::map<std::string, std::optional<math::Operand>> operands;
+        Operands operands;
     };
     MathStart prepareMath(const MathCommand& command);
     /// Stores a computed result: a new one (`fresh`: the reference's
@@ -391,14 +383,14 @@ private:
     /// resolve(), with the pixels of layers still pending read now (a
     /// request that needs them does not wait for the background load).
     Target& resolvePixels(const std::string& name);
-    /// The frame a pull request names (a target or the window's frame).
+    /// The frame of the target a pull request names.
     const Frame& pullFrame(const std::string& target);
     /// pullFrame's layers with pixels, with the query's layer states, and
     /// its plane checked.
     Frame queryFrame(const FrameQuery& query);
     std::shared_ptr<const Pyramid> pyramidFor(const Layer& layer, std::size_t plane,
                                               std::shared_ptr<const Downsampler> method);
-    /// Drops pyramids of documents no target or window frame holds any more.
+    /// Drops pyramids of documents no target holds any more.
     void prunePyramids();
     struct KeptPyramid {
         std::weak_ptr<const ImageDocument> document;

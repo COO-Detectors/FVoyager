@@ -65,12 +65,10 @@ public:
     /// Memory for coloured tiles of all layers together (bytes; 256 MB by
     /// default). GUI thread only.
     static void setTileCacheBudget(std::size_t bytes);
-    static std::size_t tileCacheBudget();
 
     /// Debugging aid: outline each drawn tile and label it with its level
     /// and index (View ▸ Diagnostics ▸ Show Pyramid Tiles). Takes effect on the next paint.
     static void setShowTiles(bool show);
-    static bool showTiles();
 
     /// Off: always draw level 0 (full resolution), however far zoomed out
     /// (ImageView::setPyramidEnabled). Takes effect on the next paint.
