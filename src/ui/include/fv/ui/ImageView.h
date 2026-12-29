@@ -265,7 +265,10 @@ private:
     /// replaces frame_ (updateFrame), so layers handed back as shown (e.g.
     /// with new crops) are not turned twice.
     void applyTurns(fv::Frame& frame, bool update);
-    static std::string turnKey(const fv::Layer& layer, std::size_t index);
+    /// Shows the frame's layers where they are now.
+    void layersMoved();
+    /// One pair of levels for every layer, without drawing.
+    void setSharedLevels(fv::Levels levels);
 
     fv::Frame frame_;
     fv::WorldSettings worldSettings_;
@@ -273,7 +276,7 @@ private:
     std::string worldKey_;      // what world_ was resolved from
     std::string axesKey_;       // what the axes were last set to
     bool worldAxes_ = true;
-    std::map<std::string, fv::Affine2D> turns_;   // linear part, per turnKey
+    std::map<std::string, fv::Affine2D> turns_;   // linear part, per fv::turnKey
     std::vector<fv::Affine2D> givenToFrame_;      // per layer, before turning
     std::vector<fv::PlaneView> views_;   // one per layer, current plane
     // One per layer: the current plane's tiles, built on first render. Local
