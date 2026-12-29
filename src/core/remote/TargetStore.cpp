@@ -314,37 +314,30 @@ void TargetStore::renameTarget(const std::string& from, const std::string& to) {
     emitRegions(to);
 }
 
+TargetSummary TargetStore::summaryOf(const Target& t) const {
+    TargetSummary s;
+    s.name = t.name;
+    for (const Layer& l : t.frame.layers()) s.layers.push_back(l.name);
+    s.layout = t.frame.layoutName();
+    s.displayed = t.name == displayed_;
+    s.source = !t.expression.empty() ? "math:" + t.expression : t.file.empty() ? "remote" : "file:" + t.file;
+    s.hdu = t.fileHdu;
+    s.revision = t.revision;
+    if (!t.file.empty() && t.expression.empty()) s.profile = t.profile;
+    s.worldSource =
+        describeSettings(t.frame, t.settings, [&t](const Frame& turned) { return targetRegions(t, turned); }).worldSource;
+    return s;
+}
+
 std::vector<TargetSummary> TargetStore::targets() {
     std::vector<TargetSummary> out;
-    for (const Target& t : targets_) {
-        TargetSummary s;
-        s.name = t.name;
-        for (const Layer& l : t.frame.layers()) s.layers.push_back(l.name);
-        s.layout = t.frame.layoutName();
-        s.displayed = t.name == displayed_;
-        s.source = !t.expression.empty() ? "math:" + t.expression : t.file.empty() ? "remote" : "file:" + t.file;
-        s.hdu = t.fileHdu;
-        s.revision = t.revision;
-        if (!t.file.empty() && t.expression.empty()) s.profile = t.profile;
-        s.worldSource =
-            describeSettings(t.frame, t.settings, [&t](const Frame& turned) { return targetRegions(t, turned); })
-                .worldSource;
-        out.push_back(std::move(s));
-    }
+    for (const Target& t : targets_) out.push_back(summaryOf(t));
     return out;
 }
 
 std::vector<Region> TargetStore::regions(const std::string& target) {
     const Target& t = resolve(target);
-    std::vector<Region> out = io::frameSectionRegions(t.frame);
-    out.insert(out.end(), t.remoteRegions.begin(), t.remoteRegions.end());
-    out.insert(out.end(), t.rois.begin(), t.rois.end());
-    return out;
-}
-
-TargetStore::RoiOwner TargetStore::roiOwner(const std::string& target) {
-    Target& t = resolve(target);
-    return {&t.rois, &t.frame, t.name};
+    return targetRegions(t, t.frame);
 }
 
 const Region& TargetStore::findRoi(const std::vector<Region>& rois, const std::string& name) {
@@ -354,7 +347,7 @@ const Region& TargetStore::findRoi(const std::vector<Region>& rois, const std::s
 }
 
 std::vector<Region> TargetStore::rois(const std::string& target) {
-    return *roiOwner(target).rois;
+    return resolve(target).rois;
 }
 
 Region TargetStore::setRoi(const std::string& target, Region roi) {
@@ -362,8 +355,8 @@ Region TargetStore::setRoi(const std::string& target, Region roi) {
         throw RemoteError(RemoteError::Code::Unsupported, "only unrotated rectangles, circles and ellipses can be ROIs");
     for (double v : {roi.xMin, roi.xMax, roi.yMin, roi.yMax, roi.cx, roi.cy, roi.rx, roi.ry, roi.angle})
         if (!std::isfinite(v)) throw RemoteError(RemoteError::Code::BadRequest, "an ROI's geometry must be finite");
-    RoiOwner owner = roiOwner(target);
-    std::vector<Region>& list = *owner.rois;
+    Target& t = resolve(target);
+    std::vector<Region>& list = t.rois;
     if (roi.name.empty()) roi.name = nextRoiName(list);
     roi = snappedToPixels(std::move(roi));
     roi.source = kRoiSource;
@@ -379,12 +372,12 @@ Region TargetStore::setRoi(const std::string& target, Region roi) {
     }
     if (it != list.end()) *it = roi;
     else list.push_back(roi);
-    emitRegions(owner.eventName);
+    emitRegions(t.name);
     return roi;
 }
 
 Region TargetStore::setRoiStyle(const std::string& target, const std::string& name, const RegionStyle& style) {
-    Region roi = findRoi(*roiOwner(target).rois, name);
+    Region roi = findRoi(resolve(target).rois, name);
     roi.style = style;
     replaceStyle_ = true;
     try {
@@ -398,8 +391,8 @@ Region TargetStore::setRoiStyle(const std::string& target, const std::string& na
 }
 
 void TargetStore::removeRoi(const std::string& target, const std::string& name) {
-    RoiOwner owner = roiOwner(target);
-    std::vector<Region>& list = *owner.rois;
+    Target& t = resolve(target);
+    std::vector<Region>& list = t.rois;
     if (name.empty()) {
         list.clear();
     } else {
@@ -407,7 +400,7 @@ void TargetStore::removeRoi(const std::string& target, const std::string& name) 
         list.erase(std::remove_if(list.begin(), list.end(), [&](const Region& r) { return r.name == name; }),
                    list.end());
     }
-    emitRegions(owner.eventName);
+    emitRegions(t.name);
 }
 
 namespace {
@@ -418,34 +411,38 @@ bool sameRoiGeometry(const Region& a, const Region& b) {
            a.cx == b.cx && a.cy == b.cy && a.rx == b.rx && a.ry == b.ry && a.angle == b.angle;
 }
 
+/// The placement of the pixels `cut` of `layer`: cut-out pixel (0, 0) is
+/// layer pixel (x0, y0).
+Affine2D cutoutToFrame(const Layer& layer, const PixelRect& cut) {
+    return layer.toFrame * Affine2D::translation(static_cast<double>(cut.x0), static_cast<double>(cut.y0));
+}
+
 } // namespace
 
 TargetStore::RoiCopy TargetStore::copyRoiToAll(const std::string& from, const std::string& name, bool dryRun) {
-    const RoiOwner owner = roiOwner(from);
-    const Region roi = findRoi(*owner.rois, name);
+    const Target& source = resolve(from);
+    const Region roi = findRoi(source.rois, name);
     RoiCopy out;
-    const auto copyTo = [&](std::vector<Region>& list, const std::string& where) {
-        if (&list == owner.rois) return;
-        const auto it = std::find_if(list.begin(), list.end(), [&](const Region& r) { return r.name == name; });
-        if (it != list.end() && !sameRoiGeometry(*it, roi)) out.replaced.push_back(where);
-        out.copied.push_back(where);
-        if (dryRun) return;
-        if (it != list.end()) *it = roi;
-        else list.push_back(roi);
-        emitRegions(where);
-    };
-    for (Target& t : targets_) copyTo(t.rois, t.name);
+    for (Target& t : targets_) {
+        if (&t == &source) continue;
+        const auto it = std::find_if(t.rois.begin(), t.rois.end(), [&](const Region& r) { return r.name == name; });
+        if (it != t.rois.end() && !sameRoiGeometry(*it, roi)) out.replaced.push_back(t.name);
+        out.copied.push_back(t.name);
+        if (dryRun) continue;
+        if (it != t.rois.end()) *it = roi;
+        else t.rois.push_back(roi);
+        emitRegions(t.name);
+    }
     return out;
 }
 
 std::vector<LayerData> TargetStore::roiData(const std::string& target, const std::string& roi,
                                             std::optional<std::size_t> plane) {
-    resolvePixels(target);
-    const RoiOwner owner = roiOwner(target);
-    const Region& r = findRoi(*owner.rois, roi);
-    if (plane) checkFramePlane(*owner.frame, *plane);
+    const Target& t = resolvePixels(target);
+    const Region& r = findRoi(t.rois, roi);
+    if (plane) checkFramePlane(t.frame, *plane);
     std::vector<LayerData> out;
-    for (const Layer& layer : owner.frame->layers()) {
+    for (const Layer& layer : t.frame.layers()) {
         if (!layer.visible) continue;
         if (const auto pixels = io::filePixels(layer)) {   // read in parts: only the ROI's pixels
             const PixelRect p = layerPixelsInside(layer, r);
@@ -472,9 +469,7 @@ std::vector<LayerData> TargetStore::roiData(const std::string& target, const std
             } catch (const std::runtime_error& e) {
                 throw badRequest(e.what());
             }
-            Affine2D toFrame = layer.toFrame;
-            toFrame.tx += toFrame.a * static_cast<double>(p.x0) + toFrame.b * static_cast<double>(p.y0);
-            toFrame.ty += toFrame.c * static_cast<double>(p.x0) + toFrame.d * static_cast<double>(p.y0);
+            const Affine2D toFrame = cutoutToFrame(layer, p);
             out.push_back(LayerData{layer.name, cut->image(), pixels->metadata(), toFrame, std::nullopt, layer.label});
             continue;
         }
@@ -486,10 +481,7 @@ std::vector<LayerData> TargetStore::roiData(const std::string& target, const std
         dip::RangeArray ranges(image.Dimensionality());
         ranges[0] = dip::Range(static_cast<dip::sint>(p.x0), static_cast<dip::sint>(p.x1));
         ranges[1] = dip::Range(static_cast<dip::sint>(p.y0), static_cast<dip::sint>(p.y1));
-        // Cut-out pixel (0, 0) is layer pixel (x0, y0).
-        Affine2D toFrame = layer.toFrame;
-        toFrame.tx += toFrame.a * static_cast<double>(p.x0) + toFrame.b * static_cast<double>(p.y0);
-        toFrame.ty += toFrame.c * static_cast<double>(p.x0) + toFrame.d * static_cast<double>(p.y0);
+        const Affine2D toFrame = cutoutToFrame(layer, p);
         out.push_back(LayerData{layer.name, image.At(ranges).Copy(), layer.document->metadata(), toFrame,
                                 std::nullopt, layer.label});
     }
@@ -497,11 +489,10 @@ std::vector<LayerData> TargetStore::roiData(const std::string& target, const std
 }
 
 RoiStats TargetStore::roiStats(const std::string& target, const std::string& roi, std::size_t plane) {
-    resolvePixels(target);
-    const RoiOwner owner = roiOwner(target);
-    const Region& r = findRoi(*owner.rois, roi);
-    checkFramePlane(*owner.frame, plane);
-    return fv::roiStats(*owner.frame, r, plane);
+    const Target& t = resolvePixels(target);
+    const Region& r = findRoi(t.rois, roi);
+    checkFramePlane(t.frame, plane);
+    return fv::roiStats(t.frame, r, plane);
 }
 
 PluginResult TargetStore::callPlugin(const std::string& plugin, const std::string& method,
@@ -671,9 +662,8 @@ std::vector<LayerData> TargetStore::data(const std::string& target, const std::s
                                          std::optional<std::size_t> plane) {
     const Target& t = resolvePixels(target);
     const std::string name = "target '" + t.name + "'";
-    const Frame* frame = &t.frame;
     std::vector<LayerData> out;
-    for (const Layer& l : frame->layers()) {
+    for (const Layer& l : t.frame.layers()) {
         if (!layer.empty() && l.name != layer) continue;
         std::shared_ptr<ImageDocument> whole;   // read in parts: read whole now, not kept
         if (const auto p = io::filePixels(l)) {
@@ -767,19 +757,13 @@ void TargetStore::setDisplay(const DisplayCommand& command) {
 }
 
 void TargetStore::addRegions(RegionsCommand command) {
-    std::vector<Region>* list = nullptr;
-    std::string name;
-    {
-        Target& t = resolve(command.target);
-        list = &t.remoteRegions;
-        name = t.name;
-    }
-    if (command.replace) list->clear();
+    Target& t = resolve(command.target);
+    if (command.replace) t.remoteRegions.clear();
     for (Region& r : command.regions) {
         if (r.source.empty()) r.source = "remote";
-        list->push_back(std::move(r));
+        t.remoteRegions.push_back(std::move(r));
     }
-    emitRegions(name);
+    emitRegions(t.name);
 }
 
 void TargetStore::closeTarget(const std::string& target) {
@@ -805,53 +789,38 @@ const Frame& TargetStore::pullFrame(const std::string& target) {
     return resolvePixels(target).frame;
 }
 
-namespace {
-
-/// What the file's profile says of a layer, for LayerInfo.
-void fromProfile(const Layer& layer, LayerInfo& info) {
-    info.scan = layer.scan;
-    info.ccd = layer.ccd;
-    info.ignoredSections = layer.ignoredSections;
-    info.values = layer.values;
-    info.hidden = !layer.visible;
-}
-
-} // namespace
-
 std::vector<LayerInfo> TargetStore::geometry(const std::string& target) {
     std::vector<LayerInfo> out;
     for (const Layer& l : pullFrame(target).layers()) {
+        LayerInfo info;
         if (const auto p = io::filePixels(l)) {   // read in parts: from its header
-            LayerInfo info;
-            info.name = l.name;
-            info.label = l.label;
             info.width = p->width();
             info.height = p->height();
             info.planes = p->planeCount();
             info.type = p->dataType();
             info.metadata = p->metadata();
-            info.toFrame = l.toFrame;
-            info.crop = l.crop;
-            info.shown = l.shownPixels();
-            fromProfile(l, info);
-            out.push_back(std::move(info));
+        } else if (l.document) {
+            const ImageDocument& doc = *l.document;
+            info.width = doc.width();
+            info.height = doc.height();
+            info.planes = std::max<std::size_t>(doc.planeCount(), 1);
+            info.type = doc.displayImage().DataType();
+            info.metadata = doc.metadata();
+            info.blank = doc.blankValue();
+        } else {
             continue;
         }
-        if (!l.document) continue;
-        const ImageDocument& doc = *l.document;
-        LayerInfo info;
         info.name = l.name;
         info.label = l.label;
-        info.width = doc.width();
-        info.height = doc.height();
-        info.planes = std::max<std::size_t>(doc.planeCount(), 1);
-        info.type = doc.displayImage().DataType();
-        info.metadata = doc.metadata();
         info.toFrame = l.toFrame;
         info.crop = l.crop;
         info.shown = l.shownPixels();
-        info.blank = doc.blankValue();
-        fromProfile(l, info);
+        // What the file's profile says of it.
+        info.scan = l.scan;
+        info.ccd = l.ccd;
+        info.ignoredSections = l.ignoredSections;
+        info.values = l.values;
+        info.hidden = !l.visible;
         out.push_back(std::move(info));
     }
     return out;
@@ -966,8 +935,7 @@ TargetSummary TargetStore::openFile(const OpenFileCommand& given) {
     } catch (const std::exception& e) {
         throw cannotOpen(e, command.path, asked);
     }
-    for (const TargetSummary& s : targets())
-        if (s.name == name) return s;
+    if (const Target* t = find(name)) return summaryOf(*t);
     throw RemoteError(RemoteError::Code::Internal, "the opened target vanished");
 }
 
@@ -1110,6 +1078,16 @@ math::Resolver snapshotResolver(std::shared_ptr<const std::map<std::string, std:
     };
 }
 
+/// What `plan` says of a run; the result's target is left unset.
+MathOutcome outcomeOf(const math::Plan& plan) {
+    MathOutcome out;
+    out.inputs = plan.names;
+    out.reference = plan.reference;
+    out.notes = plan.notes;
+    out.summary = plan.summary();
+    return out;
+}
+
 } // namespace
 
 TargetStore::MathStart TargetStore::prepareMath(const MathCommand& command) {
@@ -1138,7 +1116,7 @@ void TargetStore::installResult(const std::string& name, Frame frame, const Math
     if (fresh)
         if (const Target* ref = find(plan.reference)) {
             // The reference's trims, turns, world and ROIs, so the result
-            // looks and measures like it; none for the window's file.
+            // looks and measures like it.
             settings = ref->settings;
             rois = ref->rois;
         }
@@ -1174,11 +1152,7 @@ void TargetStore::installResult(const std::string& name, Frame frame, const Math
 
 MathOutcome TargetStore::math(const MathCommand& command) {
     MathStart start = prepareMath(command);
-    MathOutcome out;
-    out.inputs = start.plan.names;
-    out.reference = start.plan.reference;
-    out.notes = start.plan.notes;
-    out.summary = start.plan.summary();
+    MathOutcome out = outcomeOf(start.plan);
     if (command.checkOnly) return out;
     math::Result result;
     try {
@@ -1187,8 +1161,7 @@ MathOutcome TargetStore::math(const MathCommand& command) {
         throw badExpression(e, command.expression);
     }
     installResult(start.name, std::move(result.frame), command, result.plan, /*fresh=*/true);
-    for (const TargetSummary& s : targets())
-        if (s.name == start.name) out.target = s;
+    if (const Target* t = find(start.name)) out.target = summaryOf(*t);
     return out;
 }
 
@@ -1205,7 +1178,7 @@ void TargetStore::startMath(const MathCommand& command, MathDone done) {
     MathCommand cmd = command;
     cmd.target = start.name;
     cmd.checkOnly = false;
-    auto operands = std::make_shared<const std::map<std::string, std::optional<math::Operand>>>(std::move(start.operands));
+    auto operands = std::make_shared<const Operands>(std::move(start.operands));
     runJob("run:" + start.name, [this, cmd, request = start.request, operands, done]() -> std::function<void()> {
         std::shared_ptr<math::Result> result;
         std::string error;
@@ -1221,19 +1194,14 @@ void TargetStore::startMath(const MathCommand& command, MathDone done) {
                 if (done) done(nullptr, error);
                 return;
             }
-            MathOutcome out;
-            out.inputs = result->plan.names;
-            out.reference = result->plan.reference;
-            out.notes = result->plan.notes;
-            out.summary = result->plan.summary();
+            MathOutcome out = outcomeOf(result->plan);
             try {
                 installResult(cmd.target, std::move(result->frame), cmd, result->plan, /*fresh=*/true);
             } catch (const std::exception& e) {
                 if (done) done(nullptr, e.what());
                 return;
             }
-            for (const TargetSummary& s : targets())
-                if (s.name == cmd.target) out.target = s;
+            if (const Target* t = find(cmd.target)) out.target = summaryOf(*t);
             if (done) done(&out, {});
         };
     });
@@ -1297,7 +1265,7 @@ void TargetStore::recompute(const std::string& name) {
         mathChanged(name);
         return;
     }
-    auto operands = std::make_shared<const std::map<std::string, std::optional<math::Operand>>>(std::move(start.operands));
+    auto operands = std::make_shared<const Operands>(std::move(start.operands));
     runJob("recompute:" + name, [this, cmd, request = start.request, operands]() -> std::function<void()> {
         std::shared_ptr<math::Result> result;
         std::string error;
@@ -1447,11 +1415,9 @@ RoiStats TargetStore::areaStats(const FrameQuery& query, const Region& roi) {
 void TargetStore::prunePyramids() {
     if (pyramids_.empty()) return;
     std::vector<const ImageDocument*> live;
-    const auto collect = [&live](const Frame& frame) {
-        for (const Layer& l : frame.layers())
+    for (const Target& t : targets_)
+        for (const Layer& l : t.frame.layers())
             if (l.document) live.push_back(l.document.get());
-    };
-    for (const Target& t : targets_) collect(t.frame);
     std::erase_if(pyramids_, [&live](const KeptPyramid& k) {
         const std::shared_ptr<const ImageDocument> doc = k.document.lock();
         return !doc || doc->version() != k.version || std::find(live.begin(), live.end(), doc.get()) == live.end();
