@@ -72,6 +72,7 @@ public:
         const detail::LibraryGuard guard;
         int status = 0;
         fits_open_file(&fptr_, path.c_str(), READONLY, &status);
+        owner_.reset(fptr_);
         check(status, "opening " + path);
         int type = 0;
         fits_movabs_hdu(fptr_, hdu + 1, &type, &status);
@@ -91,17 +92,6 @@ public:
 
         for (int c = 1; c <= count; ++c) addColumn(c);
     }
-
-    ~FitsTableReader() override {
-        if (fptr_) {
-            const detail::LibraryGuard guard;
-            int status = 0;
-            fits_close_file(fptr_, &status);
-        }
-    }
-
-    FitsTableReader(const FitsTableReader&) = delete;
-    FitsTableReader& operator=(const FitsTableReader&) = delete;
 
     std::string title() const override { return title_; }
     const std::vector<TableColumn>& columns() const override { return columns_; }
@@ -390,6 +380,15 @@ private:
     std::uint64_t rows_ = 0;
     std::vector<TableColumn> columns_;
     std::vector<ColumnInfo> info_;
+
+    struct Closer {
+        void operator()(fitsfile* f) const {
+            const detail::LibraryGuard guard;
+            int status = 0;
+            fits_close_file(f, &status);
+        }
+    };
+    std::unique_ptr<fitsfile, Closer> owner_;   ///< of fptr_: closes it even if the constructor throws
 };
 
 } // namespace

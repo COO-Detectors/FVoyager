@@ -396,9 +396,8 @@ double secondsSinceEpoch() {
 std::vector<ConnectionInfo> listViewers(const fs::path& dir, bool removeStale) {
     std::vector<ConnectionInfo> out;
     std::error_code ec;
-    fs::directory_iterator it(dir, ec);
-    if (ec) return out;
-    for (const fs::directory_entry& entry : it) {
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const fs::directory_entry& entry = *it;
         if (!isConnectionFileName(entry.path())) continue;
         auto text = readFile(entry.path());
         std::optional<ConnectionInfo> info = text ? connectionFromJson(*text) : std::nullopt;
