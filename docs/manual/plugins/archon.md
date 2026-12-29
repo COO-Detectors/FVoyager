@@ -23,6 +23,9 @@ finds those of every tap. The [Overscan panel](overscan.md) then corrects each o
 
 ## Options
 
+The first three change the split at once while it is shown. With another image shown, they
+count from the next split.
+
 - **Flip taps to readout order** shows each tap the way it was read, in the same places.
 - **Archon GUI orientation** turns the result upside down, to match the Archon GUI. That
   draws FITS row 1 at the top; ds9, ginga and FVoyager draw it at the bottom. Only the
