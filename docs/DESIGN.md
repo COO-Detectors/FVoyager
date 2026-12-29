@@ -4137,8 +4137,8 @@ transfer plugin (2026-12-28: for now better done by external batch tools,
 whose results can be plotted and fitted here as tables); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
-and S3, xrootd and the Keck Observatory Archive; and an MCP server, so that
-AI assistants can use the viewer (§12).
+and S3, xrootd and the Keck Observatory Archive; a plugin that masks cosmic
+rays (§12); and an MCP server, so that AI assistants can use the viewer (§12).
 
 **Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
 Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
@@ -4770,6 +4770,43 @@ Steps:
     = K·σ(bias₁ − bias₂)/√2. With one flat only, mean / variance (fixed
     pattern noise inflates the variance). Results per layer of a mosaic,
     from targets or files, and from Python.
+  - **A cosmic ray masking plugin (asked for 2026-12-29; after 1.0; not
+    designed).** Finds cosmic rays in a single exposure, shows them as a
+    mask, and can make a cleaned copy. The first method would be L.A.Cosmic
+    (van Dokkum 2001, PASP 113, 1420), written from the paper with DIPlib
+    operations, so that there is no new dependency. A sketch:
+    - *Method:* double the size by repeating pixels, take the Laplacian, set
+      negative values to 0 and average back to the original size. Divided by
+      the expected noise (gain, read noise and a 5 × 5 median of the image),
+      and less its own 5 × 5 median, this is the significance. A pixel is hit
+      if that is above a limit and the Laplacian is large next to the
+      image's fine structure (a 3 × 3 median less its 7 × 7 median), which
+      spares stars. Neighbours are added at a lower limit, hits are
+      replaced by the median of the good pixels around them, and it repeats
+      until nothing new is found, 4 times at most.
+    - *DIPlib:* `MedianFilter`, `Convolution` or `GeneralConvolution`, and
+      `BinaryDilation` do most of it. Its median filter takes no mask, so
+      blank pixels need filling first, and the median of good pixels
+      only needs code of its own.
+    - *Where:* the algorithm in fvcore, without Qt, as overscan's is; the
+      panel, a `call_plugin` request and the Python call in the plugin.
+    - *Input:* one output at a time, with overscan subtracted and trimmed,
+      so that no edge between amplifiers looks like a hit. Gain and read
+      noise per output, from the header, a profile or typed in.
+    - *Output:* the mask as a target of its own and drawn over the image, the
+      number of hits and the fraction of pixels per layer, and a cleaned copy
+      with the hits as NaN (which statistics already ignore) or
+      replaced. The original is never changed.
+    - *To settle:* whether the mask belongs to the image as a separate mask
+      (§3, ImageDocument), so that statistics, histograms and fits can leave
+      hits out without a copy; a preview on the visible area while the limits
+      are changed; images read in parts or on a server; saturated stars
+      and their bleed trails; and spectra, where sky lines and the
+      object's trace are to be fitted and subtracted first, as the paper does.
+    - *Checking it:* made-up images with known hits, stars and noise, and a
+      comparison with astroscrappy on real frames. For dark frames, whose
+      hits are the signal, a list of hits with their size and charge
+      would be the natural next step.
   - **More DIPlib-based plugins:** contours (iso-level lines drawn over the
     image, levels from the display levels or listed), image moments of an
     ROI (centroid, second moments, size, ellipticity and angle; DIPlib's
