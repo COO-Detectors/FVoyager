@@ -643,7 +643,11 @@ Versions come from git tags: tag a release `vX.Y.Z` (`git tag -a v0.2.0
 -m "FVoyager 0.2.0"`). The viewer (`cmake/FVGitVersion.cmake`, at
 configure time) and the Python package (setuptools-scm, at install time)
 then both report `X.Y.Z` on that commit, `X.Y.Z.postN+g<hash>` N commits
-after it, with `.dYYYYMMDD` added for uncommitted changes. Before the first
+after it, with `.dYYYYMMDD` added for uncommitted changes. A pre-release
+tag keeps its suffix, in Python's short form: `v0.2.0-alpha.1` gives
+`0.2.0a1`, `v0.2.0-beta.1` gives `0.2.0b1` and `v0.2.0-rc.1` gives
+`0.2.0rc1`. Only numbers fit in the Windows file version, the macOS bundle
+version and the library versions, which stay at `0.2.0`. Before the first
 tag the version is `0.0.postN+g<hash>`. A `git archive` tarball keeps its
 version in `.git_archival.txt`; `-DFV_VERSION=…` overrides it for
 packaging. A shallow clone without tags gets `0.0.post…`: fetch the tags

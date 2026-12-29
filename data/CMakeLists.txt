@@ -13,6 +13,14 @@ if(UNIX AND NOT APPLE)
   # The release date: the build's (SOURCE_DATE_EPOCH, if set, for
   # reproducible builds).
   string(TIMESTAMP FV_RELEASE_DATE "%Y-%m-%d" UTC)
+  # A pre-release (0.1.0a1) is a development release; AppStream sorts what
+  # follows a "~" before the final version.
+  set(FV_RELEASE_VERSION "${PROJECT_VERSION}")
+  set(FV_RELEASE_TYPE "stable")
+  if(FV_VERSION MATCHES "^[0-9.]+((a|b|rc)[0-9]+)")
+    string(APPEND FV_RELEASE_VERSION "~${CMAKE_MATCH_1}")
+    set(FV_RELEASE_TYPE "development")
+  endif()
   configure_file("${PROJECT_SOURCE_DIR}/packaging/fvoyager.metainfo.xml.in"
                  "${CMAKE_CURRENT_BINARY_DIR}/${FV_APP_ID}.metainfo.xml" @ONLY)
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${FV_APP_ID}.metainfo.xml"

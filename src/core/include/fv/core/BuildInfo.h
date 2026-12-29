@@ -12,7 +12,8 @@ struct ComponentVersion {
     std::string version;
 };
 
-/// FVoyager version from git tags, e.g. "0.1.0" or "0.1.0.post3+gabc1234".
+/// FVoyager version from git tags, e.g. "0.1.0", "0.1.0a1" (an alpha)
+/// or "0.1.0.post3+gabc1234".
 FV_CORE_EXPORT std::string version();
 
 /// Versions of the libraries fvcore is built against (Qt, DIPlib, CFITSIO,
