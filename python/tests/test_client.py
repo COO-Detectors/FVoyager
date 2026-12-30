@@ -3,6 +3,7 @@
 import dataclasses
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -730,6 +731,13 @@ def test_show_pixel_values(viewer, monkeypatch):
     viewer.show_pixel_values()
     viewer.show_pixel_values(False)
     assert sent == [("canvas", "pixel_values", {"show": True}), ("canvas", "pixel_values", {"show": False})]
+
+
+def test_save_mosaic(viewer, monkeypatch):
+    sent = []
+    monkeypatch.setattr(viewer, "_call_plugin", lambda *args, **kwargs: sent.append(args) or ({}, {}))
+    viewer.save_mosaic(Path("/data/run.fvmosaic"))
+    assert sent == [("mosaic", "save", {"path": str(Path("/data/run.fvmosaic"))})]
 
 
 def test_fft(viewer):

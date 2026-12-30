@@ -5,10 +5,14 @@
 
 #include "testing.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/FileLoad.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImagePlane.h"
+#include "fv/core/io/FileCache.h"
+#include "fv/core/io/FilePixels.h"
 #include "fv/core/io/FitsFile.h"
+#include "fv/core/io/MosaicFile.h"
 #include "fv/core/remote/RemoteClient.h"
 #include "fv/core/remote/RemoteServer.h"
 #include "fv/core/remote/TargetStore.h"
@@ -48,6 +52,9 @@ struct Hdu {
 /// first two of a line being the prescan.
 std::string writeFile(const char* name, const std::vector<Hdu>& hdus, const char* instrument = "TWOAMP") {
     const std::string path = (tempDir() / name).string();
+    // Windows does not let an open file be replaced, and earlier tests' may be
+    // held under another name of the folder: let go of all.
+    io::FileCache::shared().clear();
     fitsfile* f = nullptr;
     int status = 0;
     fits_create_file(&f, ("!" + path).c_str(), &status);
@@ -517,6 +524,232 @@ void testOnServer() {
     FV_CHECK(own.openFile(command).profile->id.empty());
 }
 
+// --- saved mosaics ------------------------------------------------------------------
+
+/// `frame` as saved to `name` and opened again, with no profiles.
+LoadedFile savedAndOpened(const Frame& frame, const WorldSettings& world, const std::string& name) {
+    const std::string path = (tempDir() / name).string();
+    io::MosaicDefinition::of(frame, world).write(path);
+    const auto file = io::FileCache::shared().open(path);
+    std::vector<std::string> notes;
+    LoadedFile out = loadFile(context({}), {{file.get()}, {}, nullptr, false}, notes);
+    FV_CHECK(notes.empty() && !out.hdu && out.file == path);
+    return out;
+}
+
+void checkSameLayers(const Frame& a, const Frame& b) {
+    FV_CHECK(a.layers().size() == b.layers().size() && a.layoutName() == b.layoutName());
+    for (std::size_t i = 0; i < std::min(a.layers().size(), b.layers().size()); ++i) {
+        const Layer &x = a.layers()[i], &y = b.layers()[i];
+        FV_CHECK(x.name == y.name && x.label == y.label && x.toFrame == y.toFrame && x.crop == y.crop);
+        FV_CHECK(x.scan == y.scan && x.ccd == y.ccd && x.ignoredSections == y.ignoredSections);
+        FV_CHECK(x.width() == y.width() && x.height() == y.height());
+        for (std::size_t py = 0; py < x.height(); ++py)
+            for (std::size_t px = 0; px < x.width(); ++px) FV_CHECK(pixel(x, px, py) == pixel(y, px, py));
+    }
+}
+
+void testSavedMosaic() {
+    io::FitsFile file = io::FitsFile::open(writeFile("two.fits", kExposure));
+    std::vector<std::string> notes;
+    LoadedFile first = loadFile(context(), {{&file}, {}, nullptr, false}, notes);
+    std::vector<Layer>& layers = first.frame.layers();
+    orientLayer(layers[0], orientationStep(Orientation::RotateLeft));
+    layers[1].crop = PixelRect{2, 3, 1, 2};
+    layers[1].visible = false;
+    const LoadedFile again = savedAndOpened(first.frame, *first.start.settings.world, "a.fvmosaic");
+    checkSameLayers(first.frame, again.frame);
+    FV_CHECK(again.name == "a");
+    if (again.frame.layers().size() != 2) return;
+    FV_CHECK(pixel(again.frame.layers()[0], 3, 1) == 56.5);   // (100 + 13) / 2
+    FV_CHECK(again.frame.layers()[0].values && again.frame.layers()[0].values->expression == "x / 2");
+    FV_CHECK(again.start.visible && !again.start.visible->at("AMPB") && again.start.visible->at("AMPA"));
+    FV_CHECK(!again.frame.layers()[1].visible);
+    FV_CHECK(again.start.settings.world && again.start.settings.world->profile == first.start.settings.world->profile);
+    // They are in the placement: none, which is said, or a window would keep the ones it has.
+    FV_CHECK(again.start.settings.trims && again.start.settings.trims->empty());
+    FV_CHECK(again.start.settings.turns && again.start.settings.turns->empty());
+
+    // Saved from the saved one: of the same files.
+    const auto once = io::MosaicDefinition::read((tempDir() / "a.fvmosaic").string());
+    const auto twice = io::MosaicDefinition::of(again.frame, *again.start.settings.world);
+    FV_CHECK(once == twice && twice.layers[0].path == file.path() && twice.layers[1].entry == "AMPB");
+
+    // One of its images on its own, by the layer's name.
+    const auto saved = io::FileCache::shared().open((tempDir() / "a.fvmosaic").string());
+    const LoadedFile entry = loadFile(context(), {{saved.get()}, saved->findHdu("AMPB"), nullptr, false}, notes);
+    FV_CHECK(entry.hdu == 1 && entry.frame.layers().size() == 1 && entry.name == "a[AMPB]");
+    FV_CHECK(entry.frame.layers()[0].source == (SourceRef{saved->path(), 1}) && entry.frame.layers()[0].visible);
+    FV_CHECK(pixel(entry.frame.layers()[0], 3, 1) == 106.5 && !entry.start.visible);
+    FV_CHECK(entry.frame.layers()[0].metadata().value("FVSOURCE").value_or("").find("two.fits") != std::string::npos);
+
+    // Values shown as stored are saved as stored.
+    layers[0].values->applied = false;
+    FV_CHECK(io::MosaicDefinition::of(first.frame).layers[0].values.empty());
+    // Pixels that come from no file here.
+    layers[0].source = {};
+    FV_CHECK_THROWS(io::MosaicDefinition::of(first.frame), InvalidInput);
+}
+
+void testSavedSplit() {
+    io::FitsFile file = io::FitsFile::open(writeFile("two.fits", kExposure));
+    std::vector<std::string> notes;
+    const LoadedFile first = loadFile(context({kSplitProfile}), {{&file}, {}, nullptr, false}, notes);
+    FV_CHECK(first.frame.layers().size() == 5);
+    checkSameLayers(first.frame, savedAndOpened(first.frame, {}, "split.fvmosaic").frame);
+}
+
+/// The message of the Failure `f` throws; empty if none.
+template <typename F>
+std::string failureOf(F&& f) {
+    try {
+        f();
+    } catch (const Failure& e) {
+        return e.what();
+    }
+    return {};
+}
+
+std::string writeText(const char* name, const std::string& text) {
+    const std::string path = (tempDir() / name).string();
+    std::ofstream(path, std::ios::binary) << text;
+    return path;
+}
+
+std::string mosaicOf(const std::string& layers) {
+    return R"({"format": "fvoyager-mosaic", "version": 1, "layers": [)" + layers + "]}";
+}
+
+void testWrittenByHand() {
+    writeFile("x_1.fits", {{"AMPA", 100}, {"AMPB", 200}});
+    writeFile("x_2.fits", {{"AMPA", 300}});
+    const std::string path = writeText("hand.fvmosaic", mosaicOf(R"({"file": "x_1.fits", "entry": "ampb"},
+        {"file": "x_2.fits", "to_frame": [-1, 0, 20, 0, 1, 5], "shown": "[2:4,1:3]"})"));
+    const auto file = io::openImageFile(path);
+    FV_CHECK(file->hdus().size() == 2 && file->hdus()[0].extName == "1 AMPB" && file->hdus()[1].extName == "2 AMPA");
+    std::vector<std::string> notes;
+    const Frame frame = loadFile(context({}), {{file.get()}, {}, nullptr, false}, notes).frame;
+    FV_CHECK(frame.layers().size() == 2 && frame.layoutName() == "saved");
+    if (frame.layers().size() != 2) return;
+    const auto hit = frame.hitTest(18.0, 6.0);   // x' = 20 - x, y' = y + 5
+    FV_CHECK(hit && hit->layer == 1 && hit->pixelX == 2 && hit->pixelY == 1);
+    FV_CHECK(!frame.hitTest(20.0, 6.0));   // its column 0 is not shown
+    FV_CHECK(pixel(frame.layers()[1], 2, 1) == 312.0);
+
+    // One image is still placed as it says.
+    const auto one = io::openImageFile(
+        writeText("one.fvmosaic", mosaicOf(R"({"file": "x_2.fits", "to_frame": [1, 0, 7, 0, 1, 0]})")));
+    const LoadedFile single = loadFile(context({}), {{one.get()}, {}, nullptr, false}, notes);
+    FV_CHECK(!single.hdu && single.frame.layers().size() == 1 && single.frame.layers()[0].toFrame.tx == 7.0);
+
+    // The folder can move: files in it are named relative to it.
+    const fs::path a = tempDir() / "a", b = tempDir() / "b";
+    fs::create_directories(a / "raw");
+    fs::copy_file(tempDir() / "x_1.fits", a / "raw" / "x_1.fits");
+    io::MosaicDefinition d;
+    d.layers.push_back({(a / "raw" / "x_1.fits").string(), 1});
+    d.layers.push_back({(tempDir() / "x_2.fits").string(), 1});
+    d.write((a / "m.fvmosaic").string());
+    fs::rename(a, b);
+    const auto moved = io::MosaicDefinition::read((b / "m.fvmosaic").string());
+    FV_CHECK(moved.layers[0].path == (b / "raw" / "x_1.fits").string() && moved.layers[1] == d.layers[1]);
+}
+
+void testSavedProblems() {
+    writeFile("x_2.fits", {{"AMPA", 300}});
+    const auto problem = [](const std::string& text) {
+        const std::string path = writeText("bad.fvmosaic", text);
+        return failureOf([&] { io::openImageFile(path); });
+    };
+    const auto says = [&](const std::string& text, const char* what) {
+        const std::string got = problem(text);
+        FV_CHECK(got.find(what) != std::string::npos);
+        if (got.find(what) == std::string::npos) std::cerr << "  got: " << got << "\n";
+    };
+    says("SIMPLE  =", "not valid JSON");
+    says("{}", "not a saved mosaic");
+    says(R"({"format": "fvoyager-mosaic", "version": 2, "layers": []})", "newer FVoyager");
+    says(mosaicOf(""), "at least one");
+    says(mosaicOf("{}"), "layer 1: needs a \"file\"");
+    says(mosaicOf(R"({"file": "x_2.fits"}, {"file": "x_2.fits", "crop": "[1:2,1:2]"})"), "layer 2: unknown key \"crop\"");
+    says(mosaicOf(R"({"file": "x_2.fits", "to_frame": [1, 0, 0]})"), "six numbers");
+    says(mosaicOf(R"({"file": "x_2.fits", "to_frame": [0, 0, 0, 0, 0, 0]})"), "six numbers");
+    says(mosaicOf(R"({"file": "x_2.fits", "shown": "[4:2,1:3]"})"), "must be a section");
+    says(mosaicOf(R"({"file": "x_2.fits", "entry": "AMPC"})"), "no entry \"AMPC\"");
+    says(mosaicOf(R"({"file": "x_2.fits", "hdu": 7})"), "no HDU 7");
+    says(mosaicOf(R"({"file": "x_2.fits", "hdu": 0})"), "is not an image");
+    says(mosaicOf(R"({"file": "x_2.fits", "output": {"section": "[1:9,1:3]"}})"), "not inside the image");
+    says(mosaicOf(R"({"file": "gone.fits"})"), "missing: ");
+    says(mosaicOf(R"({"file": "other.fvmosaic"})"), "cannot hold another");
+
+    // An expression that cannot be used: as stored, and said.
+    const auto file = io::openImageFile(writeText("expr.fvmosaic", mosaicOf(R"({"file": "x_2.fits", "values": "x +"})")));
+    std::vector<std::string> notes;
+    const Frame frame = loadFile(context({}), {{file.get()}, {}, nullptr, false}, notes).frame;
+    FV_CHECK(mentions(notes, "values are as stored") && pixel(frame.layers()[0], 0, 0) == 300.0);
+}
+
+void testSavedInParts() {
+    writeFile("x_1.fits", {{"AMPA", 100}, {"AMPB", 200}});
+    const std::string path = writeText(
+        "parts.fvmosaic", mosaicOf(R"({"file": "x_1.fits", "entry": "AMPB", "to_frame": [1, 0, 7, 0, 1, 0], "values": "x / 2"})"));
+    const auto file = io::FileCache::shared().open(path);
+    const io::ReadLimits before = io::ReadLimits::current();
+    io::ReadLimits::set({1e-9, 50.0});
+    std::vector<std::string> notes;
+    const LoadedFile out = loadFile(context({}), {{file.get()}, {}, nullptr, false}, notes);
+    io::ReadLimits::set(before);
+    FV_CHECK(out.frame.layers().size() == 1 && out.frame.layers()[0].toFrame.tx == 7.0);
+    const auto parts = io::filePixels(out.frame.layers()[0]);
+    FV_CHECK(parts != nullptr);
+    if (!parts) return;
+    const auto cut = parts->readCutout({3, 4, 1, 1}, 0);
+    FV_CHECK(sampleAt(planeView(*cut), 0, 0) == 106.5 && sampleAt(planeView(*cut), 1, 0) == 107.0);
+}
+
+void testSavedFileChanges() {
+    const std::string image = writeFile("x_1.fits", {{"AMPA", 100}});
+    const std::string path = writeText("changes.fvmosaic", mosaicOf(R"({"file": "x_1.fits"})"));
+    io::FileCache cache;
+    FV_CHECK(cache.open(path)->hdus()[0].axes[0] == 6);
+    const std::uint64_t hits = cache.hits();
+    cache.open(path);
+    FV_CHECK(cache.hits() == hits + 1);
+    fitsfile* f = nullptr;   // another size, in a file the mosaic names
+    int status = 0;
+    long axes[2] = {9000, 3};
+    io::FileCache::shared().clear();   // as in writeFile(); `cache` still has the mosaic
+    fits_create_file(&f, ("!" + image).c_str(), &status);
+    fits_create_img(f, LONG_IMG, 2, axes, &status);
+    fits_close_file(f, &status);
+    FV_CHECK(status == 0);
+    FV_CHECK(cache.open(path)->hdus()[0].axes[0] == 9000);
+}
+
+void testSavedOnServer() {
+    using namespace fv::remote;
+    const fs::path served = tempDir() / "served";
+    fs::create_directories(served);
+    fs::copy_file(writeFile("in.fits", {{"AMPA", 100}, {"AMPB", 200}}), served / "in.fits");
+    const std::string outside = writeFile("outside.fits", {{"AMPA", 1}});
+    TargetStore store;
+    store.setFileRoots({served});
+    const auto open = [&](const std::string& layers) {
+        OpenFileCommand command;
+        command.path = (served / "m.fvmosaic").string();
+        std::ofstream(command.path, std::ios::binary) << mosaicOf(layers);
+        return store.openFile(command);
+    };
+    const TargetSummary s = open(R"({"file": "in.fits", "entry": "AMPB", "to_frame": [1, 0, 7, 0, 1, 0], "visible": false})");
+    FV_CHECK(s.layers == std::vector<std::string>{"AMPB"});
+    const Frame& frame = store.find(s.name)->frame;
+    FV_CHECK(frame.layers()[0].toFrame.tx == 7.0 && !frame.layers()[0].visible && pixel(frame.layers()[0], 0, 0) == 200.0);
+    // No way to files that are not served.
+    FV_CHECK(errorOf([&] { open(R"({"file": "../outside.fits"})"); }));
+    FV_CHECK(errorOf([&] { open("{\"file\": \"" + fs::path(outside).generic_string() + "\"}"); }));
+    FV_CHECK(errorOf([&] { store.listHdus((served / "m.fvmosaic").string()); }));
+}
+
 } // namespace
 
 int main() {
@@ -530,6 +763,13 @@ int main() {
     fv::test::run("split and placed by a layout", testSplitLayout);
     fv::test::run("what could not be split", testSplitProblems);
     fv::test::run("on a server", testOnServer);
+    fv::test::run("a mosaic saved and opened", testSavedMosaic);
+    fv::test::run("a saved mosaic of outputs", testSavedSplit);
+    fv::test::run("a saved mosaic written by hand", testWrittenByHand);
+    fv::test::run("saved mosaics that cannot be used", testSavedProblems);
+    fv::test::run("a saved mosaic read in parts", testSavedInParts);
+    fv::test::run("a file of a saved mosaic changes", testSavedFileChanges);
+    fv::test::run("a saved mosaic on a server", testSavedOnServer);
     std::error_code ec;
     fs::remove_all(tempDir(), ec);
     return fv::test::report();

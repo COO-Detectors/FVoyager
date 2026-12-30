@@ -34,7 +34,7 @@ std::string fileStem(const std::string& path) {
     std::string n = std::filesystem::path(path).filename().string();
     // A compression suffix, then the format's own (case ignored).
     static const std::vector<std::vector<std::string>> groups{
-        {".gz", ".fz", ".bz2"}, {".fits", ".fit", ".fts", ".h5", ".hdf5", ".mat", ".npy", ".raw"}};
+        {".gz", ".fz", ".bz2"}, {".fits", ".fit", ".fts", ".h5", ".hdf5", ".mat", ".npy", ".raw", ".fvmosaic"}};
     for (const std::vector<std::string>& group : groups)
         for (const std::string& ext : group) {
             if (n.size() > ext.size() && fv::detail::lower(n.substr(n.size() - ext.size())) == ext) {

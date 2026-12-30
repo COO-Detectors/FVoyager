@@ -67,7 +67,7 @@ FV_CORE_EXPORT LoadedFile loadFile(const LoadContext& context, const LoadRequest
                                    std::vector<std::string>& notes);
 
 /// A file's profile: the one chosen by hand, else the best match; null if
-/// none. `note` (if given) gets what should be said about the choice.
+/// none, as for a saved mosaic (io::MosaicFile). `note` (if given) gets what should be said about the choice.
 /// Lives as long as `context.profiles`.
 FV_CORE_EXPORT const Profile* profileFor(const LoadContext& context, io::ImageFile& file, std::string* note = nullptr);
 

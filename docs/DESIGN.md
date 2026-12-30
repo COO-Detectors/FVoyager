@@ -366,8 +366,7 @@ Profile chooses another profile, or none.
   list, header panel of that HDU. Stays the default for single images.
 - *Mosaic mode* (File ▸ Open Mosaic…, multi-file selection, or "Show all
   HDUs as mosaic" from simple mode): grouping + placement as above, one
-  frame with many layers. Planned: saving a mosaic definition (sources +
-  transforms) as JSON and reopening it, also from the remote API.
+  frame with many layers.
 - From mosaic mode, double-clicking a layer opens that HDU in simple mode;
   in a target's mosaic (no HDUs to open) it shows that layer alone.
 
@@ -383,6 +382,36 @@ picked and Open Whole Exposure use the same loader (Instrument profiles,
   apart.
 - *Memory:* the set of files is not remembered; reopening the first file
   opens it alone.
+
+**Saved mosaics (written 2026-12-30).** File ▸ Save Mosaic Layout… writes
+the frame shown as a `.fvmosaic` file: JSON, one object per layer with its
+source, placement, crop and what a profile said of it
+(`io::MosaicDefinition`, `fv/core/io/MosaicFile.h`; keys in the manual).
+- *It is an image file.* `io::MosaicFile` is an `ImageFile` whose entries are
+  the layers, read from their files through `FileCache`. So opening, the HDU
+  list, Ctrl+M, reading in parts, the view memory, Python's `open_file()` and
+  `fvoyager-server` needed next to nothing of their own.
+  `loadFile` places its entries with `MosaicFile::layout()` and applies labels,
+  hidden layers, world and values (`asSaved`, `startAsSaved`).
+- *As shown, not how it came about.* Turns and trims are part of the placement
+  and crops, and the profile's results are written out rather than its name:
+  the mosaic stays the same when the profile changes, and `profileFor` gives
+  none for it. The price is that a saved trim cannot be undone.
+- *Never twice.* It starts with no turns and no trims, said outright, as a
+  window keeps those of the image before for layers of the same names; saving
+  over one that is open or remembered drops the turns and trims kept for it
+  (`MainWindow::saveMosaic`).
+- *Layers of a layer.* A saved mosaic cannot name another; saving one that was
+  opened from a `.fvmosaic` refers to the images' own files.
+- *Changes on disk.* `ImageFile::otherFiles()` tells `FileCache` which files
+  to check besides the one opened.
+- *On a server* every file it names has to be inside the roots, checked
+  before any of them is opened (`TargetStore::resolveFile`).
+- *Strict:* unknown keys and unusable values are errors that name the layer,
+  as people will write these by hand.
+- *Left out:* saving mosaics of server images; keeping the layout when files
+  are added; reading several files of a large one at the same time, as a mosaic
+  of the files themselves does; levels and ROIs.
 
 **Mosaic UI.**
 - Layers dock: tree of file → HDU with visibility checkboxes and the layout
@@ -4128,7 +4157,7 @@ console (fvcore/fvui), a node editor, and instrument plugins (after 0.1).
    dialog, and per target from Python and through the remote API.)*
 6. Multi-file mosaics: grouping/placement registry; instrument
    profiles (§3, Instrument profiles), which hold the layout descriptions; multi-file Open Mosaic…; instrument plugin directory;
-   save/load mosaic definitions; File ▸ Add Files as Layers… (§3,
+   save/load mosaic definitions (written); File ▸ Add Files as Layers… (§3,
    Mosaics). Target: DEIMOS upgrade (8 detectors × 2
    outputs). *(Formerly "3b", then 5.)* The DEIMOS DTU test files' DETSEC
    and BIASSEC are wrong and are being fixed upstream; the DEIMOS DTU
@@ -4180,7 +4209,7 @@ For 0.1 (each is described in §12 unless another section is named):
   a real file); fits of y against x by a model or a formula (one series at a
   time; written, 2026-12-28);
   what is left of instrument profiles: the plugin parts (§3, step 4),
-  *Open Whole Exposure* on a server, and saved mosaic definitions.
+  *Open Whole Exposure* on a server, and saved mosaic definitions (written, 2026-12-30).
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
   and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.

@@ -2223,8 +2223,8 @@ class Viewer:
         hdu: Optional[Union[int, str]] = None,
         profile: Union[None, bool, str] = None,
     ) -> "Target":
-        """Opens a file (FITS, HDF5, MAT, .npy, Archon .raw) as a target, named
-        `name`; opening it again reloads it. On fvoyager-server: a file under
+        """Opens a file (FITS, HDF5, MAT, .npy, Archon .raw, or a mosaic saved
+        with save_mosaic()) as a target, named `name`; opening it again reloads it. On fvoyager-server: a file under
         its --root folders, named by default after the file. On a viewer:
         any file it can read (pass an absolute path; relative ones are from
         the viewer's working folder), loaded as File > Open as Targets does
@@ -2500,6 +2500,14 @@ class Viewer:
         enough, each pixel's value is written on it, with thin lines between
         the pixels. For every view of the window, and remembered."""
         self._call_plugin("canvas", "pixel_values", {"show": bool(on)})
+
+    def save_mosaic(self, path: Union[str, Path]) -> None:
+        """Saves how the layers of the file(s) shown are placed, turned and
+        trimmed, and which are hidden, as File ▸ Save Mosaic Layout… does: a
+        small .fvmosaic file naming the files, for open_file(). It is
+        written by the viewer, on its computer; pass an absolute path
+        ending in .fvmosaic. An existing file is replaced."""
+        self._call_plugin("mosaic", "save", {"path": str(path)})
 
     def load_regions(self, path: Union[str, Path], *, replace: bool = False) -> int:
         """Adds the regions of a ds9 region file (.reg) to what the window

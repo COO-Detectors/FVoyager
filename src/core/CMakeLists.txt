@@ -58,6 +58,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/io/HeaderSections.h
   include/fv/core/io/ImageFile.h
   include/fv/core/io/Mosaic.h
+  include/fv/core/io/MosaicFile.h
   include/fv/core/io/NpyFile.h
   include/fv/core/remote/ArrayCodec.h
   include/fv/core/remote/ConnectionFile.h
@@ -116,6 +117,7 @@ add_library(fvcore ${_fv_core_type}
   io/HeaderSections.cpp
   io/ImageFile.cpp
   io/Mosaic.cpp
+  io/MosaicFile.cpp
   io/NpyFile.cpp
   io/TableCommon.h
   remote/ArrayCodec.cpp

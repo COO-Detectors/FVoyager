@@ -59,7 +59,7 @@ FV_CORE_EXPORT void readPlannedLayers(const Frame& planned, const std::vector<Im
 
 /// A file's name without its folder, a compression suffix (.gz, .fz,
 /// .bz2) and its format's extension (.fits, .fit, .fts, .h5, .hdf5, .mat,
-/// .npy, .raw; case ignored): "flat_0.8.fits.fz" gives "flat_0.8".
+/// .npy, .raw, .fvmosaic; case ignored): "flat_0.8.fits.fz" gives "flat_0.8".
 FV_CORE_EXPORT std::string fileStem(const std::string& path);
 
 /// What tells these file names apart: each name without the prefix and

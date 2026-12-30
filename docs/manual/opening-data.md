@@ -15,6 +15,7 @@ lists them.
 | HDF5, MATLAB `-v7.3` | See [HDF5 and MATLAB](#hdf5-and-matlab) |
 | NumPy `.npy` | Look as they do with `fv.show(a)`: the last axis is x, row 0 is at the bottom, further axes are planes. Bool, integer, float32, float64 and complex arrays work; float16, float128 and structured arrays do not |
 | Archon GUI `.raw` | Named `name_WxH_N.raw`, as the size is only in the name. Opened as uint16, or uint32 for HDR frames, the same way up as the GUI's FITS files, so the [Archon panel](plugins/archon.md) splits them the same way |
+| `.fvmosaic` | A [saved mosaic](#saved-mosaics) of images in other files |
 
 ### From the command line
 
@@ -180,6 +181,58 @@ image, tick the Regions panel's *Layers* row (see
 [Layer outlines](regions-and-rois.md#layer-outlines)). Layers from several
 files are named by what tells the files apart ("5 AMPE"). Symlinks, such as
 those into a git-annex store, keep their own names and folder.
+
+### Saved mosaics
+
+File ▸ *Save Mosaic Layout…* keeps a mosaic for later: a small `.fvmosaic`
+file that says which files the layers come from and where each goes. Open it as
+any other file, drop it on the window, or name it on the command line.
+
+- **What it keeps:** the layers' placement with your turns and trims, which are
+  hidden, their names and labels, world coordinates in a focal plane, and a
+  profile's expression for the values. No profile is applied when it is opened,
+  so it looks the same if the profile changes later.
+- **What it doesn't:** the pixels, which stay in their files, and levels, colour
+  map and ROIs. A trim saved in it can't be undone after opening it.
+- **Changing it:** open it, turn, trim or hide layers, and save it under the same
+  name.
+- **Moving it:** files in its folder or below are named relative to it, so move
+  or copy them together. Other files are named by their full path. If a file is
+  missing, opening it says which.
+- **Which images:** those of files opened on this computer, one or several. Images
+  sent from Python, results and images on a server can't be saved this way.
+- **Adding files** to an open one with *Add Files as Layers…* places all of them
+  again, by DETSEC or as a grid.
+- **On a server,** it can be opened if all its files are in the folders served.
+
+From Python: `viewer.save_mosaic("/data/run.fvmosaic")`, then
+`viewer.open_file("/data/run.fvmosaic")`.
+
+You can also write one by hand, or from a script. Only `file` is needed for each
+layer:
+
+```json
+{ "format": "fvoyager-mosaic", "version": 1,
+  "layers": [
+    { "file": "ccd1.fits", "entry": "AMPA", "to_frame": [1, 0, 0, 0, 1, 0] },
+    { "file": "ccd1.fits", "entry": "AMPB", "to_frame": [-1, 0, 4095, 0, 1, 0],
+      "shown": "[51:2098,1:4096]" }
+  ] }
+```
+
+| Key | Meaning |
+|---|---|
+| `file` | The file, relative to the `.fvmosaic` file's folder or a full path |
+| `entry`, `hdu` | The image in it, by name or by number from 0. Neither: its default image |
+| `to_frame` | `[a, b, tx, c, d, ty]`: pixel (x, y), counted from 0, goes to (a x + b y + tx, c x + d y + ty). Left out: not moved |
+| `shown` | The pixels shown, as a FITS section (from 1). Left out: all |
+| `name`, `label` | The layer's name, and a short label for its outline |
+| `visible` | `false` hides it at first |
+| `values` | An expression for its values, such as `"x / 65536"` |
+
+Saved files can also have `output`, `scan`, `ccd` and `ignored_sections` for a
+layer, and `layout`, `world` and `use_header_world` for the whole, which carry
+over what a profile said. A key FVoyager doesn't know is an error.
 
 ## Several files at once: targets
 

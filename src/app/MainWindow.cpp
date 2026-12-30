@@ -715,6 +715,13 @@ void MainWindow::loadPlugins() {
         pixelValuesAction_->setChecked(show.toBool());
         return fv::remote::PluginResult{};
     });
+    // Python: viewer.save_mosaic(path).
+    pluginHost_->addRemoteMethod(QStringLiteral("mosaic"), QStringLiteral("save"), [this](const QJsonObject& params) {
+        const QString path = params.value(QLatin1String("path")).toString();
+        if (path.isEmpty()) throw fv::InvalidInput("'path' must name a file");
+        saveMosaic(path);
+        return fv::remote::PluginResult{};
+    });
     // Python: viewer.load_regions(...), viewer.save_regions(...).
     pluginHost_->addRemoteMethod(QStringLiteral("regions"), QStringLiteral("import_ds9"),
                                  [this](const QJsonObject& params) { return remoteImportRegions(params); });
@@ -839,6 +846,10 @@ void MainWindow::createMenus() {
     exposureAction_->setObjectName(QStringLiteral("file.openExposure"));
     exposureAction_->setToolTip(tr("Show the file shown with the other files of its exposure, as its profile's "
                                    "[group] finds them in the same folder"));
+    saveMosaicAction_ = file->addAction(tr("Save Mosaic &Layout…"), this, &MainWindow::saveMosaicAs);
+    saveMosaicAction_->setObjectName(QStringLiteral("file.saveMosaic"));
+    saveMosaicAction_->setToolTip(tr("Save which files the layers shown come from and how they are placed, turned and "
+                                     "trimmed, as a small .fvmosaic file to open again"));
     QAction* openTargets = file->addAction(tr("Open as Ta&rgets…"), this, &MainWindow::openAsTargets);
     openTargets->setObjectName(QStringLiteral("file.openTargets"));
     openTargets->setToolTip(tr("Open one or more files, each as its own target (all of a file's images as a mosaic), "
@@ -1175,12 +1186,12 @@ QStringList MainWindow::chooseImageFiles(const QString& caption, const QString& 
 }
 
 QString MainWindow::imageFileFilters() const {
-    return tr("Images (*.fits *.fit *.fts *.fits.gz *.fit.gz *.fz *.fits.fz *.npy *.h5 *.hdf5 *.he5 *.nxs *.mat *.raw);;"
+    return tr("Images (*.fits *.fit *.fts *.fits.gz *.fit.gz *.fz *.fits.fz *.npy *.h5 *.hdf5 *.he5 *.nxs *.mat *.raw *.fvmosaic);;"
               "FITS files (*.fits *.fit *.fts *.fits.gz *.fit.gz *.fz *.fits.fz);;"
               "HDF5 files (*.h5 *.hdf5 *.he5 *.nxs);;"
               "MATLAB v7.3 files (*.mat);;"
               "NumPy arrays (*.npy);;"
-              "Archon GUI frames (*.raw);;All files (*)");
+              "Archon GUI frames (*.raw);;Saved mosaics (*.fvmosaic);;All files (*)");
 }
 
 void MainWindow::showOpenDialog(bool asMosaic) {
@@ -1260,6 +1271,7 @@ void MainWindow::updateModeActions() {
         previousHduAction_->setEnabled(step);
         addFilesAction_->setEnabled(true);
         exposureAction_->setEnabled(true);
+        saveMosaicAction_->setEnabled(!imageView_->frame().empty());
         addToTargetsAction_->setEnabled(!imageView_->frame().empty());   // a copy of what it shows
         return;
     }
@@ -1272,6 +1284,7 @@ void MainWindow::updateModeActions() {
     previousHduAction_->setEnabled(step);
     addFilesAction_->setEnabled(false);
     exposureAction_->setEnabled(false);
+    saveMosaicAction_->setEnabled(false);
     addToTargetsAction_->setEnabled(!m && remote_->displayedTarget() && !imageView_->frame().empty());
 }
 
