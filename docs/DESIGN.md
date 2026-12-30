@@ -125,14 +125,17 @@ API server can run headless (tests, batch processing, `fvoyager-server`).
   `readHeader` / `readImage` per entry. The HDU list, mosaics
   (`mosaicHdus`, `loadMosaic`) and the remote API's file requests
   (`list_hdus`, `read_header`, `open_file`) use only this interface.
-- `io::openDataSource` picks the reader from the file's magic bytes, not
-  its extension: `NpyFile` for NumPy `.npy`, `Hdf5File` for the HDF5
+- `io::openDataSource` asks `io::FormatRegistry` (`DataFormat.h`) who reads
+  a file. Each `DataFormat` says whether it knows it by content or only by
+  name; content goes first, and the built-in formats before any added. The
+  registry also gives the extensions for the Open dialog and `fileStem`.
+  The reader is picked from the file's magic bytes, not its extension: `NpyFile` for NumPy `.npy`, `Hdf5File` for the HDF5
   signature (at 0 or after a user block, so MATLAB v7.3 MAT-files too),
   else `FitsFile` (CFITSIO also handles gzip-compressed FITS, so it is the
   fallback). Older MAT-files are recognised by their text header and
   refused with a hint to re-save with `-v7.3`. Archon GUI `.raw` frames
-  have no magic bytes, so the extension decides: any `.raw` goes to
-  `ArchonRawFile` (before FITS), which reads W and H from the name
+  have no magic bytes, so the extension decides: any `.raw` that is not
+  recognised as something else goes to `ArchonRawFile`, which reads W and H from the name
   (`name_WxH_N.raw`, `_N` optional), takes 16 or 32 bits from the file size
   (W × H × 2 or × 4; anything else is refused with both sizes) and reads
   the buffer unflipped as uint16/uint32, little-endian: row 0 is the
@@ -5557,8 +5560,8 @@ Steps:
   installed only where it is wanted, so that its libraries burden nobody
   else. What is there: every format is already read through one interface
   (`io::DataSource`), blocks from elsewhere through another
-  (`RemotePixels`), and one function (`openDataSource`) picks the reader. A
-  registry in its place is the small part. The design is in
+  (`RemotePixels`), and a registry (`FormatRegistry`, written 2026-12-30) picks the
+  reader; plugins cannot add to it yet. The design is in
   `docs/notes/format-plugins-design.md`. Decided
   2026-12-30: a plugin may not replace a built-in reader; Zarr is a plugin,
   in every full package, and also reads stores over SSH (SFTP), with nothing

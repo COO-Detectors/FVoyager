@@ -1,6 +1,6 @@
 # File formats and data sources as plugins: the design
 
-*Agreed 2026-12-30; only the rename (step 0) is written. It adds to
+*Agreed 2026-12-30; the rename and the registry (steps 0 and 1) are written. It adds to
 DESIGN.md §12, "Data sources as plugins", whose earlier decisions it keeps, except
 that the portable server does without Zarr.*
 
@@ -32,11 +32,13 @@ is no file. So it was renamed before plugins are written against it:
 each is a file. So does `FileCache`, until services need it to hold more than files. The
 rename changed no behaviour, and neither the Python API nor the protocol.
 
-What is missing is who picks the reader. `openDataSource()` has a fixed list; a
-registry replaces it, and plugins add to it:
+Who picks the reader is `io::FormatRegistry` (`DataFormat.h`), which `openDataSource()`
+asks. Plugins will add to it:
 
 ```cpp
 class DataFormat {                       // fvcore, no GUI
+    virtual std::string name() const = 0;
+    virtual std::vector<FileType> fileTypes() const = 0;   // titles and extensions
     virtual Match match(const Probe&) const = 0;   // No, ByName or ByContent
     virtual std::unique_ptr<DataSource> open(const std::string& pathOrAddress) const = 0;
 };
@@ -114,7 +116,7 @@ plugin, suits working on all of a large one.
 | Step | Size | Gives |
 |---|---|---|
 | 0. The rename (done) | Small | Names that fit; no visible change |
-| 1. The registry, with today's formats behind it | Small | No visible change |
+| 1. The registry, with today's formats behind it (done) | Small | No visible change to speak of |
 | 2. Format plugins: loading in viewer and server, SDK, an example, manual | Medium | Labs can add formats |
 | 3. Reading by several threads, and overviews | Medium | Needed by 4 and 5 |
 | 4. Zarr, from disk, over HTTP and over SSH | Large | The first real format plugin |

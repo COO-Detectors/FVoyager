@@ -93,6 +93,11 @@ add_executable(test_npy test_npy.cpp testing.h)
 target_link_libraries(test_npy PRIVATE fv::core fv::warnings)
 add_test(NAME core.npy COMMAND test_npy)
 
+# Which format takes a file, and formats added to the built-in ones.
+add_executable(test_data_format test_data_format.cpp testing.h)
+target_link_libraries(test_data_format PRIVATE fv::core fv::warnings)
+add_test(NAME core.data_format COMMAND test_data_format)
+
 # World coordinates from FITS headers (wcslib; without it, only the refusals).
 add_executable(test_wcs test_wcs.cpp testing.h)
 target_link_libraries(test_wcs PRIVATE fv::core fv::warnings)

@@ -51,6 +51,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/Pyramid.h
   include/fv/core/TileSource.h
   include/fv/core/io/ArchonRawFile.h
+  include/fv/core/io/DataFormat.h
   include/fv/core/io/DataSource.h
   include/fv/core/io/FileCache.h
   include/fv/core/io/FilePixels.h
@@ -108,6 +109,7 @@ add_library(fvcore ${_fv_core_type}
   Overscan.cpp
   Pyramid.cpp
   io/ArchonRawFile.cpp
+  io/DataFormat.cpp
   io/DataSource.cpp
   io/FitsCommon.h
   io/FileCache.cpp
