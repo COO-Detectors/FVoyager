@@ -425,7 +425,8 @@ void testSamples() {
 /// A server whose target is read in parts: slow reads hold up nobody else,
 /// and a viewer gets samples first, then the exact tiles.
 void testServer() {
-    const std::string path = writeFits("served.fits");
+    // Resolved, as the server opens it: the lease below must be of the same entry.
+    const std::string path = fs::canonical(writeFits("served.fits")).string();
     io::ReadLimits::set({1e-9, 50.0});
     remote::TargetStore store;
     store.setFileRoots({tempDir()});
