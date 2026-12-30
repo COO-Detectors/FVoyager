@@ -224,6 +224,7 @@ struct TilesCommand {
     std::size_t level = 0;
     std::vector<std::pair<std::size_t, std::size_t>> tiles;   ///< (tx, ty)
     std::string downsample;            ///< empty = "mean"
+    bool sampleOk = false;             ///< TileData::sampled will do
 };
 
 /// A directory entry on a server's disk (list_files).
@@ -327,6 +328,7 @@ struct FV_CORE_NO_EXPORT TileData {
     std::size_t tx = 0;
     std::size_t ty = 0;
     dip::Image image;
+    bool sampled = false;   ///< made from every 2^level-th pixel; the exact one takes longer
 };
 
 /// Settings: a target's FrameSettings changed (from a client or the GUI).
@@ -427,6 +429,12 @@ public:
     /// are JSON objects. Unsupported if the viewer has no plugins.
     virtual PluginResult callPlugin(const std::string& plugin, const std::string& method,
                                     const std::string& paramsJson) = 0;
+
+    /// For requests about pixels that take long: `target` as it is now, to
+    /// be asked on another thread while this object goes on. Null (the
+    /// default): ask this object. TargetStore gives one when `layer` (empty:
+    /// any) is read in parts from its file.
+    virtual std::shared_ptr<RemoteApi> snapshot(const std::string& target, const std::string& layer = {});
 
     // Pulling (docs/DESIGN.md §8, Headless server). The defaults throw
     // Unsupported.

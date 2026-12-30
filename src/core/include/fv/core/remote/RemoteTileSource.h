@@ -26,6 +26,9 @@ namespace fv::remote {
 class FV_CORE_EXPORT TileFetcher {
 public:
     static constexpr std::size_t kBatch = 16;   ///< tiles per request (4 MB of float tiles)
+    /// Tiles per request for the exact ones in place of samples: each may
+    /// take the server a while, and they show as they come.
+    static constexpr std::size_t kExactBatch = 4;
 
     explicit TileFetcher(ConnectionInfo info, std::size_t cacheBytes = std::size_t{256} << 20,
                          std::chrono::milliseconds timeout = std::chrono::seconds(60));
@@ -65,6 +68,8 @@ public:
     std::size_t width(std::size_t level) const override { return sizes_.at(level).first; }
     std::size_t height(std::size_t level) const override { return sizes_.at(level).second; }
     PlaneView readyTile(const TileIndex& index, std::shared_ptr<const void>& keep) const override;
+    /// False for a tile the server only sampled so far.
+    bool settled(const TileIndex& index) const override;
     void request(std::vector<TileIndex> tiles, std::function<void()> onReady) const override;
 
 private:

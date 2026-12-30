@@ -304,6 +304,11 @@ public:
         return view;
     }
 
+    bool settled(const TileIndex& index) const override {
+        if (!plane_->inside(index) || plane_->cachedExact(index, methodId_)) return true;
+        return index.level > FilePixels::kExactLevels || method_->strided();   // its sample is all there is
+    }
+
     void request(std::vector<TileIndex> tiles, std::function<void()> onReady) const override {
         const std::weak_ptr<const FileTileSource> self = weak_from_this();
         auto callback = std::make_shared<const std::function<void()>>(std::move(onReady));
@@ -398,12 +403,14 @@ private:
                 if (r.empty()) continue;
                 const auto w = static_cast<std::size_t>(r.width());
                 const std::size_t rows = std::max<std::size_t>(1, kStrip / w);
-                const FileCache::Lease file = FileCache::shared().open(pixels->path());
                 for (long long y = r.y0; y <= r.y1; y += static_cast<long long>(rows)) {
                     const std::size_t h = std::min<std::size_t>(rows, static_cast<std::size_t>(r.y1 - y + 1));
                     buffer.resize(w * h);
-                    pixels->read(*file, plane, static_cast<std::size_t>(r.x0), static_cast<std::size_t>(y), w, h, 1,
-                                 buffer.data());
+                    {   // leased strip by strip, so tiles of the file are read in between
+                        const FileCache::Lease file = FileCache::shared().open(pixels->path());
+                        pixels->read(*file, plane, static_cast<std::size_t>(r.x0), static_cast<std::size_t>(y), w, h,
+                                     1, buffer.data());
+                    }
                     fn(buffer.data(), buffer.size());
                 }
             } else if (layer.document) {
@@ -501,6 +508,10 @@ private:
 
 // --- FilePixels -------------------------------------------------------------------
 
+FilePixels::~FilePixels() {
+    for (const auto& [set, id] : tileSets_) detail::TileCache::instance().removePyramid(id);
+}
+
 std::shared_ptr<FilePixels> FilePixels::open(ImageFile& file, int hdu) {
     if (!file.canReadRegion(hdu)) file.readRegion(hdu, 0, 0, 0, 1, 1, 1, nullptr);   // throws why
     const ImageFileEntry& e = file.hdus().at(static_cast<std::size_t>(hdu));
@@ -590,7 +601,8 @@ std::shared_ptr<ImageDocument> FilePixels::readCutout(const PixelRect& wanted, s
 }
 
 dip::Image FilePixels::tile(std::size_t plane, const PixelRect& shown, std::size_t level, std::size_t tx,
-                            std::size_t ty, const Downsampler& method) const {
+                            std::size_t ty, const Downsampler& method, bool* sampled) const {
+    if (sampled) *sampled = false;
     const PixelRect area = shown.intersected(tiledPixels());
     if (area.empty()) throw std::out_of_range("no pixels shown");
     const auto W = static_cast<std::size_t>(area.width()), H = static_cast<std::size_t>(area.height());
@@ -606,10 +618,42 @@ dip::Image FilePixels::tile(std::size_t plane, const PixelRect& shown, std::size
     const std::size_t w0 = std::min(w * s, W - tx * T * s), h0 = std::min(h * s, H - ty * T * s);
     dip::Image out({w, h}, 1, dip::DT_SFLOAT);
     auto* result = static_cast<float*>(out.Origin());
-    if (level == 0 || level > kExactLevels || method.strided()) {   // as it is, or every s-th pixel
+    if (level == 0) {   // as it is; not kept, being quick to read
+        {
+            const FileCache::Lease file = FileCache::shared().open(path_);
+            read(*file, plane, x0, y0, w0, h0, 1, result);
+        }
+        // Integers have no NaN: with missing pixels the tile stays float.
+        const bool missing = !type_.IsFloat() && std::any_of(result, result + w * h, [](float v) { return std::isnan(v); });
+        if (type_ != dip::DT_SFLOAT && !missing) out.Convert(type_);
+        return out;
+    }
+
+    std::uint64_t set = 0;
+    {
+        const std::lock_guard lock(mutex_);
+        const auto [it, added] = tileSets_.try_emplace({plane, area.x0, area.x1, area.y0, area.y1, method.name()}, 0);
+        if (added) it->second = detail::nextTileSourceId();
+        set = it->second;
+    }
+    const detail::TileKey key{set, level, tx, ty};
+    if (const auto kept = detail::TileCache::instance().find(key)) {
+        std::copy(kept->data.begin(), kept->data.end(), result);
+        return out;
+    }
+    const auto keep = [&] {
+        auto tile = std::make_shared<PyramidTile>();
+        tile->width = w;
+        tile->height = h;
+        tile->data.assign(result, result + w * h);
+        detail::TileCache::instance().insert(key, std::move(tile));
+    };
+    const bool exact = level <= kExactLevels && !method.strided();
+    if (!exact || sampled) {   // every s-th pixel
         const FileCache::Lease file = FileCache::shared().open(path_);
         read(*file, plane, x0, y0, w0, h0, s, result);
-        if (level == 0 && type_ != dip::DT_SFLOAT) out.Convert(type_);
+        if (exact) *sampled = true;
+        else keep();
         return out;
     }
     // Full resolution, NaN beyond the image, halved `level` times.
@@ -630,6 +674,7 @@ dip::Image FilePixels::tile(std::size_t plane, const PixelRect& shown, std::size
         ch = oh;
     }
     std::copy_n(cur.data(), w * h, result);
+    keep();
     return out;
 }
 

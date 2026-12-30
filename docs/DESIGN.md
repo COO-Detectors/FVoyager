@@ -29,7 +29,7 @@ Status (2026-12-27), by milestone (§11):
   parts (instrument plugins wait until after 0.1).
 - **Under way:** milestone 7, large files. The file cache, loading in the
   background, mosaics that fill in as they are read, and partial
-  reads in the viewer are written; partial reads on the server are next.
+  reads in the viewer and on the server are written.
 - **Not started, planned for the next big release** ("Release plan" in §11): the embedded
   Python console (8) and the processing graph (11).
 
@@ -715,7 +715,6 @@ As written (step 6):
   frame's turns are never sent back over the new ones.
 - `fvoyager-server` has the key `profiles` (folders) for clients that send
   none; by default the shipped folder beside it, if any, then the user's.
-  It still reads files whole (`ReadLimits::partsPercent` 0).
 - Tested in core.file_load ("on a server"), core.profile and
   test_server_access.py.
 
@@ -4172,7 +4171,7 @@ console (fvcore/fvui), a node editor, and instrument plugins (after 0.1).
    partial reads, so large mosaics (ZTF, DEIMOS at full resolution) stay
    interactive. *(Formerly "3c", then 6. The pyramid came with milestone
    5. The file cache, loading off the GUI thread, mosaics that fill
-   in and partial reads in the viewer are written; partial reads on the
+   in and partial reads are written, in the viewer and on the
    server are left. See "Milestone 7" below.)*
 8. Embedded Python console + PyDIP. *(The first big feature after 0.1:
    see "Release plan" below.)*
@@ -4560,8 +4559,33 @@ Steps:
    refusal, API tiles at levels 0 and 1 over a crop, an HDF5 mosaic
    planned and read; `core.config` ranges of decimal keys); by hand in a virtual display and from Python (FITS, HDF5,
    a 16-HDU mosaic read in parts, the refusals).
-   Next: the same for `fvoyager-server`, whose pyramid and tile path are
-   shared, so most of this carries over.
+   On `fvoyager-server` (written 2026-12-30), with the same two keys and
+   defaults in `server.toml`:
+   - `RemoteApi::snapshot(target, layer)`: for a target read in parts,
+     `TargetStore` gives a small store holding just that target as it is.
+     `RemoteServer::pixelCall` answers tiles, data, ROI data and statistics,
+     histograms, profiles, rasters and spectra from it on one of four reader
+     threads, so a slow read holds up neither the store's thread nor other
+     clients. In a viewer it keeps the window responsive too. Reads of one
+     file still take turns (`FileCache::Lease`); a streamed histogram gives
+     the file up between strips. Opening a file is still on the store's thread.
+   - A viewer asks with `sample_ok`: tiles that would take reading at full
+     resolution come as strided samples, marked, and `RemoteTileSource`
+     fetches the exact ones after, four per request. Without it (Python) all
+     are exact.
+   - `FilePixels::tile` keeps coarser tiles in the tile cache, per plane,
+     pixels shown and method.
+   - `TileSource::settled()` is false for a sample whose exact tile is to
+     come. The canvas neither keeps such a tile's colours nor counts the
+     drawing complete, and asks for it again. Before this, a sample once
+     drawn stayed on screen, in the viewer's own partial reads as well, and
+     exports had samples.
+   - A level-0 tile of integers with missing pixels is sent as float32 with
+     NaN: a file read in parts has no blank value to send.
+   - `header()` (`header_only`) no longer reads the pixels.
+   - Tested: `core.file_pixels` ("samples first", "a server reading in
+     parts": other requests answered while the file is held busy),
+     `ui.canvas_tiles`.
 
 ### Milestone 5 implementation notes (so far: the pyramid, remote tiles, the viewer side)
 - `fv::Pyramid` (`fv/core/Pyramid.h`): built from a `PlaneView` plus an

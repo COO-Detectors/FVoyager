@@ -800,6 +800,23 @@ const Frame& TargetStore::pullFrame(const std::string& target) {
     return resolvePixels(target).frame;
 }
 
+std::shared_ptr<RemoteApi> TargetStore::snapshot(const std::string& target, const std::string& layer) {
+    const Target& t = resolvePixels(target);
+    const auto& layers = t.frame.layers();
+    if (std::none_of(layers.begin(), layers.end(), [&](const Layer& l) {
+            return (layer.empty() || l.name == layer) && io::filePixels(l);
+        }))
+        return nullptr;
+    auto apart = std::make_shared<TargetStore>();
+    Target copy;   // what requests about pixels look at; the layers share theirs
+    copy.name = t.name;
+    copy.frame = t.frame;
+    copy.rois = t.rois;
+    apart->displayed_ = t.name;
+    apart->targets_.push_back(std::move(copy));
+    return apart;
+}
+
 std::vector<LayerInfo> TargetStore::geometry(const std::string& target) {
     std::vector<LayerInfo> out;
     for (const Layer& l : pullFrame(target).layers()) {
@@ -1526,7 +1543,10 @@ std::vector<TileData> TargetStore::tiles(const TilesCommand& command) {
         out.reserve(command.tiles.size());
         for (const auto& [tx, ty] : command.tiles) {
             try {
-                out.push_back(TileData{tx, ty, inParts->tile(command.plane, shown, command.level, tx, ty, *method)});
+                bool sampled = false;
+                dip::Image image = inParts->tile(command.plane, shown, command.level, tx, ty, *method,
+                                                 command.sampleOk ? &sampled : nullptr);
+                out.push_back(TileData{tx, ty, std::move(image), sampled});
             } catch (const std::out_of_range&) {
                 throw badRequest("tile (" + std::to_string(tx) + ", " + std::to_string(ty) + ") of level " +
                                  std::to_string(command.level) + " is outside the pyramid of layer '" + layer->name +

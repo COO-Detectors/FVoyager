@@ -82,8 +82,9 @@ public:
 private:
     friend class PixelValuesItem;   // writes the values of the pixels drawn
     QRectF clipRect() const;
-    /// The coloured tile, if the source has it ready.
-    std::optional<QImage> tileImage(const fv::TileIndex& index) const;
+    /// The coloured tile, if the source has it ready; `settled` tells
+    /// whether a better one is still to come (TileSource::settled).
+    std::optional<QImage> tileImage(const fv::TileIndex& index, bool* settled = nullptr) const;
     void tileArrived() const;   // GUI thread
 
     std::shared_ptr<const fv::TileSource> source_;

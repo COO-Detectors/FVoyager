@@ -579,6 +579,7 @@ void encodeTiles(std::size_t level, const std::vector<TileData>& tiles, fvpb::Ti
         fvpb::TileAddress* a = out->add_tiles();
         a->set_tx(static_cast<std::uint32_t>(t.tx));
         a->set_ty(static_cast<std::uint32_t>(t.ty));
+        if (t.sampled) out->add_sampled(static_cast<std::uint32_t>(arrays.size()));
         arrays.push_back(LayerData{{}, t.image, {}, std::nullopt, std::nullopt});
     }
     encodeLayers(arrays, out->mutable_arrays(), buffers);
@@ -595,6 +596,8 @@ std::vector<TileData> decodeTiles(const fvpb::TilesReply& reply, std::vector<zmq
         const fvpb::TileAddress& a = reply.tiles(static_cast<int>(i));
         tiles.push_back(TileData{a.tx(), a.ty(), std::move(arrays[i].image)});
     }
+    for (const std::uint32_t i : reply.sampled())
+        if (i < tiles.size()) tiles[i].sampled = true;
     return tiles;
 }
 
