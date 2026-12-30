@@ -1,0 +1,14 @@
+# z5 has no release with its Zarr v3 fixes yet (the last is 3.0.2, 2026-07-02):
+# this is the commit of main of the date in the version.
+sources:
+  "3.0.2.20261225":
+    url: "https://github.com/constantinpape/z5/archive/b2daf04dcf3b4b4c2a6331856119d26ffe0b3e54.tar.gz"
+    sha256: "7e7fe9070188cd5318018184b5d43f436b95e3a0dc4cd3fd78298e6e64af3b10"
+patches:
+  "3.0.2.20261225":
+    - patch_file: "patches/3.0.2.20261225-0001-short-chunks.patch"
+      patch_description: >-
+        Refuse chunks that are cut off. Uncompressed and empty zstd ones left
+        the pixels that were in the buffer before, and Blosc read past the
+        end of the data and crashed.
+      patch_type: "bugfix"

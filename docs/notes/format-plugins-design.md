@@ -99,6 +99,28 @@ What this does not replace is `fvoyager-server` beside the data:
 So SSH suits looking at parts of a store, and a full `fvoyager-server`, which loads the
 plugin, suits working on all of a large one.
 
+## Reading Zarr with z5
+
+[z5](https://github.com/constantinpape/z5) does the reading: a header-only library
+(MIT) that needs `nlohmann_json`, c-blosc, zstd and zlib. The Conan recipe is
+`conan_dep_recipes/z5`. The plugin keeps it behind its own `DataSource`, so it can be
+replaced.
+
+*Tried 2026-12-30* on arrays written by Python's `zarr` 3.5: v2 and v3, integer and
+floating-point types, Blosc, gzip, Zstandard and none, sharded, cubes, empty chunks.
+All values were right. For an 8192 × 8192 16-bit image in 1024 × 1024 chunks,
+Zstandard, a 512 × 512 tile took 9 ms and the whole image 63 ms on 4 threads (file
+already in memory). What it lacks:
+
+- **Shards are read whole**, however little is asked for, and one thread reads each. Large
+  shards are slow, and over SSH hardly usable. To solve before reading over a network,
+  best in z5 itself.
+- **Zarr v2 with big-endian numbers, Fortran order or filters** is refused, with a clear
+  message. Big-endian may matter for arrays made from FITS files.
+- **Chunks that are cut off** gave wrong pixels or a crash. The recipe patches that.
+
+Reading over HTTP or SSH through z5's storage interface is *not tried yet*.
+
 ## What it costs
 
 - **One reader at a time.** `FileCache` lets one thread read a file at a time. That
@@ -135,6 +157,8 @@ beside its reader; `DataSource` stays read-only.
 - **A plugin may not replace a built-in reader** (2026-12-30), so that installing one
   never changes how FITS files are read. This differs from other plugins, where a user's
   copy wins over the bundled one.
-- **Zarr is a plugin** (2026-12-30), included in every full package. Its library then
-  burdens nobody who builds without it. The portable server cannot read Zarr, which is
-  little loss, as Zarr can be read over SSH without any server.
+- **Zarr is a plugin, and not built by default** (2026-12-30): a CMake option, off, and
+  one of `conanfile.py`, so z5 burdens nobody who does not ask for it. The packages of
+  0.1 come without it. The portable server cannot read Zarr, which is little loss, as
+  Zarr can be read over SSH without any server.
+- **It uses z5** (2026-12-30), from our own Conan recipe, rather than a reader of our own.
