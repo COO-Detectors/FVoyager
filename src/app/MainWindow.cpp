@@ -38,6 +38,7 @@
 #include "fv/ui/ImageView.h"
 #include "fv/ui/LayerPanel.h"
 #include "fv/ui/MetadataTable.h"
+#include "fv/ui/OverviewPanel.h"
 #include "fv/ui/RegionList.h"
 #include "fv/ui/RoiPanel.h"
 #include "fv/ui/plugin/LatestTask.h"
@@ -178,6 +179,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     hduDock_ = addPanel(hduList_, tr("HDUs"), QStringLiteral("hduDock"), Qt::LeftDockWidgetArea);
     connect(hduList_, &ui::HduList::hduSelected, this, &MainWindow::selectHdu);
     connect(hduList_, &ui::HduList::showInNewViewRequested, this, &MainWindow::showHduInNewView);
+
+    overviewPanel_ = new ui::OverviewPanel(this);
+    overviewDock_ = addPanel(overviewPanel_, tr("Overview"), QStringLiteral("overviewDock"), Qt::LeftDockWidgetArea);
+    overviewPanel_->setView(imageView_);
 
     regionList_ = new ui::RegionList(this);
     regionDock_ = addPanel(regionList_, tr("Regions"), QStringLiteral("regionDock"), Qt::LeftDockWidgetArea);
@@ -477,12 +482,15 @@ void MainWindow::setupDocks() {
     // the group and come back to it when shown.
     setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::West);
     setTabPosition(Qt::RightDockWidgetArea, QTabWidget::East);
+    // The overview under them, to be seen together with any (split off before
+    // there are tabs: it would become one).
+    splitDockWidget(hduDock_, overviewDock_, Qt::Vertical);
     for (QDockWidget* d : {layerDock_, regionDock_, targetDock_, serverDock_}) tabifyDockWidget(hduDock_, d);
     tabifyDockWidget(headerDock_, roiDock_);
     tabifyDockWidget(roiDock_, imageMathDock_);
     dockAreas_ = new DockAreas(this);
     for (QDockWidget* d :
-         {headerDock_, hduDock_, regionDock_, layerDock_, targetDock_, serverDock_, roiDock_, imageMathDock_})
+         {headerDock_, hduDock_, overviewDock_, regionDock_, layerDock_, targetDock_, serverDock_, roiDock_, imageMathDock_})
         dockAreas_->watch(d);
 }
 
@@ -923,6 +931,10 @@ void MainWindow::createMenus() {
     showLayers->setText(tr("&Layers"));
     showLayers->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
     addPanelEntry(showLayers, ui::PanelGroup::Image);
+    QAction* showOverview = overviewDock_->toggleViewAction();
+    showOverview->setText(tr("O&verview"));
+    showOverview->setToolTip(tr("The whole image small, with the visible area outlined: drag it to pan"));
+    addPanelEntry(showOverview, ui::PanelGroup::Image);
     QAction* showRegions = regionDock_->toggleViewAction();
     showRegions->setText(tr("&Regions"));
     showRegions->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_R));
