@@ -19,10 +19,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <exception>
+#include <filesystem>
+#include <functional>
 #include <iterator>
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace fv {
@@ -532,6 +535,25 @@ const Profile* profileFor(const LoadContext& context, io::DataSource& file, std:
     if (note && note->empty() && choice.profile && choice.tie)
         *note = "other profiles match as well (Image ▸ Profile to choose)";
     return choice.profile;
+}
+
+std::vector<std::filesystem::path> exposureFiles(
+    const LoadContext& context, io::DataSource& file,
+    const std::function<std::optional<Metadata>(const std::filesystem::path&)>& readPrimary) {
+    const Profile* profile = profileFor(context, file);
+    if (!profile) throw Failure("no profile for " + shownName(file) + ", so nothing says which files belong with it");
+    const std::optional<ProfileGroup> group = ProfileGroup::of(*profile);
+    if (!group)
+        throw Failure("profile " + profile->name() + " has no [group], so nothing says which files belong with " +
+                      shownName(file));
+    const std::filesystem::path mine(file.path());
+    std::vector<std::filesystem::path> out{mine};
+    for (const std::filesystem::path& p : group->members(mine, readPrimary)) {
+        std::error_code e;
+        if (!std::filesystem::equivalent(p, mine, e)) out.push_back(p);
+    }
+    if (out.size() < 2) throw Failure("no other files of the exposure of " + shownName(file) + " in its folder");
+    return out;
 }
 
 ProfileMatchInput matchInput(io::DataSource& file, std::vector<Metadata>& headers) {

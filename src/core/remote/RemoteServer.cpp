@@ -875,6 +875,7 @@ void RemoteServer::Impl::serve(const Envelope& env, const fvpb::Request& req, st
             if (req.open_file().has_profile()) cmd.profile = req.open_file().profile();
             if (req.open_file().has_untrimmed()) cmd.untrimmed = req.open_file().untrimmed();
             if (req.open_file().has_values_as_stored()) cmd.valuesAsStored = req.open_file().values_as_stored();
+            if (req.open_file().has_whole_exposure()) cmd.wholeExposure = req.open_file().whole_exposure();
             hostCall(env, id, [a, cmd = std::move(cmd)](fvpb::Reply& r, std::vector<zmq::message_t>&) {
                 toPb(a->openFile(cmd), r.mutable_targets()->add_targets());
             });

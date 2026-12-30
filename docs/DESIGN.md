@@ -648,10 +648,19 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
   another HDU is picked. The choice lasts while the file is open there.
 - Python: `open_file` on a server applies the matching profile, as on a
   viewer; `profile=` picks one, or none, on both.
-- Later: Open Whole Exposure on a server (it opens one file at a time),
-  and reading very large files there in parts (it loads them whole, so
-  correcting a 16-bit file to float32 doubles its memory). Archon's split
-  stays viewer-side until its core (plain C++ already) moves to fvcore.
+- *Open Whole Exposure* on a server (2026-12-30): `whole_exposure` in
+  `OpenFileRequest`. The server finds the files itself, with the profile it
+  opens the file by (`fv::exposureFiles`, which the viewer's own action uses
+  too), so only the one request crosses the network. Only files inside the
+  served folders are read, links followed. The target keeps the list
+  (`Target::mosaicFiles`, `TargetInfo.files`) until told otherwise, also
+  while one entry is shown, so Ctrl+M and another profile work as before.
+  The HDUs panel lists the first file only, and *Add Files as Layers* is
+  still for files on this computer. Looking for the files reads the primary
+  header of every file the glob matches, during which the server answers
+  only requests for pixels.
+- Later: Archon's split stays viewer-side until its core (plain C++ already)
+  moves to fvcore.
 
 **Open questions.**
 - DEIMOS DTU: the focus CCDs (`FPTYPE = "FCS"`) are not described yet,
@@ -922,8 +931,8 @@ As written (step 5):
   and *Open Whole Exposure* add to the mosaic of the file target shown,
   which holds all its files (`Target::mosaicFiles`, §8). Double-clicking
   a layer shows that entry alone. The added files are not remembered
-  between runs, and `open_file` (server and Python) takes one file at a
-  time.
+  between runs. `open_file` (server and Python) takes one file, and
+  `whole_exposure` adds the others of its exposure (§3).
 
 As written (a profile's expression for the values, asked for 2026-12-26):
 the user wanted Archon's 32-bit HDR words in 16-bit units without the
@@ -4218,8 +4227,8 @@ For 0.1 (each is described in §12 unless another section is named):
   outputs (by a grid or a profile: written, 2026-12-28; not yet tried on
   a real file); fits of y against x by a model or a formula (one series at a
   time; written, 2026-12-28);
-  what is left of instrument profiles: *Open Whole Exposure* on a server, and
-  saved mosaic definitions (written, 2026-12-30).
+  what is left of instrument profiles: *Open Whole Exposure* on a server
+  (written, 2026-12-30), and saved mosaic definitions (written, 2026-12-30).
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
   and file formats as plugins (written, 2026-12-30); writing FITS and HDF5
   (images written, 2026-12-30); reading Zarr (a plugin that is not built by
@@ -5493,7 +5502,7 @@ Steps:
   ParaView instead).
 - Auto levels (§5): for a remote layer, an ROI or box uses its overview
   rather than the most detailed level already loaded.
-- Instrument profiles (§3; *Open Whole Exposure* on a server left; steps 4,
+- Instrument profiles (§3; steps 4,
   the plugin parts, and 7, instrument plugins, after 0.1), and their open
   questions: the DEIMOS DTU focus CCDs, display defaults, an editor,
   tilted detectors.

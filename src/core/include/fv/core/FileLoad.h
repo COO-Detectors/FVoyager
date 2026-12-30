@@ -8,6 +8,8 @@
 #include "fv/core/ViewRecord.h"
 #include "fv/core/export.h"
 
+#include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -70,6 +72,14 @@ FV_CORE_EXPORT LoadedFile loadFile(const LoadContext& context, const LoadRequest
 /// none, as for a saved mosaic (io::MosaicFile). `note` (if given) gets what should be said about the choice.
 /// Lives as long as `context.profiles`.
 FV_CORE_EXPORT const Profile* profileFor(const LoadContext& context, io::DataSource& file, std::string* note = nullptr);
+
+/// The files of `file`'s exposure: itself first, then the others in its folder
+/// that its profile's `[group]` puts with it (ProfileGroup::members, which
+/// says what `readPrimary` is), in name order. Throws Failure saying why
+/// (UTF-8) if there are no others.
+FV_CORE_EXPORT std::vector<std::filesystem::path> exposureFiles(
+    const LoadContext& context, io::DataSource& file,
+    const std::function<std::optional<Metadata>(const std::filesystem::path&)>& readPrimary);
 
 /// What profiles are matched against in `file`; its headers are kept in
 /// `headers`, which the result points into.

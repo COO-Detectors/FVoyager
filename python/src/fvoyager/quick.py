@@ -225,12 +225,15 @@ def get(name: Optional[str] = None, *, plane: Optional[int] = None, origin: str 
     return viewer().frame(name or "").data(origin=origin, plane=plane)
 
 
-def open(path: Union[str, Path], name: str = "", hdu: Optional[Union[int, str]] = None) -> str:
+def open(
+    path: Union[str, Path], name: str = "", hdu: Optional[Union[int, str]] = None, whole_exposure: Optional[bool] = None
+) -> str:
     """Opens a file in the viewer as a target, shows it in the current view,
     and returns its name. hdu: one entry, by index or name (EXTNAME, HDF5
-    path); default: as the viewer would open it."""
+    path); default: as the viewer would open it. whole_exposure=True: with the
+    other files of its exposure (Viewer.open_file)."""
     v = viewer()
-    target = v.open_file(Path(path).expanduser().resolve(), name=name, hdu=hdu).name
+    target = v.open_file(Path(path).expanduser().resolve(), name=name, hdu=hdu, whole_exposure=whole_exposure).name
     try:
         v.show_in("", target)
     except FVoyagerError as e:

@@ -336,10 +336,12 @@ hidden = ["ARCHON_RAW"]
 
 ### `[group]`: which files belong together
 
-This is for File ▸ *Open Whole Exposure*. The shown file's folder is searched for the other files of its
-exposure: files whose names match `files` (a glob; default: any FITS
-file) and whose primary headers agree with the shown file's on every
-keyword in `same`. Only the matching files' primary headers are read.
+This is for File ▸ *Open Whole Exposure*. The shown file's folder is searched
+for the other files of its exposure: files whose names match `files` (a glob;
+default: any FITS file) and whose primary headers agree with the shown file's
+on every keyword in `same`. Only the matching files' primary headers are read.
+For a file on a [server](opening-data.md#servers), the server does the
+searching, by your profiles.
 
 ```toml
 [group]

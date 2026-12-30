@@ -327,6 +327,7 @@ TargetSummary TargetStore::summaryOf(const Target& t) const {
     s.source = !t.expression.empty() ? "math:" + t.expression : t.file.empty() ? "remote" : "file:" + t.file;
     s.hdu = t.fileHdu;
     s.revision = t.revision;
+    s.files = t.mosaicFiles;
     if (!t.file.empty() && t.expression.empty()) s.profile = t.profile;
     s.worldSource =
         describeSettings(t.frame, t.settings, [&t](const Frame& turned) { return targetRegions(t, turned); }).worldSource;
@@ -1003,6 +1004,29 @@ FrameSettings settingsOnOpening(const FrameSettings& before, FrameSettings start
 
 } // namespace
 
+std::vector<std::string> TargetStore::filesOfExposure(const LoadContext& context, io::DataSource& file) const {
+    // Files of the folder that lead out of the served directories are left
+    // out unread, as are those that cannot be read.
+    const auto header = [this](const std::filesystem::path& p) -> std::optional<Metadata> {
+        try {
+            const auto f = io::FileCache::shared().open(resolveInRoots(p.string()).string());
+            if (!f->hdus().empty()) return f->readHeader(f->hdus().front().index);
+        } catch (const std::exception&) {
+        }
+        return std::nullopt;
+    };
+    std::vector<std::string> out;
+    try {
+        for (const std::filesystem::path& p : exposureFiles(context, file, header)) {
+            const std::string path = resolveInRoots(p.string()).string();
+            if (std::find(out.begin(), out.end(), path) == out.end()) out.push_back(path);   // two links to one file
+        }
+    } catch (const Failure& e) {
+        throw RemoteError(RemoteError::Code::NotFound, e.what());
+    }
+    return out;
+}
+
 std::string TargetStore::loadFile(const OpenFileCommand& command) {
     // The file's name, unless another file (or a script's data) has it.
     std::string name = command.target;
@@ -1041,11 +1065,24 @@ std::string TargetStore::loadFile(const OpenFileCommand& command) {
     {
         io::FileCache::Lease f = io::FileCache::shared().open(command.path);
         context.choices[f->path()] = choices;
+        std::vector<std::string> files;   // the exposure's, this one first
+        if (command.wholeExposure.value_or(false)) files = filesOfExposure(context, *f);
+        else if (open && !command.wholeExposure) files = open->mosaicFiles;
         LoadRequest request;
         request.files = {f.get()};
-        request.hdu = entryToOpen(*f, command.hdu, command.hduName, /*together=*/true);
+        std::vector<io::FileCache::Lease> others;
+        if (files.size() > 1) {
+            request.hdu = entryOf(*f, command.hdu, command.hduName);
+            for (std::size_t i = 1; i < files.size() && !request.hdu; ++i) {   // one entry: of this file
+                others.push_back(io::FileCache::shared().open(resolveInRoots(files[i]).string()));
+                request.files.push_back(others.back().get());
+            }
+        } else {
+            request.hdu = entryToOpen(*f, command.hdu, command.hduName, /*together=*/true);
+        }
         std::vector<std::string> notes;
         loaded = fv::loadFile(context, request, notes);
+        if (files.size() > 1) loaded.mosaicFiles = std::move(files);   // also while one entry is shown
     }
     if (const auto& problems = context.profiles ? context.profiles->problems() : std::vector<ProfileLibrary::Problem>{};
         command.profiles && !problems.empty())
@@ -1066,7 +1103,7 @@ std::string TargetStore::loadFile(const OpenFileCommand& command) {
     Target& t = *find(name);
     t.file = command.path;
     t.fileHdu = loaded.hdu;
-    t.mosaicFiles.clear();
+    t.mosaicFiles = std::move(loaded.mosaicFiles);
     t.profile = std::move(loaded.profile);
     t.profiles = std::move(sent);
     for (std::size_t i = 0; i < t.frame.layers().size(); ++i) {   // the profile's hidden layers

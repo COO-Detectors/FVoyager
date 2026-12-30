@@ -1296,7 +1296,7 @@ void MainWindow::toggleMosaic(bool mosaic) {
         return;
     }
     const Mirror* m = displayedMirror();
-    if (m && m->hdus && mosaic == m->hdu.has_value()) {
+    if (m && m->hdus && mosaic == m->hdu.has_value() && (mosaic || !m->hdus->mosaic.empty())) {
         const QString name = QString::fromStdString(remote_->displayedTarget()->name);
         // Back to one entry: the first of the mosaic.
         reopenMirror(name, mosaic ? std::nullopt : std::optional<int>(m->hdus->mosaic.front()));
@@ -1335,13 +1335,14 @@ void MainWindow::updateModeActions() {
     }
     const Mirror* m = displayedMirror();
     const bool entries = m && m->hdus && !m->reopening;
-    mosaicAction_->setEnabled(entries && m->hdus->mosaic.size() >= 2);
-    mosaicAction_->setChecked(entries && m->hdus->mosaic.size() >= 2 && !m->hdu);
+    const bool canMosaic = entries && (m->hdus->mosaic.size() >= 2 || m->files.size() >= 2);
+    mosaicAction_->setEnabled(canMosaic);
+    mosaicAction_->setChecked(canMosaic && !m->hdu);
     const bool step = (entries && m->hdu.has_value()) || stepsLayers();
     nextHduAction_->setEnabled(step);
     previousHduAction_->setEnabled(step);
     addFilesAction_->setEnabled(false);
-    exposureAction_->setEnabled(false);
+    exposureAction_->setEnabled(m && m->connection && !m->file.empty() && !m->reopening);
     saveMosaicAction_->setEnabled(false);
     addToTargetsAction_->setEnabled(!m && remote_->displayedTarget() && !imageView_->frame().empty());
 }
@@ -2792,9 +2793,11 @@ void MainWindow::updateTargetList() {
     for (const remote::Target& t : remote_->store().all()) {
         const QString name = QString::fromStdString(t.name);
         const std::size_t layers = t.frame.layers().size();
-        const bool files = t.mosaicFiles.size() > 1 && !t.fileHdu;
+        const auto mirror = mirrors_.find(name);   // a server's files: all of the exposure it shows
+        const std::vector<std::string>& from = mirror != mirrors_.end() ? mirror->second.files : t.mosaicFiles;
+        const bool files = from.size() > 1 && !(mirror != mirrors_.end() ? mirror->second.hdu : t.fileHdu);
         auto* item = new QListWidgetItem(files ? tr("%1  (%2 files, %3 layers)").arg(name,
-                                                                                     QString::number(t.mosaicFiles.size()),
+                                                                                     QString::number(from.size()),
                                                                                      QString::number(layers))
                                          : layers > 1 ? tr("%1  (%2 layers)").arg(name, QString::number(layers))
                                                       : name,
@@ -2802,7 +2805,7 @@ void MainWindow::updateTargetList() {
         item->setData(Qt::UserRole, name);
         if (files) {
             QStringList names;
-            for (const std::string& f : t.mosaicFiles) names << QString::fromStdString(f);
+            for (const std::string& f : from) names << QString::fromStdString(f);
             item->setToolTip(tr("From %n file(s):\n%1", "", static_cast<int>(names.size())).arg(names.join(u'\n')));
         } else if (!t.file.empty()) {
             item->setToolTip(tr("From %1%2").arg(QString::fromStdString(t.file),
@@ -2929,10 +2932,15 @@ void MainWindow::showMirrorFrame(const QString& name, fv::Frame frame, const std
     const std::optional<fv::ProfileUse> before = m.profile;
     m.revision = summary ? summary->revision : 0;
     if (summary) m.profile = summary->profile;
+    const bool otherFiles = summary && m.files != summary->files;   // the whole exposure, or not any more
+    if (summary) {
+        m.files = summary->files;
+        if (!m.reopening) m.hdu = summary->hdu;   // else reopenMirror's answer sets it
+    }
     const fv::ProfileUse was = before.value_or(fv::ProfileUse{}), now = m.profile.value_or(fv::ProfileUse{});
     const std::string key = targetKey(name.toStdString()).toStdString();
     const bool shown = shownKey_ == QString::fromStdString(key);
-    if (before && (was.id != now.id || was.untrimmed != now.untrimmed)) {
+    if (before && (was.id != now.id || was.untrimmed != now.untrimmed || otherFiles)) {
         // Placed, labelled and hidden anew: the old view does not fit.
         std::map<std::string, bool> visible;
         for (std::size_t i = 0; i < frame.layers().size(); ++i)
@@ -2943,8 +2951,9 @@ void MainWindow::showMirrorFrame(const QString& name, fv::Frame frame, const std
         }
         fv::ViewRecord& record = records_[QString::fromStdString(key)];
         record.view.reset();
+        if (otherFiles) record.levels.reset();   // those of the other images
         record.visible = std::move(visible);
-        m.settingsExpected = true;
+        if (was.id != now.id || was.untrimmed != now.untrimmed) m.settingsExpected = true;
     }
     if ((display || shown) && was != now) {
         QStringList said;
@@ -3313,7 +3322,12 @@ void MainWindow::reopenMirror(const QString& name, std::optional<int> hdu, const
     Mirror& m = it->second;
     m.reopening = true;
     updateModeActions();
-    statusBar()->showMessage(tr("Opening %1 of %2 on its server…").arg(hdu ? tr("HDU %1").arg(*hdu) : tr("all HDUs"), name));
+    const bool exposure = choice.wholeExposure.value_or(false);
+    statusBar()->showMessage(tr("Opening %1 of %2 on its server…")
+                                 .arg(exposure ? tr("the whole exposure")
+                                      : hdu    ? tr("HDU %1").arg(*hdu)
+                                               : tr("all HDUs"),
+                                      name));
     remote::OpenFileCommand command = choice;
     command.path = m.file;
     command.target = m.target;
@@ -3324,13 +3338,17 @@ void MainWindow::reopenMirror(const QString& name, std::optional<int> hdu, const
     m.connection->inBackground(
         this, std::chrono::minutes(2), [this, name, command](remote::RemoteClient& client) -> std::function<void()> {
             QString error;
+            bool noExposure = false;
             std::optional<int> shown;
             try {
                 shown = client.openFile(command).hdu;
+            } catch (const remote::RemoteError& e) {
+                error = QString::fromUtf8(e.what());
+                noExposure = command.wholeExposure.value_or(false) && e.code() == remote::RemoteError::Code::NotFound;
             } catch (const std::exception& e) {
                 error = QString::fromLocal8Bit(e.what());
             }
-            return [this, name, error, shown] {
+            return [this, name, error, noExposure, shown] {
                 const auto found = mirrors_.find(name);
                 if (found == mirrors_.end()) return;
                 Mirror& mirror = found->second;
@@ -3338,6 +3356,8 @@ void MainWindow::reopenMirror(const QString& name, std::optional<int> hdu, const
                 if (error.isEmpty()) {
                     mirror.hdu = shown;
                     statusBar()->clearMessage();
+                } else if (noExposure) {   // no other files, and why
+                    statusBar()->showMessage(error, 10000);
                 } else {
                     statusBar()->clearMessage();
                     QMessageBox box(QMessageBox::Warning, tr("Open on the server"),

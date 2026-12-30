@@ -302,6 +302,25 @@ def test_profiles(viewer, files):
         viewer.open_file(files / "plain.npy", profile="other")
 
 
+def test_whole_exposure(viewer, files):
+    one, two = files / "camexp_1.fits", files / "camexp_2.fits"
+    _fits(one, {"A": np.full((4, 5), 1, np.int16)})
+    _fits(two, {"A": np.full((4, 5), 2, np.int16)})
+    _fits(files / "flat.fits", {"A": np.full((4, 5), 3, np.int16)})   # not in the group's files
+
+    t = viewer.open_file(two)
+    assert t.info().files == [] and len(t.info().layers) == 1
+    t = viewer.open_file(two, whole_exposure=True)
+    info = t.info()
+    assert [Path(f).name for f in info.files] == ["camexp_2.fits", "camexp_1.fits"] and len(info.layers) == 2
+    assert sorted(int(t.data(layer)[0, 0]) for layer in info.layers) == [1, 2]
+    assert len(viewer.open_file(two).info().files) == 2   # as it was
+    assert viewer.open_file(two, whole_exposure=False).info().files == []
+    with pytest.raises(fv.FVoyagerError, match="no profile") as e:
+        viewer.open_file(files / "flat.fits", whole_exposure=True)
+    assert e.value.code == "not_found"
+
+
 def test_entries_by_name(viewer, files):
     path = files / "mef.fits"
     _fits(path, {"AMPA": np.full((4, 5), 1, np.int16), "AMPB": np.full((4, 5), 2, np.int16)})

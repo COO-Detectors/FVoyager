@@ -91,6 +91,7 @@ struct TargetSummary {
     /// or a viewer's file). A mirror that missed events compares it.
     std::uint64_t revision = 0;
     std::optional<ProfileUse> profile = std::nullopt;   ///< "file:<path>": how instrument profiles were used
+    std::vector<std::string> files = {};   ///< of a mosaic from several files: all, that of `source` first
 };
 
 // Every member has an initializer, so commands can name only the fields
@@ -256,6 +257,9 @@ struct OpenFileCommand {
     std::optional<std::string> profile = std::nullopt;   ///< kBestProfile, "" (none) or a profile's id
     std::optional<bool> untrimmed = std::nullopt;        ///< FileChoices::untrimmed
     std::optional<bool> valuesAsStored = std::nullopt;   ///< FileChoices::valuesAsStored
+    /// With the other files of its exposure (exposureFiles()). Unset: the
+    /// files the target has now (a viewer: this one).
+    std::optional<bool> wholeExposure = std::nullopt;
     static constexpr const char* kBestProfile = "*";     ///< the best match (no id has this)
 };
 

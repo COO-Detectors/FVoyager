@@ -583,6 +583,11 @@ message OpenFileRequest {
   // Leave out the profile's expression for the values. A viewer takes it
   // only for a file it has open.
   optional bool values_as_stored = 8;
+  // True: with the other files of its exposure, those in its folder that the
+  // profile's [group] puts with it, all as one mosaic; NOT_FOUND, saying why,
+  // if there are none. False: this file only. Unset: a server keeps the files
+  // the target has; a viewer opens this file only.
+  optional bool whole_exposure = 9;
 }
 
 // Profiles as TOML, each with its id and the detector types it uses.
@@ -883,6 +888,8 @@ message TargetInfo {
   // that missed events (a dropped tunnel) compares it to see what changed.
   uint64 revision = 8;
   ProfileUse profile = 9;       // "file:<path>": how instrument profiles were used
+  repeated string files = 10;   // every file of its mosaic, the one in `source` first; none if it is from one
+                                // file (also while `hdu` alone is shown)
 }
 
 // How a file was opened, as to instrument profiles.

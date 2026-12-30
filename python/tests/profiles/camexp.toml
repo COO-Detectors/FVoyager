@@ -1,0 +1,9 @@
+# For test_server_access.py: files named camexp_* are one exposure.
+version = 1
+id = "camexp"
+name = "Camera exposures"
+[match]
+file = "camexp_*"
+[group]
+files = "camexp_*.fits"
+same = ["INSTRUME"]

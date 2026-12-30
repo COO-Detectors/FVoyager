@@ -22,6 +22,7 @@ namespace fv {
 class Downsampler;
 class ProfileLibrary;
 class Pyramid;
+struct LoadContext;
 } // namespace fv
 
 namespace fv::remote {
@@ -327,6 +328,9 @@ protected:
     /// [entry] suffix taken off. Here: with the profiles sent, else those
     /// the target was opened with, else setProfiles()'s.
     virtual std::string loadFile(const OpenFileCommand& command);
+    /// fv::exposureFiles() among the served files; a RemoteError (NotFound)
+    /// if there are none besides `file`.
+    std::vector<std::string> filesOfExposure(const LoadContext& context, io::DataSource& file) const;
     /// A result was recomputed, or its mathNote or recompute changed, on
     /// the host thread (after showFrame for a new result).
     virtual void mathChanged(const std::string& /*target*/) {}
