@@ -22,6 +22,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <tuple>
 
 namespace fv::math {
 class PixelExpression;
@@ -56,6 +57,7 @@ FV_CORE_EXPORT bool readsInParts(const ImageFile& file, int hdu);
 /// One image entry of a file, read in parts: a Layer::remote.
 class FV_CORE_EXPORT FilePixels final : public RemotePixels {
 public:
+    ~FilePixels() override;
     /// Reads the entry's header and size. Throws what the file throws.
     static std::shared_ptr<FilePixels> open(ImageFile& file, int hdu);
 
@@ -99,10 +101,15 @@ public:
     /// `method`, as the remote API's tiles: level 0 in dataType(), coarser
     /// levels float32 with NaN for no data. Up to kExactLevels each is made
     /// from the file at full resolution, coarser ones from every 2^level-th
-    /// pixel (as all are for a strided() method). Read now, on the calling thread; throws std::out_of_range for
-    /// a level or tile outside the pyramid.
+    /// pixel (as all are for a strided() method). Coarser levels are kept in the
+    /// tile cache. Read now, on the calling thread; throws std::out_of_range for
+    /// a level or tile outside the pyramid. A level-0 tile with missing pixels
+    /// is float32 with NaN whatever dataType() is.
+    /// With `sampled`, a tile that would take reading at full resolution is
+    /// instead made from every 2^level-th pixel, and *sampled set, unless
+    /// the exact one is in the cache.
     dip::Image tile(std::size_t plane, const PixelRect& shown, std::size_t level, std::size_t tx, std::size_t ty,
-                    const Downsampler& method) const;
+                    const Downsampler& method, bool* sampled = nullptr) const;
 
     /// Highest level whose tiles are made exactly (each from the level
     /// below, down to the file): a tile of level 4 reads 4096² pixels.
@@ -123,6 +130,9 @@ private:
     std::shared_ptr<const math::PixelExpression> values_;   ///< unset: as stored
     mutable std::mutex mutex_;
     mutable std::map<std::size_t, std::weak_ptr<Plane>> planesShared_;
+    /// Ids in the tile cache of what tile() made, by plane, pixels shown and method.
+    using TileSet = std::tuple<std::size_t, long long, long long, long long, long long, std::string>;
+    mutable std::map<TileSet, std::uint64_t> tileSets_;
 };
 
 /// The layer's FilePixels, if it is read in parts.

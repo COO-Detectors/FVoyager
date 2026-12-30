@@ -11,6 +11,7 @@
 #include <zmq_addon.hpp>
 
 #include <atomic>
+#include <condition_variable>
 #include <chrono>
 #include <cstdlib>
 #include <deque>
@@ -39,6 +40,7 @@ std::vector<LayerInfo> RemoteApi::geometry(const std::string&) {
     throw RemoteError(RemoteError::Code::Unsupported, "this server does not serve geometry");
 }
 
+std::shared_ptr<RemoteApi> RemoteApi::snapshot(const std::string&, const std::string&) { return nullptr; }
 std::vector<TileData> RemoteApi::tiles(const TilesCommand&) {
     throw RemoteError(RemoteError::Code::Unsupported, "this server does not serve tiles");
 }
@@ -238,6 +240,65 @@ private:
     }
 };
 
+/// Threads for requests that read from files, so that they hold up neither
+/// the host thread nor each other. Detached: closing does not wait for a
+/// read in progress, whose reply is dropped.
+class Readers {
+public:
+    Readers() : state_(std::make_shared<State>()) {}
+    ~Readers() {
+        {
+            const std::lock_guard lock(state_->mutex);
+            state_->stop = true;
+            state_->queue.clear();
+        }
+        state_->wake.notify_all();
+    }
+    Readers(const Readers&) = delete;
+    Readers& operator=(const Readers&) = delete;
+
+    /// Any thread. `work` must not throw.
+    void run(std::function<void()> work) {
+        {
+            const std::lock_guard lock(state_->mutex);
+            if (state_->stop) return;
+            state_->queue.push_back(std::move(work));
+            if (state_->idle < state_->queue.size() && state_->threads < kThreads) {
+                std::thread([state = state_] { state->run(); }).detach();
+                ++state_->threads;
+            }
+        }
+        state_->wake.notify_one();
+    }
+
+private:
+    static constexpr std::size_t kThreads = 4;
+    struct State {
+        std::mutex mutex;
+        std::condition_variable wake;
+        std::deque<std::function<void()>> queue;
+        std::size_t threads = 0, idle = 0;
+        bool stop = false;
+
+        void run() {
+            std::unique_lock lock(mutex);
+            for (;;) {
+                ++idle;
+                wake.wait(lock, [this] { return stop || !queue.empty(); });
+                --idle;
+                if (stop) return;
+                std::function<void()> work = std::move(queue.front());
+                queue.pop_front();
+                lock.unlock();
+                work();
+                work = nullptr;   // what it holds goes before the lock is taken
+                lock.lock();
+            }
+        }
+    };
+    std::shared_ptr<State> state_;
+};
+
 } // namespace
 
 struct RemoteServer::Impl {
@@ -246,6 +307,7 @@ struct RemoteServer::Impl {
     RemoteApi& api;
     Dispatcher dispatcher;
     std::shared_ptr<Shared> shared = std::make_shared<Shared>();
+    std::shared_ptr<Readers> readers = std::make_shared<Readers>();
     // Sockets after `shared`: closed before its context terminates.
     zmq::socket_t router, pull, pub, wakeRecv;
     ConnectionInfo info;
@@ -290,20 +352,56 @@ struct RemoteServer::Impl {
         else task();
     }
 
-    // Host-thread call with a reply; exceptions become Error replies.
+    // What fn(reply, buffers) fills in; exceptions become Error replies.
+    template <typename Fn>
+    static Outgoing answer(const Envelope& env, std::uint64_t id, Fn&& fn) {
+        try {
+            fvpb::Reply reply;
+            reply.set_id(id);
+            std::vector<zmq::message_t> buffers;
+            fn(reply, buffers);
+            return makeReply(env, reply, std::move(buffers));
+        } catch (const std::exception&) {
+            return makeCaughtError(env, id);
+        }
+    }
+
+    // Host-thread call with a reply.
     template <typename Fn>
     void hostCall(Envelope env, std::uint64_t id, Fn fn) {
-        onHost([env = std::move(env), id, fn = std::move(fn)]() mutable -> Outgoing {
+        onHost([env = std::move(env), id, fn = std::move(fn)]() mutable { return answer(env, id, fn); });
+    }
+
+    // The same for fn(api, reply, buffers) about the pixels of `target`:
+    // on a reader, with a snapshot of it, when they come from a file.
+    template <typename Fn>
+    void pixelCall(Envelope env, std::uint64_t id, std::string target, std::string layer, Fn fn) {
+        auto task = [shared = shared, readers = readers, a = &api, env = std::move(env), id, target = std::move(target),
+                     layer = std::move(layer), fn = std::move(fn)]() mutable {
+            if (shared->closed) return;
+            std::shared_ptr<RemoteApi> apart;
             try {
-                fvpb::Reply reply;
-                reply.set_id(id);
-                std::vector<zmq::message_t> buffers;
-                fn(reply, buffers);
-                return makeReply(env, reply, std::move(buffers));
+                apart = a->snapshot(target, layer);
             } catch (const std::exception&) {
-                return makeCaughtError(env, id);
+                shared->push(makeCaughtError(env, id));
+                return;
             }
-        });
+            const auto with = [&fn](RemoteApi* from) {
+                return [&fn, from](fvpb::Reply& r, std::vector<zmq::message_t>& buffers) { fn(from, r, buffers); };
+            };
+            if (!apart) {
+                shared->push(answer(env, id, with(a)));
+                return;
+            }
+            readers->run([shared, env = std::move(env), id, apart = std::move(apart), fn = std::move(fn)]() mutable {
+                if (shared->closed) return;
+                shared->push(answer(env, id, [&](fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
+                    fn(apart.get(), r, buffers);
+                }));
+            });
+        };
+        if (dispatcher) dispatcher(std::move(task));
+        else task();
     }
 };
 
@@ -549,14 +647,24 @@ void RemoteServer::Impl::serve(const Envelope& env, const fvpb::Request& req, st
             });
             break;
         case fvpb::Request::kGetData:
-            hostCall(env, id,
-                     [a, target = req.get_data().target(), layer = req.get_data().layer(),
+            if (req.get_data().header_only()) {   // no pixels: nothing to read whole for it
+                hostCall(env, id, [a, target = req.get_data().target(), layer = req.get_data().layer()](
+                                      fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
+                    std::vector<LayerData> headers;
+                    for (LayerInfo& l : a->geometry(target))
+                        if (layer.empty() || l.name == layer)
+                            headers.push_back(LayerData{l.name, {}, std::move(l.metadata), l.toFrame, l.crop, l.label});
+                    if (headers.empty()) headers = a->data(target, layer);   // says what is wrong
+                    encodeLayers(headers, r.mutable_data()->mutable_arrays(), buffers, true);
+                });
+                break;
+            }
+            pixelCall(env, id, req.get_data().target(), req.get_data().layer(),
+                     [target = req.get_data().target(), layer = req.get_data().layer(),
                       plane = req.get_data().has_plane() ? std::optional<std::size_t>(req.get_data().plane())
-                                                         : std::nullopt,
-                      headerOnly = req.get_data().header_only()](
-                         fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
-                         encodeLayers(a->data(target, layer, plane), r.mutable_data()->mutable_arrays(), buffers,
-                                      headerOnly);
+                                                         : std::nullopt](
+                         RemoteApi* from, fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
+                         encodeLayers(from->data(target, layer, plane), r.mutable_data()->mutable_arrays(), buffers);
                      });
             break;
         case fvpb::Request::kSetDisplay: {
@@ -612,19 +720,19 @@ void RemoteServer::Impl::serve(const Envelope& env, const fvpb::Request& req, st
             });
             break;
         case fvpb::Request::kGetRoiData:
-            hostCall(env, id,
-                     [a, target = req.get_roi_data().target(), roi = req.get_roi_data().roi(),
+            pixelCall(env, id, req.get_roi_data().target(), {},
+                     [target = req.get_roi_data().target(), roi = req.get_roi_data().roi(),
                       plane = req.get_roi_data().has_plane() ? std::optional<std::size_t>(req.get_roi_data().plane())
                                                              : std::nullopt](
-                         fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
-                         encodeLayers(a->roiData(target, roi, plane), r.mutable_data()->mutable_arrays(), buffers);
+                         RemoteApi* from, fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
+                         encodeLayers(from->roiData(target, roi, plane), r.mutable_data()->mutable_arrays(), buffers);
                      });
             break;
         case fvpb::Request::kGetRoiStats:
-            hostCall(env, id,
-                     [a, target = req.get_roi_stats().target(), roi = req.get_roi_stats().roi(),
-                      plane = req.get_roi_stats().plane()](fvpb::Reply& r, std::vector<zmq::message_t>&) {
-                         toPb(a->roiStats(target, roi, plane), r.mutable_roi_stats());
+            pixelCall(env, id, req.get_roi_stats().target(), {},
+                     [target = req.get_roi_stats().target(), roi = req.get_roi_stats().roi(),
+                      plane = req.get_roi_stats().plane()](RemoteApi* from, fvpb::Reply& r, std::vector<zmq::message_t>&) {
+                         toPb(from->roiStats(target, roi, plane), r.mutable_roi_stats());
                      });
             break;
         case fvpb::Request::kGetView:
@@ -688,13 +796,15 @@ void RemoteServer::Impl::serve(const Envelope& env, const fvpb::Request& req, st
             cmd.level = t.level();
             cmd.downsample = t.downsample();
             for (const fvpb::TileAddress& address : t.tiles()) cmd.tiles.emplace_back(address.tx(), address.ty());
-            hostCall(env, id, [a, cmd = std::move(cmd)](fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
-                encodeTiles(cmd.level, a->tiles(cmd), r.mutable_tiles(), buffers);
+            cmd.sampleOk = t.sample_ok();
+            pixelCall(env, id, t.target(), t.layer(), [cmd = std::move(cmd)](RemoteApi* from, fvpb::Reply& r,
+                                                                             std::vector<zmq::message_t>& buffers) {
+                encodeTiles(cmd.level, from->tiles(cmd), r.mutable_tiles(), buffers);
             });
             break;
         }
         case fvpb::Request::kGetHistogram:
-            hostCall(env, id, [a, h = req.get_histogram()](fvpb::Reply& r, std::vector<zmq::message_t>&) {
+            pixelCall(env, id, req.get_histogram().query().target(), {}, [h = req.get_histogram()](RemoteApi* from, fvpb::Reply& r, std::vector<zmq::message_t>&) {
                 HistogramSpec spec;
                 if (h.has_low()) spec.low = h.low();
                 if (h.has_high()) spec.high = h.high();
@@ -707,28 +817,28 @@ void RemoteServer::Impl::serve(const Envelope& env, const fvpb::Request& req, st
                 if (h.width() > 0.0) spec.bins.width = h.width();
                 spec.bins.entropyM = h.entropy_m() > 0.0 ? h.entropy_m() : kDefaultEntropyM;
                 spec.cumulative = h.cumulative();
-                toPb(a->histogram(fromPb(h.query()), spec), r.mutable_histogram());
+                toPb(from->histogram(fromPb(h.query()), spec), r.mutable_histogram());
             });
             break;
         case fvpb::Request::kGetProfile:
-            hostCall(env, id, [a, p = req.get_profile()](fvpb::Reply& r, std::vector<zmq::message_t>&) {
+            pixelCall(env, id, req.get_profile().query().target(), {}, [p = req.get_profile()](RemoteApi* from, fvpb::Reply& r, std::vector<zmq::message_t>&) {
                 ProfileReduce reduce = ProfileReduce::Mean;
                 if (p.reduce() == "median") reduce = ProfileReduce::Median;
                 else if (!p.reduce().empty() && p.reduce() != "mean")
                     throw RemoteError(RemoteError::Code::BadRequest, "unknown reduction \"" + p.reduce() + "\"");
-                toPb(a->profile(fromPb(p.query()), p.x0(), p.y0(), p.x1(), p.y1(), p.width() > 0.0 ? p.width() : 1.0,
+                toPb(from->profile(fromPb(p.query()), p.x0(), p.y0(), p.x1(), p.y1(), p.width() > 0.0 ? p.width() : 1.0,
                                 reduce),
                      r.mutable_profile());
             });
             break;
         case fvpb::Request::kGetRaster:
-            hostCall(env, id, [a, g = req.get_raster()](fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
-                encodeRaster(a->raster(fromPb(g.query()), g.max_pixels()), r.mutable_raster(), buffers);
+            pixelCall(env, id, req.get_raster().query().target(), {}, [g = req.get_raster()](RemoteApi* from, fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
+                encodeRaster(from->raster(fromPb(g.query()), g.max_pixels()), r.mutable_raster(), buffers);
             });
             break;
         case fvpb::Request::kGetSpectral:
-            hostCall(env, id, [a, g = req.get_spectral()](fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
-                encodeSpectral(a->spectral(fromPb(g.query()), spectralSpec(g)), r.mutable_spectral(), buffers);
+            pixelCall(env, id, req.get_spectral().query().target(), {}, [g = req.get_spectral()](RemoteApi* from, fvpb::Reply& r, std::vector<zmq::message_t>& buffers) {
+                encodeSpectral(from->spectral(fromPb(g.query()), spectralSpec(g)), r.mutable_spectral(), buffers);
             });
             break;
         case fvpb::Request::kFitCurve:
@@ -743,8 +853,8 @@ void RemoteServer::Impl::serve(const Envelope& env, const fvpb::Request& req, st
             });
             break;
         case fvpb::Request::kGetAreaStats:
-            hostCall(env, id, [a, g = req.get_area_stats()](fvpb::Reply& r, std::vector<zmq::message_t>&) {
-                toPb(a->areaStats(fromPb(g.query()), fromPb(g.roi())), r.mutable_roi_stats());
+            pixelCall(env, id, req.get_area_stats().query().target(), {}, [g = req.get_area_stats()](RemoteApi* from, fvpb::Reply& r, std::vector<zmq::message_t>&) {
+                toPb(from->areaStats(fromPb(g.query()), fromPb(g.roi())), r.mutable_roi_stats());
             });
             break;
         case fvpb::Request::kListFiles:

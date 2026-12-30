@@ -240,6 +240,7 @@ public:
     RoiStats roiStats(const std::string& target, const std::string& roi, std::size_t plane) override;
     PluginResult callPlugin(const std::string& plugin, const std::string& method,
                             const std::string& paramsJson) override;
+    std::shared_ptr<RemoteApi> snapshot(const std::string& target, const std::string& layer = {}) override;
     std::vector<LayerInfo> geometry(const std::string& target) override;
     /// Computed on the calling thread from pyramids kept per layer, plane
     /// and method while the layer's data is in a target; their tiles share

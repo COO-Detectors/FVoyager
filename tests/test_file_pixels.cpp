@@ -15,6 +15,9 @@
 #include "fv/core/io/FitsFile.h"
 #include "fv/core/io/Hdf5File.h"
 #include "fv/core/io/Mosaic.h"
+#include "fv/core/remote/RemoteClient.h"
+#include "fv/core/remote/RemoteServer.h"
+#include "fv/core/remote/RemoteTileSource.h"
 #include "fv/core/remote/TargetStore.h"
 
 #include <fitsio.h>
@@ -23,6 +26,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <future>
 #include <random>
 #include <string>
 #include <thread>
@@ -369,6 +373,136 @@ void testDownsamplingMethods() {
     io::ReadLimits::set({});
 }
 
+/// tile() for a client that takes samples: a sample until the exact tile
+/// was made, which is then kept; and a source says which it has.
+void testSamples() {
+    const std::string path = writeFits("samples.fits");
+    std::shared_ptr<io::FilePixels> pixels;
+    {
+        const io::FileCache::Lease file = io::FileCache::shared().open(path);
+        pixels = io::FilePixels::open(*file, 0);
+    }
+    const auto method = meanDownsampler();
+    const PixelRect all{0, kW - 1, 0, kH - 1};
+    const auto at = [](const dip::Image& t) { return static_cast<const float*>(t.Origin())[10 * t.Stride(1) + 10]; };
+    const float sample = value(40, 40, 1), exact = value(40, 40, 1) + 1501.5f;   // the mean of 4 x 4 from (40, 40)
+    bool sampled = false;
+    FV_CHECK(at(pixels->tile(1, all, 2, 0, 0, *method, &sampled)) == sample && sampled);
+    FV_CHECK(std::abs(at(pixels->tile(1, all, 2, 0, 0, *method)) - exact) < 0.2);
+    FV_CHECK(std::abs(at(pixels->tile(1, all, 2, 0, 0, *method, &sampled)) - exact) < 0.2 && !sampled);
+    // Kept for these pixels, this plane and this method only.
+    FV_CHECK(at(pixels->tile(0, all, 2, 0, 0, *method, &sampled)) == value(40, 40, 0) && sampled);
+    pixels->tile(1, {4, kW - 1, 0, kH - 1}, 2, 0, 0, *method, &sampled);
+    FV_CHECK(sampled);
+    pixels->tile(1, all, 2, 0, 0, *findDownsampler("max"), &sampled);
+    FV_CHECK(sampled);
+    // Nothing better than a sample is to come at level 0 or for "decimate".
+    pixels->tile(1, all, 0, 0, 0, *method, &sampled);
+    FV_CHECK(!sampled);
+    pixels->tile(1, all, 2, 0, 0, *findDownsampler("decimate"), &sampled);
+    FV_CHECK(!sampled);
+
+    // Integers cannot say "missing": the tile with the blank is float.
+    const dip::Image gap = pixels->tile(0, all, 0, 0, 0, *method);
+    FV_CHECK(gap.DataType() == dip::DT_SFLOAT);
+    FV_CHECK(std::isnan(static_cast<const float*>(gap.Origin())[7 * gap.Stride(1) + 5]));
+    FV_CHECK(pixels->tile(0, all, 0, 1, 0, *method).DataType() == dip::DT_SINT32);
+
+    const auto source = pixels->tiles(1);
+    std::shared_ptr<const void> keep;
+    source->request({{2, 0, 0}}, {});
+    bool settled = false;
+    for (int i = 0; i < 1000 && !settled; ++i) {
+        settled = source->settled({2, 0, 0});
+        const PlaneView v = source->readyTile({2, 0, 0}, keep);
+        if (settled) FV_CHECK(v.valid() && std::abs(*sampleAt(v, 10, 10) - exact) < 0.2);
+        else std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    FV_CHECK(settled);
+    FV_CHECK(pixels->tiles(1, "decimate")->settled({2, 0, 0}));
+}
+
+/// A server whose target is read in parts: slow reads hold up nobody else,
+/// and a viewer gets samples first, then the exact tiles.
+void testServer() {
+    const std::string path = writeFits("served.fits");
+    io::ReadLimits::set({1e-9, 50.0});
+    remote::TargetStore store;
+    store.setFileRoots({tempDir()});
+    remote::ServerOptions options;
+    options.runtimeDir = tempDir() / "runtime";
+    remote::RemoteServer server(store, {}, options);
+    remote::RemoteClient client(server.connection(), std::chrono::seconds(20));
+    remote::RemoteClient other(server.connection(), std::chrono::seconds(5));
+    remote::OpenFileCommand open;
+    open.path = path;
+    const std::string name = client.openFile(open).name;
+    const std::vector<remote::LayerInfo> g = client.geometry(name);
+    FV_CHECK(g.size() == 1 && g[0].width == static_cast<std::size_t>(kW) && g[0].type == dip::DT_SINT32);
+
+    remote::TilesCommand exact;
+    exact.target = name;
+    exact.plane = 1;
+    exact.level = 2;
+    exact.tiles = {{0, 0}};
+    remote::FrameQuery query;
+    query.target = name;
+    query.plane = 1;
+    HistogramSpec spec;
+    spec.bins.rule = BinRule::Count;
+    spec.bins.count = 10;
+    {
+        // While the file is busy, what needs it waits and the rest is answered.
+        std::future<std::vector<remote::TileData>> tiles;
+        std::future<FrameHistogram> histogram;
+        {
+            const io::FileCache::Lease busy = io::FileCache::shared().open(path);
+            tiles = std::async(std::launch::async, [&] { return client.tiles(exact); });
+            remote::RemoteClient third(server.connection(), std::chrono::seconds(20));
+            histogram = std::async(std::launch::async,
+                                   [&, c = std::move(third)]() mutable { return c.histogram(query, spec); });
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            FV_CHECK(other.targets().size() == 1);
+            FV_CHECK(other.geometry(name).size() == 1);
+            FV_CHECK(tiles.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
+            FV_CHECK(histogram.wait_for(std::chrono::seconds(0)) == std::future_status::timeout);
+        }
+        const auto got = tiles.get();
+        FV_CHECK(got.size() == 1 && !got[0].sampled);
+        FV_CHECK(histogram.get().histogram.total == static_cast<std::uint64_t>(kW * kH));
+    }
+    // What a request gets wrong is still told.
+    exact.tiles = {{9, 9}};
+    FV_CHECK_THROWS(client.tiles(exact), remote::RemoteError);
+    query.plane = 7;
+    FV_CHECK_THROWS(client.histogram(query, spec), remote::RemoteError);
+
+    // The canvas's way, on the plane whose tiles are not made yet.
+    const auto fetcher = std::make_shared<remote::TileFetcher>(server.connection());
+    const auto source = std::make_shared<const remote::RemoteTileSource>(fetcher, name, g[0], 0);
+    const TileIndex top{2, 0, 0};
+    const auto arrives = [&](bool wantSettled) -> double {
+        std::shared_ptr<const void> keep;
+        for (int i = 0; i < 1000; ++i) {
+            const bool settled = source->settled(top);
+            const PlaneView v = source->readyTile(top, keep);
+            if (v.valid() && settled == wantSettled) return sampleAt(v, 10, 10).value_or(-1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return -1;
+    };
+    source->request({top}, [] {});
+    FV_CHECK(arrives(false) == value(40, 40, 0));   // the sample; the exact one only when asked for again
+    source->request({top}, [] {});
+    FV_CHECK(std::abs(arrives(true) - (value(40, 40, 0) + 1501.5)) < 0.2);
+    const std::uint64_t sent = fetcher->requestsSent();
+    FV_CHECK(sent == 2);
+    source->request({top}, [] {});   // settled: nothing to ask for
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    FV_CHECK(fetcher->requestsSent() == sent && fetcher->lastError().empty());
+    io::ReadLimits::set({});
+}
+
 /// An HDF5 file of two image datasets plans as a mosaic, like FITS.
 void testHdf5Mosaic() {
     const std::string path = (tempDir() / "two.h5").string();
@@ -406,6 +540,8 @@ int main() {
     test::run("an image read in parts", testFilePixels);
     test::run("cubes one pixel wide or high", testThinCubes);
     test::run("downsampling methods", testDownsamplingMethods);
+    test::run("samples first", testSamples);
+    test::run("a server reading in parts", testServer);
     test::run("an HDF5 mosaic planned", testHdf5Mosaic);
     std::error_code ec;
     fs::remove_all(tempDir(), ec);

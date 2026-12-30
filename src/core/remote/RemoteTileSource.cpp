@@ -49,6 +49,7 @@ struct TileFetcher::State {
         std::uint64_t source = 0;
         TileIndex index;
         std::shared_ptr<const std::function<void()>> onReady;
+        bool exact = false;          ///< in place of a sample held already
     };
     std::vector<Job> queue;          ///< most wanted first
     std::set<Key> inflight;
@@ -57,6 +58,7 @@ struct TileFetcher::State {
         Key key;
         std::shared_ptr<const dip::Image> image;
         std::size_t bytes = 0;
+        bool sampled = false;        ///< TileData::sampled
     };
     std::list<Cached> lru;           ///< most recently used first
     std::map<Key, std::list<Cached>::iterator> index;
@@ -67,6 +69,18 @@ struct TileFetcher::State {
     std::uint64_t sent = 0;
 
     // With the lock held.
+    /// Whether a job for `key` still has something to fetch.
+    bool wanted(const Key& key, bool exact) const {
+        const auto it = index.find(key);
+        return it == index.end() || (exact && it->second->sampled);
+    }
+    void drop(const Key& key) {
+        const auto it = index.find(key);
+        if (it == index.end()) return;
+        bytes -= it->second->bytes;
+        lru.erase(it->second);
+        index.erase(it);
+    }
     void evict() {
         while (bytes > budget && !lru.empty()) {
             bytes -= lru.back().bytes;
@@ -111,14 +125,16 @@ void TileFetcher::State::run() {
         cmd.plane = source->second.plane;
         cmd.downsample = source->second.downsample;
         cmd.level = first.index.level;
+        cmd.sampleOk = !first.exact;
+        const std::size_t batch = first.exact ? TileFetcher::kExactBatch : TileFetcher::kBatch;
         std::vector<Key> keys;
-        for (auto it = queue.begin(); it != queue.end() && keys.size() < TileFetcher::kBatch;) {
-            if (it->source != first.source || it->index.level != first.index.level) {
+        for (auto it = queue.begin(); it != queue.end() && keys.size() < batch;) {
+            if (it->source != first.source || it->index.level != first.index.level || it->exact != first.exact) {
                 ++it;
                 continue;
             }
             const Key key{it->source, it->index.level, it->index.tx, it->index.ty};
-            if (!index.count(key) && inflight.insert(key).second) {
+            if (wanted(key, first.exact) && inflight.insert(key).second) {
                 keys.push_back(key);
                 cmd.tiles.emplace_back(key.tx, key.ty);
             }
@@ -143,10 +159,11 @@ void TileFetcher::State::run() {
         if (!error.empty() || !sources.count(first.source)) continue;
         for (TileData& t : tiles) {
             const Key key{first.source, cmd.level, t.tx, t.ty};
-            if (index.count(key)) continue;
+            if (!wanted(key, !t.sampled)) continue;
+            drop(key);   // the sample it replaces
             auto image = std::make_shared<const dip::Image>(std::move(t.image));
             const std::size_t size = image->NumberOfPixels() * image->DataType().SizeOf();
-            lru.push_front({key, std::move(image), size});
+            lru.push_front({key, std::move(image), size, t.sampled});
             index[key] = lru.begin();
             bytes += size;
         }
@@ -239,6 +256,14 @@ PlaneView RemoteTileSource::readyTile(const TileIndex& t, std::shared_ptr<const 
     return v;
 }
 
+bool RemoteTileSource::settled(const TileIndex& t) const {
+    const TileFetcher::State& s = *fetcher_->state_;
+    const std::lock_guard lock(s.mutex);
+    const auto it = s.index.find(Key{id_, t.level, t.tx, t.ty});
+    // One not held is asked for anyway; whether it settles shows when it comes.
+    return it != s.index.end() && !it->second->sampled;
+}
+
 void RemoteTileSource::request(std::vector<TileIndex> tiles, std::function<void()> onReady) const {
     TileFetcher::State& s = *fetcher_->state_;
     auto callback = std::make_shared<const std::function<void()>>(std::move(onReady));
@@ -248,8 +273,9 @@ void RemoteTileSource::request(std::vector<TileIndex> tiles, std::function<void(
         for (const TileIndex& t : tiles) {
             if (t.level >= levelCount() || t.tx >= tilesX(t.level) || t.ty >= tilesY(t.level)) continue;
             const Key key{id_, t.level, t.tx, t.ty};
-            if (s.index.count(key) || s.inflight.count(key)) continue;
-            s.queue.push_back({id_, t, callback});
+            const bool held = s.index.count(key) > 0;
+            if (!s.wanted(key, held) || s.inflight.count(key)) continue;
+            s.queue.push_back({id_, t, callback, held});
         }
     }
     s.wake.notify_all();

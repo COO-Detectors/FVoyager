@@ -117,6 +117,14 @@ fv::config::Schema serverSchema() {
         Key{"files.open", Type::Int, Value(std::int64_t(16)), "files kept open for the next read", {}, 1, 1000},
         Key{"files.memory_mb", Type::Int, Value(std::int64_t(1024)),
             "what open files may hold decompressed (gzipped FITS), in MB", {}, 0, {}},
+        Key{"files.read_in_parts", Type::Double, Value(fv::io::ReadLimits{}.partsPercent),
+            "read an image in parts from disk, as viewers ask for it, when larger than this share of memory "
+            "(percent; 0: never)",
+            {}, 0.0, 100.0},
+        Key{"files.whole_read_limit", Type::Double, Value(fv::io::ReadLimits{}.wholePercent),
+            "refuse to read an image read in parts whole (Python data, Image Math) above this share of memory "
+            "(percent)",
+            {}, 0.1, 100.0},
         Key{"reports.send", Type::Bool, Value(false),
             "send a report to the developers when the server crashes or fails unexpectedly (released packages only)",
             {}, {}, {}},
@@ -210,8 +218,7 @@ int main(int argc, char** argv) {
     std::vector<std::filesystem::path> rootPaths;
     for (const std::string& r : config.getStrings("roots")) rootPaths.emplace_back(r);
     if (rootPaths.empty()) rootPaths.push_back(homeDirectory());
-    // Files are read whole here (docs/DESIGN.md §8).
-    fv::io::ReadLimits::set({0.0, fv::io::ReadLimits{}.wholePercent});
+    fv::io::ReadLimits::set({config.getDouble("files.read_in_parts"), config.getDouble("files.whole_read_limit")});
     fv::io::FileCache::shared().setLimits(static_cast<std::size_t>(config.getInt("files.open")),
                                           static_cast<std::size_t>(config.getInt("files.memory_mb")) << 20);
 

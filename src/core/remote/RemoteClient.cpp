@@ -258,6 +258,7 @@ std::vector<TileData> RemoteClient::tiles(const TilesCommand& c) {
     t->set_plane(static_cast<std::uint32_t>(c.plane));
     t->set_level(static_cast<std::uint32_t>(c.level));
     t->set_downsample(c.downsample);
+    t->set_sample_ok(c.sampleOk);
     for (const auto& [tx, ty] : c.tiles) {
         fvpb::TileAddress* a = t->add_tiles();
         a->set_tx(static_cast<std::uint32_t>(tx));

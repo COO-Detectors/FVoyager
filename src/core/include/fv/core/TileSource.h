@@ -57,7 +57,12 @@ public:
     /// `keep` holds its memory while the view is used.
     virtual PlaneView readyTile(const TileIndex& index, std::shared_ptr<const void>& keep) const = 0;
 
-    /// Asks for tiles that were not ready, most wanted first. Replaces this
+    /// False while readyTile() gives a stand-in for this tile (a quick
+    /// sample of an image read in parts): asked for again, a better one
+    /// follows. Ask before readyTile(), or it may settle in between.
+    virtual bool settled(const TileIndex& /*index*/) const { return true; }
+
+    /// Asks for tiles that were not ready or not settled, most wanted first. Replaces this
     /// source's previous request: tiles asked for then and not started yet
     /// are dropped (an empty list only cancels). `onReady` is called, on any
     /// thread, each time one of them becomes ready.

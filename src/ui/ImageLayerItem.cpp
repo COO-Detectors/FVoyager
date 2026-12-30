@@ -140,15 +140,19 @@ QImage colouredTile(const fv::PlaneView& view, const fv::DisplaySettings& settin
 
 } // namespace
 
-std::optional<QImage> ImageLayerItem::tileImage(const fv::TileIndex& index) const {
+std::optional<QImage> ImageLayerItem::tileImage(const fv::TileIndex& index, bool* settled) const {
+    if (settled) *settled = true;
     const TileKey key{serial_, generation_, index.level, index.tx, index.ty};
     QCache<TileKey, QImage>& cache = tileCache();
     if (const QImage* cached = cache.object(key)) return *cached;
+    const bool final = source_->settled(index);
+    if (settled) *settled = final;
     std::shared_ptr<const void> keep;
     const fv::PlaneView view = source_->readyTile(index, keep);
     if (!view.valid()) return std::nullopt;
     const QImage result = colouredTile(view, settings_);
-    cache.insert(key, new QImage(result), std::max<qsizetype>(1, result.sizeInBytes() / 1024));
+    if (final)   // else the better tile would never be drawn
+        cache.insert(key, new QImage(result), std::max<qsizetype>(1, result.sizeInBytes() / 1024));
     return result;
 }
 
@@ -212,10 +216,13 @@ void ImageLayerItem::draw(QPainter* painter, const QwtScaleMap& xMap, const QwtS
     std::vector<std::pair<fv::TileIndex, QImage>> ready;
     std::vector<std::pair<fv::TileIndex, QImage>> fallbacks;
     std::vector<fv::TileIndex> missing;
+    std::vector<fv::TileIndex> unsettled;   // drawn, but a better one is to come
     for (std::ptrdiff_t ty = y0 / T; ty <= (y1 - 1) / T; ++ty) {
         for (std::ptrdiff_t tx = x0 / T; tx <= (x1 - 1) / T; ++tx) {
             const fv::TileIndex index{level, static_cast<std::size_t>(tx), static_cast<std::size_t>(ty)};
-            if (auto image = tileImage(index)) {
+            bool settled = true;
+            if (auto image = tileImage(index, &settled)) {
+                if (!settled) unsettled.push_back(index);
                 ready.emplace_back(index, std::move(*image));
                 continue;
             }
@@ -245,14 +252,17 @@ void ImageLayerItem::draw(QPainter* painter, const QwtScaleMap& xMap, const QwtS
     // replaces the previous request, so tiles scrolled off are dropped.
     const double cx = (x0 + x1) / 2.0 / static_cast<double>(T);
     const double cy = (y0 + y1) / 2.0 / static_cast<double>(T);
-    std::sort(missing.begin(), missing.end(), [&](const fv::TileIndex& a, const fv::TileIndex& b) {
+    const auto nearer = [&](const fv::TileIndex& a, const fv::TileIndex& b) {
         auto d = [&](const fv::TileIndex& t) {
             return std::hypot(static_cast<double>(t.tx) + 0.5 - cx, static_cast<double>(t.ty) + 0.5 - cy);
         };
         return d(a) < d(b);
-    });
+    };
+    std::sort(missing.begin(), missing.end(), nearer);
+    std::sort(unsettled.begin(), unsettled.end(), nearer);
+    if (missing.empty()) standIn_.reset();
+    missing.insert(missing.end(), unsettled.begin(), unsettled.end());
     lastDrawComplete_ = missing.empty();
-    if (lastDrawComplete_) standIn_.reset();
     if (!missing.empty() || requested_) {
         requested_ = !missing.empty();
         source_->request(std::move(missing), [alive = alive_, this] {

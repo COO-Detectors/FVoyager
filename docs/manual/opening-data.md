@@ -316,8 +316,12 @@ fvoyager-server --name lab --root /data    # e.g. in tmux, or with nohup
 ```
 
 `--root` names a folder whose files may be opened. It can be given more than
-once; without it, it is your home folder. The server reads each image whole,
-so the computer needs the memory for it.
+once; without it, it is your home folder.
+
+Images larger than 20 % of the computer's memory are
+[read in parts](#images-too-large-for-memory) there too, as viewers look at them: a quick
+sample shows first and the exact picture follows. A slow read does not hold
+up others who use the same server. Smaller images are read whole.
 
 Where FVoyager is not installed, such as a cluster node, copy the **portable
 server** there and run it from wherever it is. It is one file, for Linux x86_64
@@ -341,6 +345,8 @@ profiles = ["/data/profiles"]    # see below
 [files]
 open = 32                        # how many files to keep open (--open-files)
 memory_mb = 8192                 # and the memory for them (--open-files-memory)
+read_in_parts = 20               # read larger images in parts (% of memory; 0: never)
+whole_read_limit = 50            # the largest that may still be read whole (% of memory)
 ```
 
 For one run, `FVOYAGER_SERVER_ROOTS=/data:/scratch` (`;` on Windows) or

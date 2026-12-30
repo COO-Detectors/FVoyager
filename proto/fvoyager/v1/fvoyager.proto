@@ -415,15 +415,18 @@ message GetTilesRequest {
   uint32 level = 4;
   repeated TileAddress tiles = 5;   // at most 64
   string downsample = 6;        // "" = "mean"
+  bool sample_ok = 7;           // a quick sample will do for tiles of a file read in parts that are not made yet
 }
 
 // One array per tile, in the order of `tiles`. Level 0 tiles have the
-// layer's dtype; higher levels are "<f4" with NaN for no data. Edge tiles
+// layer's dtype (a file read in parts: "<f4" with NaN for a tile with
+// missing pixels); higher levels are "<f4" with NaN for no data. Edge tiles
 // are smaller than tile_size.
 message TilesReply {
   uint32 level = 1;
   repeated TileAddress tiles = 2;
   repeated ArrayHeader arrays = 3;
+  repeated uint32 sampled = 4;  // which of them (indices) are samples: ask again without sample_ok for the exact ones
 }
 
 // --- analyses of a frame (docs/DESIGN.md §8, Headless server) -----------------

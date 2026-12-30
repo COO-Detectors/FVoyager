@@ -3338,11 +3338,11 @@ class Target:
             raise ValueError(f"level must be in 0..{len(levels) - 1}")
         w, h = levels[level]
         nx, ny = g.tile_grid(level)
-        dtype = g.dtype.newbyteorder("=") if level == 0 else np.dtype(np.float32)
-        out = np.empty((h, w), dtype=dtype)
         got = self.tiles(level, [(tx, ty) for ty in range(ny) for tx in range(nx)],
                          layer=g.name, plane=plane, downsample=downsample)
         ts = g.tile_size
+        # One type for all: tiles of integers with missing pixels are float.
+        out = np.empty((h, w), dtype=np.result_type(*(tile.dtype for tile in got.values())).newbyteorder("="))
         for (tx, ty), tile in got.items():
             out[ty * ts:ty * ts + tile.shape[0], tx * ts:tx * ts + tile.shape[1]] = tile
         return out

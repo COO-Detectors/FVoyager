@@ -259,6 +259,12 @@ if(FV_BUILD_VIEWER)
   add_test(NAME ui.pixel_values COMMAND test_pixel_values)
   set_tests_properties(ui.pixel_values PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+  # Tiles drawn as samples first, then exactly, offscreen.
+  add_executable(test_canvas_tiles test_canvas_tiles.cpp testing.h)
+  target_link_libraries(test_canvas_tiles PRIVATE fv::ui fv::core fv::warnings)
+  add_test(NAME ui.canvas_tiles COMMAND test_canvas_tiles)
+  set_tests_properties(ui.canvas_tiles PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   # The ROIs panel's cells, offscreen.
   add_executable(test_roi_panel test_roi_panel.cpp testing.h)
   target_link_libraries(test_roi_panel PRIVATE fv::ui fv::core fv::warnings)
