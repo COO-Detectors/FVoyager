@@ -3595,7 +3595,10 @@ entries are remembered there, targets are not.
      given interface) uses ZeroMQ **CURVE** (encryption + public-key
      authentication). Its public key goes in the connection file; clients
      authorise with keys listed in `~/.config/FVoyager/authorized_keys`.
-     Unauthenticated non-local binding is refused.
+     Unauthenticated non-local binding is refused. *Moved to after 0.1
+     (2026-12-30).* Its best use is sharing a server with someone who has no
+     account on its host. It does not reach hosted notebooks, as neither side
+     can connect to the other (§12, "Hosted notebooks").
 - Every request carries the connection's auth key even on localhost, so
   another user on a shared machine cannot drive your viewer.
 
@@ -4239,12 +4242,12 @@ For 0.1 (each is described in §12 unless another section is named):
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
   image moments (written, 2026-12-29); pixel values
   written on the image when zoomed in far (added and written 2026-12-29); ROIs
-  and cut lines remembered with each file (added and written 2026-12-30); the interface
+  and cut lines remembered with each file (added and written 2026-12-30); ROIs drawn on
+  a server's image kept in step with the server (§12; added 2026-12-30); the interface
   in other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (§7; added and written
-  2026-12-29);
-  CURVE for direct remote connections (§8).
+  2026-12-29).
 
 After 0.1, in which release is not decided: the gain and photon
 transfer plugin (2026-12-28: for now better done by external batch tools,
@@ -4257,8 +4260,11 @@ on histograms, cut lines and table columns (§12); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
 and S3, xrootd and the Keck Observatory Archive; an MCP server, so that
-AI assistants can use the viewer (§12); and thumbnails of FITS files in file
-managers (§12).
+AI assistants can use the viewer (§12); thumbnails of FITS files in file
+managers (§12); a link to hosted notebooks through the browser (§12;
+2026-12-30); and CURVE for direct remote connections (§8; 2026-12-30: SSH
+covers most uses, and it opens a port to the network, so it needs a design of
+who may see what and a review by someone else first).
 
 Developed separately, once the plugin SDK is a CMake package, and so not tied
 to a release of the viewer: a plugin that masks cosmic rays and extracts them
@@ -5811,8 +5817,47 @@ Steps:
     closed source, and its ordinary licence excludes use at work; its manuals
     do not mention multi-extension or tile-compressed files, or cubes.
     Neither knows FVoyager's profiles and mosaics.
+- **ROIs on a server's image, kept in step with the server (asked for
+  2026-12-30; for 0.1).** Today an ROI drawn on a mirrored target stays in the
+  viewer, so a script or notebook connected to the server never sees it
+  (`wait_for_roi()` waits for ever), and an ROI set there is not shown here.
+  - *There already:* the requests, `RemoteClient::setRoi()`, `removeRoi()` and
+    `regions()`, and the `RegionsChanged` event, which the server sends.
+    `ServerConnection` drops that event. Python needs no change.
+  - *To write:* the viewer's side, as for trims, turns and world settings
+    (`fetchMirrorSettings`, `pushMirrorSettings`): what the server is known to
+    have is kept for each mirror, and only the differences are sent.
+  - *To mind:* sent when the mouse button is released, not while dragging, as
+    `wait_for_roi()` promises; an answer must not undo a newer change made
+    here; ROIs of the same name drawn on both sides (both start at `roi1`);
+    ROIs drawn before connecting again after a lost tunnel; the last change
+    wins between several viewers.
+  - Added regions could follow the same way. Cut lines are the plugin's own,
+    and stay in the viewer.
+- **Hosted notebooks without SSH, through the browser (asked for 2026-12-30;
+  after 0.1; an idea, nothing tried).** For Google Colab, or a JupyterHub that
+  only offers a web page: the notebook's machine and the desktop cannot
+  connect to each other, but the browser reaches both.
+  - `fv.serve()` starts `fvoyager-server` beside the notebook and puts a small
+    panel in the cell's output. Its JavaScript passes the traffic between the
+    notebook service and the viewer on 127.0.0.1. Arrays stay beside the
+    notebook; the viewer fetches the tiles it shows.
+  - *If the output's frame may not reach local programs:* the panel opens a
+    window whose page the viewer serves itself, and the two exchange messages
+    (`postMessage`). A browser extension is the last resort: one to maintain
+    for each browser, and some sites block them.
+  - *Not chosen:* `jupyter-server-proxy` (has to be installed beside the
+    Jupyter server, so by its admins, and not on Colab) and public tunnels
+    (Colab's rules forbid connecting to remote proxies).
+  - *Safety:* any web page could try the viewer's port, so it takes only a
+    connection with a one-time code, and checks where the page came from.
+  - *First a trial,* with a cell and a small program and no change here:
+    which way works in Chrome, Firefox and Safari, on Colab and JupyterHub, how
+    fast, and whether replies arrive while a cell is running, which
+    `wait_for_roi()` needs.
+  - It needs the item above. The notebook's tab has to stay open.
 - Remote API: CURVE encryption + `authorized_keys` for direct remote
-  connections; polygon ROIs; ship the Python client on PyPI.
+  connections (after 0.1); polygon ROIs; ship the Python client on PyPI.
   The SSH tunnel to a real host is in use (first tried 2026-12-17; in
   use for a server's targets and their settings since 2026-12-22).
 - Bundled Python on Linux: distro builds may prefer the system Python; decide
