@@ -1,9 +1,9 @@
 """End-to-end tests of the Python client against the C++ test server."""
 
-from pathlib import Path
 import dataclasses
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest

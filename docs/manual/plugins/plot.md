@@ -55,7 +55,10 @@ to it and their residuals. To fit a straight line, just click *Fit*.
 
 To compare several functions, click *Add* for each and choose another function
 or range. They are drawn together, in the window and in the Plot panel; untick
-one in the list to hide it. The panel gives the results below its plot. Fits
+one in the list to hide it. The panel gives the results below its plot, and
+its list has the fits in a section of their own, *Fits*: tick one to draw it,
+select it to change its colour, remove it, or have *Fit…* open it. A fit is
+grey in the list while its curve is not shown, as it is not drawn then. Fits
 stay with their curve until it is removed or FVoyager is closed.
 
 - **Function:** a straight line, quadratic, cubic, exponential, power law,
