@@ -33,12 +33,12 @@ Stamp stampOf(const std::string& path) {
 
 struct FileCache::Entry {
     std::recursive_mutex lock;          // one reader at a time
-    std::unique_ptr<ImageFile> file;    // guarded by `lock`
+    std::unique_ptr<DataSource> file;   // guarded by `lock`
     std::string path;
     std::uintmax_t size = 0;
     fs::file_time_type modified{};
     std::size_t bytes = 0;
-    /// ImageFile::otherFiles() as they were; with FileCache's own mutex held.
+    /// DataSource::otherFiles() as they were; with FileCache's own mutex held.
     std::vector<std::pair<std::string, Stamp>> others;
 
     bool othersChanged() const {
@@ -79,10 +79,10 @@ FileCache& FileCache::shared() {
 FileCache::FileCache() : impl_(std::make_unique<Impl>()) {}
 FileCache::~FileCache() = default;
 
-std::size_t FileCache::estimatedBytes(const ImageFile& file) {
+std::size_t FileCache::estimatedBytes(const DataSource& file) {
     if (!detail::unpackedWhole(file.path())) return 0;
     std::size_t total = 0;
-    for (const ImageFileEntry& e : file.hdus()) {
+    for (const DataSourceEntry& e : file.hdus()) {
         if (e.axes.empty()) continue;
         std::size_t n = std::size_t(std::max(1, std::abs(e.bitpix)) / 8);
         for (long long a : e.axes) n *= static_cast<std::size_t>(std::max(0LL, a));
@@ -124,7 +124,7 @@ FileCache::Lease FileCache::open(const std::string& path) {
     lease.lock_ = std::unique_lock<std::recursive_mutex>(entry->lock);
     if (!entry->file) {
         try {
-            entry->file = openImageFile(path);
+            entry->file = openDataSource(path);
         } catch (...) {
             lease.lock_ = std::unique_lock<std::recursive_mutex>();
             std::lock_guard<std::mutex> guard(mutex_);

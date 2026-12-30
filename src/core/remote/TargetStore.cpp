@@ -11,10 +11,10 @@
 #include "fv/core/Pyramid.h"
 #include "fv/core/Trim.h"
 #include "fv/core/World.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/MosaicFile.h"
 #include "fv/core/io/FilePixels.h"
-#include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
 
 #include <algorithm>
@@ -1328,7 +1328,7 @@ void TargetStore::recompute(const std::string& name) {
     });
 }
 
-std::optional<int> TargetStore::entryOf(const io::ImageFile& file, const std::optional<int>& hdu,
+std::optional<int> TargetStore::entryOf(const io::DataSource& file, const std::optional<int>& hdu,
                                         const std::string& name) {
     const int n = static_cast<int>(file.hdus().size());
     if (!name.empty()) {
@@ -1341,7 +1341,7 @@ std::optional<int> TargetStore::entryOf(const io::ImageFile& file, const std::op
     return hdu;
 }
 
-std::optional<int> TargetStore::entryToOpen(const io::ImageFile& file, const std::optional<int>& hdu,
+std::optional<int> TargetStore::entryToOpen(const io::DataSource& file, const std::optional<int>& hdu,
                                             const std::string& name, bool together) {
     if (const std::optional<int> entry = entryOf(file, hdu, name)) return entry;
     if (dynamic_cast<const io::MosaicFile*>(&file)) return std::nullopt;   // what it is for

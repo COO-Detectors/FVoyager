@@ -1,6 +1,6 @@
 # File formats and data sources as plugins: the design
 
-*Agreed 2026-12-30; nothing here is written yet, the new names included. It adds to
+*Agreed 2026-12-30; only the rename (step 0) is written. It adds to
 DESIGN.md §12, "Data sources as plugins", whose earlier decisions it keeps, except
 that the portable server does without Zarr.*
 
@@ -13,16 +13,16 @@ that the portable server does without Zarr.*
 
 ## The idea: one interface, the one there is
 
-Every format is already read through one class, `io::ImageFile`: entries, headers,
+Every format is already read through one class, `io::DataSource`: entries, headers,
 images, tables, and parts of an image. **Anything that can be opened becomes one of
 these**, whether it is a file, a folder or an address. Saved mosaics already work this
 way: a `.fvmosaic` holds no pixels, but got the HDU list, reading in parts, Python and
 the server almost for free.
 
-The name no longer fits: it reads tables too, and a Zarr folder or a Tiled address is
-no file. So it is renamed first, before plugins are written against it:
+It was called `ImageFile`, but it reads tables too, and a Zarr folder or a Tiled address
+is no file. So it was renamed before plugins are written against it:
 
-| Today | Becomes |
+| Before | Now |
 |---|---|
 | `io::ImageFile`, `ImageFile.h` | `io::DataSource`, `DataSource.h` |
 | `io::ImageFileEntry` | `io::DataSourceEntry` |
@@ -30,8 +30,7 @@ no file. So it is renamed first, before plugins are written against it:
 
 `FitsFile`, `Hdf5File`, `NpyFile`, `ArchonRawFile` and `MosaicFile` keep their names, as
 each is a file. So does `FileCache`, until services need it to hold more than files. The
-rename changes no behaviour, and neither the Python API nor the protocol. The
-rest of this page uses the new names.
+rename changed no behaviour, and neither the Python API nor the protocol.
 
 What is missing is who picks the reader. `openDataSource()` has a fixed list; a
 registry replaces it, and plugins add to it:
@@ -114,7 +113,7 @@ plugin, suits working on all of a large one.
 
 | Step | Size | Gives |
 |---|---|---|
-| 0. The rename, as a change of its own | Small | Names that fit; no visible change |
+| 0. The rename (done) | Small | Names that fit; no visible change |
 | 1. The registry, with today's formats behind it | Small | No visible change |
 | 2. Format plugins: loading in viewer and server, SDK, an example, manual | Medium | Labs can add formats |
 | 3. Reading by several threads, and overviews | Medium | Needed by 4 and 5 |
@@ -123,10 +122,6 @@ plugin, suits working on all of a large one.
 
 Writing FITS and HDF5 can go ahead separately. A format would later register a writer
 beside its reader; `DataSource` stays read-only.
-
-The rename waits for the server's partial reads
-([PR 79](https://github.com/weatherhead99/FVoyager/pull/79)), which change some of the
-same files, and comes before the registry, so that new code starts with the new names.
 
 ## Decided
 

@@ -725,7 +725,7 @@ MathOutcome fromPb(const fvpb::MathReply& in) {
 
 void toPb(const HduListing& l, fvpb::HduList* out) {
     out->set_path(l.path);
-    for (const io::ImageFileEntry& e : l.hdus) {
+    for (const io::DataSourceEntry& e : l.hdus) {
         fvpb::HduInfo* h = out->add_hdus();
         h->set_index(e.index);
         h->set_kind(static_cast<fvpb::HduInfo::Kind>(e.kind));
@@ -747,7 +747,7 @@ HduListing fromPb(const fvpb::HduList& in) {
     HduListing l;
     l.path = in.path();
     for (const fvpb::HduInfo& h : in.hdus()) {
-        io::ImageFileEntry e;
+        io::DataSourceEntry e;
         e.index = h.index();
         switch (h.kind()) {   // unknown kinds (a newer server): Other
             case fvpb::HduInfo::IMAGE: e.kind = io::EntryKind::Image; break;

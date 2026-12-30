@@ -5,8 +5,8 @@
 #include "fv/core/Layout.h"
 #include "fv/core/Region.h"
 #include "fv/core/export.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/HeaderSections.h"
-#include "fv/core/io/ImageFile.h"
 
 #include <functional>
 #include <memory>
@@ -18,7 +18,7 @@ namespace fv::io {
 
 /// HDUs that take part in a mosaic of this file: image HDUs with data and
 /// at least two axes.
-FV_CORE_EXPORT std::vector<int> mosaicHdus(const ImageFile& file);
+FV_CORE_EXPORT std::vector<int> mosaicHdus(const DataSource& file);
 
 /// Whether a mosaic leaves an HDU out, from its header, listed size and
 /// the file's primary header (e.g. ProfileLayout::excluded).
@@ -26,9 +26,9 @@ using LeaveOut = std::function<bool(const LayoutInput&)>;
 
 /// Reads those HDUs as layers (named by EXTNAME, else "HDU n") and places
 /// them with autoLayout (by default DETSEC, else a grid). Works for any
-/// ImageFile; throws what its readImage throws. HDUs that `leaveOut` picks
+/// DataSource; throws what its readImage throws. HDUs that `leaveOut` picks
 /// are neither read nor placed, unless it picks every one: then all stay.
-FV_CORE_EXPORT Frame loadMosaic(ImageFile& file,
+FV_CORE_EXPORT Frame loadMosaic(DataSource& file,
                                 const std::vector<std::shared_ptr<ILayoutProvider>>& providers = {},
                                 const LeaveOut& leaveOut = {});
 
@@ -36,15 +36,15 @@ FV_CORE_EXPORT Frame loadMosaic(ImageFile& file,
 /// HDU's layout sees its own file's primary header. With more than one
 /// file, layer names start with the part of the file name that tells the
 /// files apart ("5 AMPE" for DTU_DT-SCI_5_flat….fits among its siblings).
-FV_CORE_EXPORT Frame loadMosaic(const std::vector<ImageFile*>& files,
+FV_CORE_EXPORT Frame loadMosaic(const std::vector<DataSource*>& files,
                                 const std::vector<std::shared_ptr<ILayoutProvider>>& providers = {},
                                 const LeaveOut& leaveOut = {});
 
 /// The same placement from the headers alone, for showing a mosaic before
 /// its pixels are read (docs/DESIGN.md, milestone 7, step 3): each layer
-/// holds PendingPixels of the size its entry lists (ImageFileEntry::axes).
+/// holds PendingPixels of the size its entry lists (DataSourceEntry::axes).
 /// For any format; readPlannedLayers checks what it reads against that.
-FV_CORE_EXPORT std::optional<Frame> planMosaic(const std::vector<ImageFile*>& files,
+FV_CORE_EXPORT std::optional<Frame> planMosaic(const std::vector<DataSource*>& files,
                                                const std::vector<std::shared_ptr<ILayoutProvider>>& providers = {},
                                                const LeaveOut& leaveOut = {});
 
@@ -53,7 +53,7 @@ FV_CORE_EXPORT std::optional<Frame> planMosaic(const std::vector<ImageFile*>& fi
 /// is called on those threads as layer i is read. Stops early once
 /// `cancelled` returns true. Throws the first error (one is a document of
 /// another size than planned) after the others finish.
-FV_CORE_EXPORT void readPlannedLayers(const Frame& planned, const std::vector<ImageFile*>& files,
+FV_CORE_EXPORT void readPlannedLayers(const Frame& planned, const std::vector<DataSource*>& files,
                                       const std::function<void(std::size_t, std::shared_ptr<ImageDocument>)>& onRead,
                                       const std::function<bool()>& cancelled = {}, std::size_t threads = 4);
 

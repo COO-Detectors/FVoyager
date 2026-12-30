@@ -219,7 +219,7 @@ struct NpyFile::Impl {
     NpyHeader header;
     dip::DataType type;
     std::uint64_t dataBytes = 0;
-    std::vector<ImageFileEntry> entries;
+    std::vector<DataSourceEntry> entries;
 };
 
 NpyFile::NpyFile(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -275,7 +275,7 @@ NpyFile NpyFile::open(const std::string& path) {
                        " bytes of data, the file has " +
                        std::to_string(fileSize > impl->header.dataOffset ? fileSize - impl->header.dataOffset : 0));
 
-    ImageFileEntry entry;
+    DataSourceEntry entry;
     entry.index = 0;
     entry.kind = EntryKind::Image;
     for (std::size_t i = impl->header.shape.size(); i-- > 0;)   // x first, like NAXISn
@@ -288,7 +288,7 @@ NpyFile NpyFile::open(const std::string& path) {
 
 const std::string& NpyFile::path() const { return impl_->path; }
 
-const std::vector<ImageFileEntry>& NpyFile::hdus() const { return impl_->entries; }
+const std::vector<DataSourceEntry>& NpyFile::hdus() const { return impl_->entries; }
 
 const NpyHeader& NpyFile::header() const { return impl_->header; }
 

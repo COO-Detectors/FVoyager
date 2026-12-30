@@ -5,8 +5,8 @@
 #include "testing.h"
 
 #include "fv/core/io/ArchonRawFile.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FitsFile.h"
-#include "fv/core/io/ImageFile.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -76,7 +76,7 @@ void test16Bit() {
         for (int k = 0; k < 4; ++k) putLittle(data, static_cast<std::uint64_t>(10 * j + k + 60000), 2);
     const fs::path path = writeFile("frame_4x3_7.raw", data);
 
-    std::unique_ptr<io::ImageFile> file = io::openImageFile(path.string());
+    std::unique_ptr<io::DataSource> file = io::openDataSource(path.string());
     FV_CHECK(file->formatName() == "Archon raw");
     FV_CHECK(file->hdus().size() == 1 && file->defaultImageHdu() == 0);
     FV_CHECK(file->hdus()[0].axes == (std::vector<long long>{4, 3}) && file->hdus()[0].pixelType == "uint16");
@@ -107,12 +107,12 @@ void testHdr32Bit() {
 void testErrors() {
     // A size matching neither 16 nor 32 bits.
     FV_CHECK_THROWS(ArchonRawFile::open(writeFile("odd_4x3_1.raw", Bytes(25)).string()), ArchonRawError);
-    FV_CHECK_THROWS(io::openImageFile(writeFile("short_4x3_1.raw", Bytes(23)).string()), ArchonRawError);
+    FV_CHECK_THROWS(io::openDataSource(writeFile("short_4x3_1.raw", Bytes(23)).string()), ArchonRawError);
     // A .raw without a size in its name is refused here, not handed to CFITSIO.
-    FV_CHECK_THROWS(io::openImageFile(writeFile("capture_raw.raw", Bytes(24)).string()), ArchonRawError);
+    FV_CHECK_THROWS(io::openDataSource(writeFile("capture_raw.raw", Bytes(24)).string()), ArchonRawError);
     FV_CHECK_THROWS(ArchonRawFile::open((tempDir() / "missing_4x3_1.raw").string()), ArchonRawError);
     // Other extensions are not taken: a sized name alone is not enough.
-    FV_CHECK_THROWS(io::openImageFile(writeFile("frame_4x3_1.dat", Bytes(24)).string()), io::FitsError);
+    FV_CHECK_THROWS(io::openDataSource(writeFile("frame_4x3_1.dat", Bytes(24)).string()), io::FitsError);
 
     ArchonRawFile file = ArchonRawFile::open(writeFile("ok_4x3_1.raw", Bytes(24)).string());
     FV_CHECK_THROWS(file.readImage(1), ArchonRawError);

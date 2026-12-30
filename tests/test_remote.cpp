@@ -2075,7 +2075,7 @@ void testFileHdus() {
     const HduListing l = store.listHdus(h5.string());
     FV_CHECK(l.path == fs::canonical(h5).string());
     int a = -1, b = -1, v = -1;
-    for (const io::ImageFileEntry& e : l.hdus) {
+    for (const io::DataSourceEntry& e : l.hdus) {
         if (e.extName == "/a") a = e.index;
         if (e.extName == "/b") b = e.index;
         if (e.extName == "/v") v = e.index;
@@ -2119,7 +2119,7 @@ void testFileHdus() {
         FV_CHECK(w.hdus[i].parent == l.hdus[i].parent);   // the tree too
     }
     int grp = -1, inside = -1;
-    for (const io::ImageFileEntry& e : w.hdus) {
+    for (const io::DataSourceEntry& e : w.hdus) {
         if (e.extName == "/grp") grp = e.index;
         if (e.extName == "/grp/inside") inside = e.index;
     }
@@ -2175,7 +2175,7 @@ void testTableOnlyFiles() {
     TargetStore store;
     store.setFileRoots({dir});
     {
-        const auto file = io::openImageFile(cat.string());
+        const auto file = io::openDataSource(cat.string());
         const int table = file->firstTableHdu();
         FV_CHECK(table >= 0 && file->defaultImageHdu() < 0);
         FV_CHECK(TargetStore::entryToOpen(*file, {}, "", true) == table);

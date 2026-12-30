@@ -8,9 +8,9 @@
 #include "testing.h"
 
 #include "fv/core/Table.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FitsFile.h"
 #include "fv/core/io/Hdf5File.h"
-#include "fv/core/io/ImageFile.h"
 
 #include <fitsio.h>
 #include <hdf5.h>
@@ -126,9 +126,9 @@ fs::path writeFitsTables() {
 
 void testFitsBinaryTable() {
     const fs::path path = writeFitsTables();
-    auto file = io::openImageFile(path.string());
+    auto file = io::openDataSource(path.string());
     FV_CHECK(file->hdus().size() == 4);
-    const io::ImageFileEntry& info = file->hdus()[1];
+    const io::DataSourceEntry& info = file->hdus()[1];
     FV_CHECK(info.kind == io::EntryKind::BinaryTable);
     FV_CHECK(info.isTable());
     FV_CHECK(info.tableRows == 5);
@@ -258,7 +258,7 @@ void testFitsBinaryTable() {
 void testFitsAsciiTable() {
     const fs::path path = writeFitsTables();
     const io::FitsFile file = io::FitsFile::open(path.string());
-    const io::ImageFileEntry& info = file.hdus()[2];
+    const io::DataSourceEntry& info = file.hdus()[2];
     FV_CHECK(info.kind == io::EntryKind::AsciiTable);
     FV_CHECK(info.tableRows == 2);
     FV_CHECK(info.tableColumns == 3);
@@ -386,16 +386,16 @@ fs::path writeHdf5Tables() {
     return path;
 }
 
-const io::ImageFileEntry* entry(const io::ImageFile& file, const std::string& path) {
-    for (const io::ImageFileEntry& e : file.hdus())
+const io::DataSourceEntry* entry(const io::DataSource& file, const std::string& path) {
+    for (const io::DataSourceEntry& e : file.hdus())
         if (e.extName == path) return &e;
     return nullptr;
 }
 
 void testHdf5Compound() {
     const fs::path path = writeHdf5Tables();
-    auto file = io::openImageFile(path.string());
-    const io::ImageFileEntry* e = entry(*file, "/catalog");
+    auto file = io::openDataSource(path.string());
+    const io::DataSourceEntry* e = entry(*file, "/catalog");
     FV_CHECK(e != nullptr);
     if (!e) return;
     FV_CHECK(e->isTable());
@@ -469,14 +469,14 @@ void testHdf5OtherTables() {
     const fs::path path = writeHdf5Tables();
     const io::Hdf5File file = io::Hdf5File::open(path.string());
 
-    const io::ImageFileEntry* grid = entry(file, "/g/grid");
+    const io::DataSourceEntry* grid = entry(file, "/g/grid");
     FV_CHECK(grid && grid->isTable() && grid->tableRows == 6 && grid->tableColumns == 1);
     if (grid) {
         const auto table = file.openTable(grid->index);
         FV_CHECK((values<std::int64_t>(table->read(0, 2, 3)) == std::vector<std::int64_t>{2, 10, 11}));
     }
 
-    const io::ImageFileEntry* words = entry(file, "/words");
+    const io::DataSourceEntry* words = entry(file, "/words");
     FV_CHECK(words && words->isTable() && words->tableRows == 3);
     if (words) {
         const auto table = file.openTable(words->index);
@@ -485,7 +485,7 @@ void testHdf5OtherTables() {
         FV_CHECK((values<std::string>(table->read(0, 0, 3)) == std::vector<std::string>{"red", "green", "blue"}));
     }
 
-    const io::ImageFileEntry* numbers = entry(file, "/numbers");
+    const io::DataSourceEntry* numbers = entry(file, "/numbers");
     FV_CHECK(numbers && !numbers->isTable() && numbers->hasImageData());
     if (numbers) FV_CHECK_THROWS(file.openTable(numbers->index), io::Hdf5Error);
 }

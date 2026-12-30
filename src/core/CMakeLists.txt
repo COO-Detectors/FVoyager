@@ -51,12 +51,12 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/Pyramid.h
   include/fv/core/TileSource.h
   include/fv/core/io/ArchonRawFile.h
+  include/fv/core/io/DataSource.h
   include/fv/core/io/FileCache.h
   include/fv/core/io/FilePixels.h
   include/fv/core/io/FitsFile.h
   include/fv/core/io/Hdf5File.h
   include/fv/core/io/HeaderSections.h
-  include/fv/core/io/ImageFile.h
   include/fv/core/io/Mosaic.h
   include/fv/core/io/MosaicFile.h
   include/fv/core/io/NpyFile.h
@@ -108,6 +108,7 @@ add_library(fvcore ${_fv_core_type}
   Overscan.cpp
   Pyramid.cpp
   io/ArchonRawFile.cpp
+  io/DataSource.cpp
   io/FitsCommon.h
   io/FileCache.cpp
   io/FilePixels.cpp
@@ -115,7 +116,6 @@ add_library(fvcore ${_fv_core_type}
   io/FitsTable.cpp
   io/Hdf5File.cpp
   io/HeaderSections.cpp
-  io/ImageFile.cpp
   io/Mosaic.cpp
   io/MosaicFile.cpp
   io/NpyFile.cpp

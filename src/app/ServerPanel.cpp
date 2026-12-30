@@ -437,7 +437,7 @@ void ServerPanel::fillHdus(ServerConnection* connection, const QString& path, co
             item->setData(0, kLoadedRole, false);   // try again on the next expand
             continue;
         }
-        for (const io::ImageFileEntry& entry : listing.hdus) {
+        for (const io::DataSourceEntry& entry : listing.hdus) {
             auto* h = new QTreeWidgetItem(item, {QString::fromStdString(entry.describe())});
             h->setData(0, kKindRole, Hdu);
             h->setData(0, kPathRole, path);

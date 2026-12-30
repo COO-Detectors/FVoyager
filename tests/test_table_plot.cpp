@@ -5,7 +5,7 @@
 
 #include "Table.h"
 
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/ImageView.h"
 #include "fv/ui/plugin/PluginHost.h"
@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
 
     fv::test::run("columns as series", [] {
         QTemporaryDir dir;
-        const auto file = io::openImageFile(writeTable(dir.path()));
+        const auto file = io::openDataSource(writeTable(dir.path()));
         ui::ImageView view;
         ui::PluginHost::Backend backend;
         backend.file = [&] { return file.get(); };
@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
 
     fv::test::run("tables plugins offer", [] {
         QTemporaryDir dir;
-        auto file = io::openImageFile(writeTable(dir.path()));
+        auto file = io::openDataSource(writeTable(dir.path()));
         ui::ImageView view;
         ui::PluginHost::Backend backend;
         backend.file = [&] { return file.get(); };

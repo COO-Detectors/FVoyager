@@ -55,7 +55,7 @@ class Metadata;
 } // namespace fv
 
 namespace fv::io {
-class ImageFile;
+class DataSource;
 } // namespace fv::io
 
 namespace fv::ui {
@@ -245,7 +245,7 @@ private:
     /// HDU list selection for the mirror on screen.
     void selectMirrorHdu(int hdu);
     /// What the canvas says when it shows `entry`, which has no image.
-    static QString noImageText(const io::ImageFileEntry& entry);
+    static QString noImageText(const io::DataSourceEntry& entry);
     /// Reopens the mirror's file on its server: `hdu` only, or unset: all.
     /// `choice`: what its profile menu changes (profile, untrimmed, valuesAsStored).
     void reopenMirror(const QString& name, std::optional<int> hdu, const remote::OpenFileCommand& choice = {});
@@ -399,10 +399,10 @@ private:
     /// Moves what the window keeps under a target's old name to its new one.
     void targetRenamed(const QString& from, const QString& to);
     /// A file's profile: the one chosen by hand for it, else the best match.
-    const fv::Profile* profileFor(io::ImageFile& file);
+    const fv::Profile* profileFor(io::DataSource& file);
     /// The file whose profile Image ▸ Profile shows: the shown file
     /// target's (a mosaic's first file); null if none. Its path to `path`.
-    io::ImageFile* profileFile(std::string* path);
+    io::DataSource* profileFile(std::string* path);
     /// The file filters of the open dialogs.
     QString imageFileFilters() const;
 
@@ -442,7 +442,7 @@ private:
         bool untrimmed = false;
         bool valuesAsStored = false;                     // Apply Expression off: until the file is closed, not remembered
         bool changed = false;                            // the file changed since it was remembered
-        std::shared_ptr<io::ImageFile> handle;           // open for plugins (tables) and profiles
+        std::shared_ptr<io::DataSource> handle;           // open for plugins (tables) and profiles
     };
     /// A file's state by path (a mosaic's: its first file's), read from
     /// memory the first time.
@@ -473,7 +473,7 @@ private:
     /// "/<target>" added); unset if neither.
     std::optional<MemorySlot> shownMemory(bool suffixed);
     /// The shown file target's file, open, for plugins (PluginHost::file).
-    io::ImageFile* pluginFile();
+    io::DataSource* pluginFile();
     /// Plugins learn (fileChanged) when the file shown is another one.
     void checkPluginFile();
     /// Reads one's own colour maps again (ColorMapLibrary::shared()) and watches their folder.

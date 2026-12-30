@@ -5,9 +5,9 @@
 
 #include "testing.h"
 
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FilePixels.h"
 #include "fv/core/io/Hdf5File.h"
-#include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
 
 #include <hdf5.h>
@@ -80,7 +80,7 @@ void numberAttribute(hid_t obj, const char* name, hid_t type, const std::vector<
     H5Sclose(space);
 }
 
-const io::ImageFileEntry* find(const io::ImageFile& file, const std::string& path) {
+const io::DataSourceEntry* find(const io::DataSource& file, const std::string& path) {
     for (const auto& e : file.hdus())
         if (e.extName == path) return &e;
     return nullptr;
@@ -150,7 +150,7 @@ fs::path writePlainFile(bool deflate) {
 }
 
 /// Mosaics are placed by the sizes listed, before anything is read.
-void checkListedSizes(io::ImageFile& file) {
+void checkListedSizes(io::DataSource& file) {
     for (int hdu : io::mosaicHdus(file)) {
         const auto& axes = file.hdus()[static_cast<std::size_t>(hdu)].axes;
         const auto read = file.readImage(hdu);
@@ -165,7 +165,7 @@ void testPlainFile() {
     const bool deflate = H5Zfilter_avail(H5Z_FILTER_DEFLATE) > 0;
     const fs::path path = writePlainFile(deflate);
     FV_CHECK(Hdf5File::isHdf5(path.string()));
-    auto file = io::openImageFile(path.string());
+    auto file = io::openDataSource(path.string());
     FV_CHECK(file->formatName() == "HDF5");
     // The root, the group and 7 datasets, in tree order: a group before
     // what it holds, siblings by name.
@@ -327,7 +327,7 @@ fs::path writeMatFile() {
 
 void testPixelSizes() {
     const auto bytes = [](const char* type) {
-        io::ImageFileEntry e;
+        io::DataSourceEntry e;
         e.kind = io::EntryKind::Image;
         e.axes = {10, 10};
         e.pixelType = type;
@@ -342,7 +342,7 @@ void testMatlabFile() {
     const fs::path path = writeMatFile();
     FV_CHECK(Hdf5File::isHdf5(path.string()));
     FV_CHECK(io::matFileHeaderText(path.string()).rfind("MATLAB 7.3 MAT-file", 0) == 0);
-    auto file = io::openImageFile(path.string());
+    auto file = io::openDataSource(path.string());
     FV_CHECK(file->formatName() == "MATLAB");
     FV_CHECK(find(*file, "/#refs#/a") == nullptr);
     FV_CHECK(find(*file, "/sp/data") == nullptr);
@@ -399,7 +399,7 @@ void testOldMatFileAndOthers() {
     FV_CHECK(!Hdf5File::isHdf5(old.string()));
     bool explained = false;
     try {
-        io::openImageFile(old.string());
+        io::openDataSource(old.string());
     } catch (const Hdf5Error& error) {
         explained = std::string(error.what()).find("-v7.3") != std::string::npos;
     }
@@ -424,7 +424,7 @@ void testThreads() {
     auto reader = [&](const fs::path& path) {
         for (int i = 0; i < 200; ++i) {
             try {
-                auto file = io::openImageFile(path.string());
+                auto file = io::openDataSource(path.string());
                 const auto image = file->readImage(2);   // /entry/image: a[r, c] = 3 r + c
                 if (at(image->image(), 2, 1) != 5) ++failures;
                 (void)file->readHeader(0);

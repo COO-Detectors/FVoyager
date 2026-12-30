@@ -4,8 +4,8 @@
 
 #include "testing.h"
 
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FitsFile.h"
-#include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
 #include "fv/core/io/NpyFile.h"
 
@@ -82,7 +82,7 @@ void testFloat64COrder() {
         writeNpy("f64.npy", "{'descr': '<f8', 'fortran_order': False, 'shape': (2, 3), }", data);
 
     FV_CHECK(NpyFile::isNpy(path.string()));
-    auto file = io::openImageFile(path.string());
+    auto file = io::openDataSource(path.string());
     FV_CHECK(file->formatName() == "NumPy");
     FV_CHECK(file->hdus().size() == 1);
     FV_CHECK((file->hdus()[0].axes == std::vector<long long>{3, 2}));
@@ -194,11 +194,11 @@ void testErrors() {
     // Unknown format version.
     FV_CHECK_THROWS(NpyFile::open(writeNpy("v9.npy", "{'descr': '<f8', " + ok, Bytes(32), 9).string()), NpyError);
 
-    // Not .npy at all: openImageFile hands it to the FITS reader, which refuses it.
+    // Not .npy at all: openDataSource hands it to the FITS reader, which refuses it.
     const fs::path text = tempDir() / "notes.txt";
     std::ofstream(text) << "not an image\n";
     FV_CHECK(!NpyFile::isNpy(text.string()));
-    FV_CHECK_THROWS(io::openImageFile(text.string()), io::FitsError);
+    FV_CHECK_THROWS(io::openDataSource(text.string()), io::FitsError);
     FV_CHECK_THROWS(NpyFile::open((tempDir() / "missing.npy").string()), NpyError);
 }
 

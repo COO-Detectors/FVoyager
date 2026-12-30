@@ -1,7 +1,7 @@
 #pragma once
 
 #include "fv/core/export.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -35,16 +35,16 @@ public:
         Lease& operator=(Lease&&) noexcept;
         ~Lease();
 
-        ImageFile& operator*() const { return *file_; }
-        ImageFile* operator->() const { return file_; }
-        ImageFile* get() const { return file_; }
+        DataSource& operator*() const { return *file_; }
+        DataSource* operator->() const { return file_; }
+        DataSource* get() const { return file_; }
         explicit operator bool() const { return file_ != nullptr; }
 
     private:
         friend class FileCache;
         std::shared_ptr<Entry> entry_;
         std::unique_lock<std::recursive_mutex> lock_;
-        ImageFile* file_ = nullptr;
+        DataSource* file_ = nullptr;
     };
 
     /// The cache everything in the process shares.
@@ -55,8 +55,8 @@ public:
     FileCache(const FileCache&) = delete;
     FileCache& operator=(const FileCache&) = delete;
 
-    /// Opens `path` (io::openImageFile), or hands out the open file; throws
-    /// what openImageFile throws. Blocks while another thread holds it.
+    /// Opens `path` (io::openDataSource), or hands out the open file; throws
+    /// what openDataSource throws. Blocks while another thread holds it.
     Lease open(const std::string& path);
 
     /// Closes `path` once nobody holds it (and forgets it now).
@@ -74,7 +74,7 @@ public:
     /// What an open file holds in memory: the uncompressed size of a
     /// gzip-compressed FITS file's HDUs (cfitsio decompresses it whole),
     /// else 0 (data is read from disk as it is asked for).
-    static std::size_t estimatedBytes(const ImageFile& file);
+    static std::size_t estimatedBytes(const DataSource& file);
 
 private:
     void trim();   // with mutex_ held

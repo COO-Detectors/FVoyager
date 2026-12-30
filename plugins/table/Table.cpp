@@ -3,7 +3,7 @@
 #include "TableModel.h"
 
 #include "fv/core/Error.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/RemoteReply.h"
 #include "fv/ui/plugin/PluginHost.h"
@@ -225,7 +225,7 @@ void Panel::showNothing() {
 }
 
 bool Panel::showEntry(int entry) {
-    fv::io::ImageFile* file = host_.file();
+    fv::io::DataSource* file = host_.file();
     if (!file || entry < 0 || entry >= static_cast<int>(file->hdus().size())) return false;
     if (!file->hdus()[static_cast<std::size_t>(entry)].isTable()) return false;
     if (entry == entry_ && offered_.isEmpty() && model_->reader()) return true;
@@ -613,7 +613,7 @@ QJsonObject Panel::infoJson(const Source& source) const {
         if (c.nullValue) o["null"] = static_cast<qint64>(*c.nullValue);
         columns.append(o);
     }
-    const fv::io::ImageFile* file = offered.isEmpty() ? host_.file() : nullptr;
+    const fv::io::DataSource* file = offered.isEmpty() ? host_.file() : nullptr;
     QString entryName;
     if (file && entry >= 0 && entry < static_cast<int>(file->hdus().size()))
         entryName = QString::fromStdString(file->hdus()[static_cast<std::size_t>(entry)].extName);
@@ -664,7 +664,7 @@ Panel::Source Panel::resolve(const QJsonObject& params) const {
                               "table: no table is shown; pick one in the HDU list, or pass entry= or source=");
         return {model_->reader(), offered_.isEmpty() ? entry_ : -1, offered_};
     }
-    fv::io::ImageFile* file = host_.file();
+    fv::io::DataSource* file = host_.file();
     if (!file) throw RemoteError(RemoteError::Code::NotFound, "table: no file is shown");
     const auto& hdus = file->hdus();
     const QJsonValue v = params["entry"];
@@ -676,12 +676,12 @@ Panel::Source Panel::resolve(const QJsonObject& params) const {
         entry = static_cast<int>(d);
     } else if (v.isString()) {
         const QString name = v.toString();
-        for (const fv::io::ImageFileEntry& e : hdus) {
+        for (const fv::io::DataSourceEntry& e : hdus) {
             const QString n = QString::fromStdString(e.extName);
             if (n == name || n == QLatin1Char('/') + name) entry = e.index;
         }
         if (entry < 0)
-            for (const fv::io::ImageFileEntry& e : hdus)
+            for (const fv::io::DataSourceEntry& e : hdus)
                 if (QString::fromStdString(e.extName).compare(name, Qt::CaseInsensitive) == 0) entry = e.index;
         if (entry < 0)
             throw RemoteError(RemoteError::Code::NotFound, "table: no entry named '" + name.toStdString() + "'");

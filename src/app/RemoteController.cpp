@@ -3,8 +3,8 @@
 #include "fv/core/FileLoad.h"
 
 #include "fv/core/BuildInfo.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
-#include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
 #include "fv/ui/plugin/LatestTask.h"
 

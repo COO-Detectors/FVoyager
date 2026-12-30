@@ -324,7 +324,7 @@ void testFitsMosaic() {
         FV_CHECK(in.width == 20 && in.height == 10 && in.primary);
         return in.header->value("EXTNAME") == "Amp1";
     };
-    const std::vector<io::ImageFile*> files{&file};
+    const std::vector<io::DataSource*> files{&file};
     const std::optional<Frame> plannedFewer = io::planMosaic(files, {}, noAmp1);
     FV_CHECK(plannedFewer.has_value());
     for (const Frame& fewer : {io::loadMosaic(file, {}, noAmp1), plannedFewer.value_or(Frame())}) {
@@ -347,7 +347,7 @@ void testFitsMosaic() {
 void testPlannedMosaic() {
     io::FitsFile file = io::FitsFile::open(writeMosaicFile(true).string());
     const Frame whole = io::loadMosaic(file);
-    std::vector<io::ImageFile*> files{&file};
+    std::vector<io::DataSource*> files{&file};
     const std::optional<Frame> planned = io::planMosaic(files);
     FV_CHECK(planned.has_value());
     if (!planned) return;

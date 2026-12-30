@@ -20,10 +20,10 @@
 #include "fv/core/FileLoad.h"
 #include "fv/core/Ds9Regions.h"
 #include "fv/core/ImageDocument.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
 #include "fv/core/io/HeaderSections.h"
-#include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
 #include "fv/core/FrameServer.h"
 #include "fv/core/QtPath.h"
@@ -3147,7 +3147,8 @@ void MainWindow::selectMirrorHdu(int hdu) {
         return;
     }
     const auto& entries = m->hdus->hdus;
-    const auto e = std::find_if(entries.begin(), entries.end(), [hdu](const io::ImageFileEntry& x) { return x.index == hdu; });
+    const auto e = std::find_if(entries.begin(), entries.end(),
+                                [hdu](const io::DataSourceEntry& x) { return x.index == hdu; });
     if (e == entries.end()) return;
     if (!e->hasImageData()) {
         // Its header (a group's attributes) from the server, in the background.

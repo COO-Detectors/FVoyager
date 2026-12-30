@@ -15,7 +15,7 @@
 #include <vector>
 
 namespace fv::io {
-class ImageFile;
+class DataSource;
 }
 
 namespace fv {
@@ -31,7 +31,7 @@ struct FileChoices {
 /// thread.
 struct FV_CORE_EXPORT LoadContext {
     std::shared_ptr<const ProfileLibrary> profiles;   ///< null: none are used
-    std::map<std::string, FileChoices> choices;       ///< by io::ImageFile::path()
+    std::map<std::string, FileChoices> choices;       ///< by io::DataSource::path()
 
     /// Those of a file; the defaults if it has none.
     FileChoices choicesFor(const std::string& path) const;
@@ -39,10 +39,10 @@ struct FV_CORE_EXPORT LoadContext {
 
 /// What to load. The files are used, not kept.
 struct LoadRequest {
-    std::vector<io::ImageFile*> files;     ///< at least one; the first one's profile is used
+    std::vector<io::DataSource*> files;    ///< at least one; the first one's profile is used
     std::optional<int> hdu;                ///< that entry alone; unset: every image as one mosaic
                                            ///  (one file with a single image: that one)
-    io::ImageFile* entryFile = nullptr;    ///< the file `hdu` is in; null: the first
+    io::DataSource* entryFile = nullptr;   ///< the file `hdu` is in; null: the first
     /// A large mosaic comes back placed from its headers, with its pixels
     /// still to read (PendingPixels, io::readPlannedLayers).
     bool plan = false;
@@ -69,11 +69,11 @@ FV_CORE_EXPORT LoadedFile loadFile(const LoadContext& context, const LoadRequest
 /// A file's profile: the one chosen by hand, else the best match; null if
 /// none, as for a saved mosaic (io::MosaicFile). `note` (if given) gets what should be said about the choice.
 /// Lives as long as `context.profiles`.
-FV_CORE_EXPORT const Profile* profileFor(const LoadContext& context, io::ImageFile& file, std::string* note = nullptr);
+FV_CORE_EXPORT const Profile* profileFor(const LoadContext& context, io::DataSource& file, std::string* note = nullptr);
 
 /// What profiles are matched against in `file`; its headers are kept in
 /// `headers`, which the result points into.
-FV_CORE_EXPORT ProfileMatchInput matchInput(io::ImageFile& file, std::vector<Metadata>& headers);
+FV_CORE_EXPORT ProfileMatchInput matchInput(io::DataSource& file, std::vector<Metadata>& headers);
 
 /// The profile expression `frame`'s values went through; empty: none.
 FV_CORE_EXPORT std::string appliedValues(const Frame& frame);

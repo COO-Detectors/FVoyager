@@ -46,7 +46,7 @@ ReadLimits& limitsValue() {
 }
 
 /// dip type and bytes per pixel of an entry as read whole.
-std::pair<dip::DataType, std::size_t> pixelOf(const ImageFileEntry& e) {
+std::pair<dip::DataType, std::size_t> pixelOf(const DataSourceEntry& e) {
     std::string t = e.pixelTypeName();
     if (t.starts_with("enum ")) t.erase(0, 5);
     static const std::string complexSuffix = " (complex)";   // MATLAB: the class of its two parts
@@ -128,7 +128,7 @@ ReadLimits ReadLimits::current() {
     return limitsValue();
 }
 
-std::size_t imageBytes(const ImageFileEntry& entry) {
+std::size_t imageBytes(const DataSourceEntry& entry) {
     if (!entry.hasImageData()) return 0;
     double n = static_cast<double>(pixelOf(entry).second);
     for (long long a : entry.axes) n *= static_cast<double>(std::max(a, 0LL));
@@ -159,9 +159,9 @@ std::string tooLargeMessage(const std::string& what, std::size_t bytes) {
            "cut-out), or raise the limit.";
 }
 
-bool readsInParts(const ImageFile& file, int hdu) {
+bool readsInParts(const DataSource& file, int hdu) {
     if (hdu < 0 || hdu >= static_cast<int>(file.hdus().size())) return false;
-    const ImageFileEntry& e = file.hdus()[static_cast<std::size_t>(hdu)];
+    const DataSourceEntry& e = file.hdus()[static_cast<std::size_t>(hdu)];
     return e.hasImageData() && e.axes.size() >= 2 && imageBytes(e) > ReadLimits::current().partsAbove() &&
            file.canReadRegion(hdu);
 }
@@ -512,9 +512,9 @@ FilePixels::~FilePixels() {
     for (const auto& [set, id] : tileSets_) detail::TileCache::instance().removePyramid(id);
 }
 
-std::shared_ptr<FilePixels> FilePixels::open(ImageFile& file, int hdu) {
+std::shared_ptr<FilePixels> FilePixels::open(DataSource& file, int hdu) {
     if (!file.canReadRegion(hdu)) file.readRegion(hdu, 0, 0, 0, 1, 1, 1, nullptr);   // throws why
-    const ImageFileEntry& e = file.hdus().at(static_cast<std::size_t>(hdu));
+    const DataSourceEntry& e = file.hdus().at(static_cast<std::size_t>(hdu));
     std::shared_ptr<FilePixels> p(new FilePixels);
     p->path_ = file.path();
     p->hdu_ = hdu;
@@ -544,7 +544,7 @@ std::shared_ptr<FilePixels> FilePixels::corrected(std::shared_ptr<const math::Pi
     return p;
 }
 
-void FilePixels::read(ImageFile& file, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w,
+void FilePixels::read(DataSource& file, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w,
                       std::size_t h, std::size_t step, float* out) const {
     file.readRegion(hdu_, plane, x0, y0, w, h, step, out);
     if (values_) values_->apply(out, ((w + step - 1) / step) * ((h + step - 1) / step));

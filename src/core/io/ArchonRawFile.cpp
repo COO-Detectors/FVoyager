@@ -91,7 +91,7 @@ struct ArchonRawFile::Impl {
     std::string path;
     ArchonRawName name;
     int bits = 0;
-    std::vector<ImageFileEntry> entries;
+    std::vector<DataSourceEntry> entries;
 };
 
 ArchonRawFile::ArchonRawFile(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -130,7 +130,7 @@ ArchonRawFile ArchonRawFile::open(const std::string& path) {
     impl->path = path;
     impl->name = *name;
     impl->bits = bits;
-    ImageFileEntry entry;
+    DataSourceEntry entry;
     entry.index = 0;
     entry.kind = EntryKind::Image;
     entry.axes = {name->width, name->height};
@@ -142,7 +142,7 @@ ArchonRawFile ArchonRawFile::open(const std::string& path) {
 
 const std::string& ArchonRawFile::path() const { return impl_->path; }
 
-const std::vector<ImageFileEntry>& ArchonRawFile::hdus() const { return impl_->entries; }
+const std::vector<DataSourceEntry>& ArchonRawFile::hdus() const { return impl_->entries; }
 
 const ArchonRawName& ArchonRawFile::name() const { return impl_->name; }
 

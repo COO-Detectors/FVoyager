@@ -1,5 +1,5 @@
 // Images read in parts from disk (docs/DESIGN.md, milestone 7, step 4):
-// ImageFile::readRegion for FITS and HDF5, FilePixels' tiles, cut-outs,
+// DataSource::readRegion for FITS and HDF5, FilePixels' tiles, cut-outs,
 // the whole-read limit and the analyses of its frame server.
 
 #include "testing.h"
@@ -96,7 +96,7 @@ std::string writeHdf5() {
     return path;
 }
 
-void checkRegions(io::ImageFile& file, int hdu) {
+void checkRegions(io::DataSource& file, int hdu) {
     FV_CHECK(file.canReadRegion(hdu));
     // A rect of plane 1, every pixel.
     std::vector<float> out(30 * 20);
@@ -521,7 +521,7 @@ void testHdf5Mosaic() {
         H5Fclose(file);
     }
     io::Hdf5File h5 = io::Hdf5File::open(path);
-    std::vector<io::ImageFile*> files{&h5};
+    std::vector<io::DataSource*> files{&h5};
     const auto planned = io::planMosaic(files);
     FV_CHECK(planned && planned->layers().size() == 2);
     if (planned && planned->layers().size() == 2) {

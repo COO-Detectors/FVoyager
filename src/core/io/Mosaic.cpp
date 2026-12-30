@@ -18,16 +18,16 @@
 
 namespace fv::io {
 
-std::vector<int> mosaicHdus(const ImageFile& file) {
+std::vector<int> mosaicHdus(const DataSource& file) {
     std::vector<int> hdus;
-    for (const ImageFileEntry& info : file.hdus())
+    for (const DataSourceEntry& info : file.hdus())
         if (info.hasImageData() && info.axes.size() >= 2) hdus.push_back(info.index);
     return hdus;
 }
 
-Frame loadMosaic(ImageFile& file, const std::vector<std::shared_ptr<ILayoutProvider>>& providers,
+Frame loadMosaic(DataSource& file, const std::vector<std::shared_ptr<ILayoutProvider>>& providers,
                  const LeaveOut& leaveOut) {
-    return loadMosaic(std::vector<ImageFile*>{&file}, providers, leaveOut);
+    return loadMosaic(std::vector<DataSource*>{&file}, providers, leaveOut);
 }
 
 std::string fileStem(const std::string& path) {
@@ -91,16 +91,16 @@ struct Members {
     const Metadata* primary(std::size_t file) const { return primaries[file] ? &*primaries[file] : nullptr; }
 };
 
-Members mosaicMembers(const std::vector<ImageFile*>& files, const LeaveOut& leaveOut) {
+Members mosaicMembers(const std::vector<DataSource*>& files, const LeaveOut& leaveOut) {
     std::vector<std::string> paths;
-    for (const ImageFile* file : files) paths.push_back(file->path());
+    for (const DataSource* file : files) paths.push_back(file->path());
     const std::vector<std::string> tags = distinctNameParts(paths);
 
     Members all;
     all.primaries.resize(files.size());
     std::vector<Members::Hdu> kept;
     for (std::size_t f = 0; f < files.size(); ++f) {
-        ImageFile& file = *files[f];
+        DataSource& file = *files[f];
         if (!file.hdus().empty()) {
             try {
                 all.primaries[f] = file.readHeader(file.hdus().front().index);
@@ -108,7 +108,7 @@ Members mosaicMembers(const std::vector<ImageFile*>& files, const LeaveOut& leav
             }
         }
         for (int hdu : mosaicHdus(file)) {
-            const ImageFileEntry& entry = file.hdus()[static_cast<std::size_t>(hdu)];
+            const DataSourceEntry& entry = file.hdus()[static_cast<std::size_t>(hdu)];
             std::string name = entry.extName.empty() ? "HDU " + std::to_string(hdu) : entry.extName;
             if (files.size() > 1) name = (tags[f].empty() ? std::to_string(f + 1) : tags[f]) + " " + name;
             all.hdus.push_back({f, hdu, std::move(name)});
@@ -142,7 +142,7 @@ void placeLayers(Frame& frame, const Members& members, const std::vector<std::sh
 }
 } // namespace
 
-Frame loadMosaic(const std::vector<ImageFile*>& files, const std::vector<std::shared_ptr<ILayoutProvider>>& providers,
+Frame loadMosaic(const std::vector<DataSource*>& files, const std::vector<std::shared_ptr<ILayoutProvider>>& providers,
                  const LeaveOut& leaveOut) {
     const Members members = mosaicMembers(files, leaveOut);
     Frame frame;
@@ -157,14 +157,14 @@ Frame loadMosaic(const std::vector<ImageFile*>& files, const std::vector<std::sh
     return frame;
 }
 
-std::optional<Frame> planMosaic(const std::vector<ImageFile*>& files,
+std::optional<Frame> planMosaic(const std::vector<DataSource*>& files,
                                 const std::vector<std::shared_ptr<ILayoutProvider>>& providers,
                                 const LeaveOut& leaveOut) {
     const Members members = mosaicMembers(files, leaveOut);
     Frame frame;
     for (const Members::Hdu& m : members.hdus) {
-        ImageFile& file = *files[m.file];
-        const ImageFileEntry& entry = file.hdus()[static_cast<std::size_t>(m.hdu)];
+        DataSource& file = *files[m.file];
+        const DataSourceEntry& entry = file.hdus()[static_cast<std::size_t>(m.hdu)];
         if (entry.axes.size() < 2) return std::nullopt;
         std::size_t planes = 1;
         for (std::size_t a = 2; a < entry.axes.size(); ++a) planes *= static_cast<std::size_t>(entry.axes[a]);
@@ -180,7 +180,7 @@ std::optional<Frame> planMosaic(const std::vector<ImageFile*>& files,
     return frame;
 }
 
-void readPlannedLayers(const Frame& planned, const std::vector<ImageFile*>& files,
+void readPlannedLayers(const Frame& planned, const std::vector<DataSource*>& files,
                        const std::function<void(std::size_t, std::shared_ptr<ImageDocument>)>& onRead,
                        const std::function<bool()>& cancelled, std::size_t threads) {
     // The layers of each file, read in order by one thread per file (a

@@ -274,7 +274,7 @@ public:
     Metadata readHeader(const HeaderCommand& command) override;
     /// The entry a command names in `file`: by number (checked) or by name;
     /// nullopt if neither. Throws RemoteError(BadRequest).
-    static std::optional<int> entryOf(const io::ImageFile& file, const std::optional<int>& hdu,
+    static std::optional<int> entryOf(const io::DataSource& file, const std::optional<int>& hdu,
                                       const std::string& name);
     /// What opening `file` shows, wherever it is opened: the entry named
     /// (as entryOf); else, if `together` and it has several images, all of
@@ -282,7 +282,7 @@ public:
     /// table. An entry without an image (a table, an HDF5 group) is a target
     /// with an empty frame, whose header there is to show. Throws
     /// RemoteError(BadRequest) if there is no such entry, or nothing to show.
-    static std::optional<int> entryToOpen(const io::ImageFile& file, const std::optional<int>& hdu,
+    static std::optional<int> entryToOpen(const io::DataSource& file, const std::optional<int>& hdu,
                                           const std::string& name, bool together);
     /// Inputs resolve as pullFrame does; the result copies the reference target's
     /// settings and ROIs. Computes on the calling thread.

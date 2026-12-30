@@ -10,7 +10,7 @@
 
 #include "fv/core/FrameServer.h"
 #include "fv/core/Roi.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/ui/CanvasView.h"
 #include "fv/ui/HduList.h"
 #include "fv/ui/ImageView.h"

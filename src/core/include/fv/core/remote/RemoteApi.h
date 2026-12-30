@@ -15,7 +15,7 @@
 #include "fv/core/Trim.h"
 #include "fv/core/World.h"
 #include "fv/core/export.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 
 #include <diplib.h>
 
@@ -287,7 +287,7 @@ struct MathOutcome {
 /// A file's entries on the server's disk (list_hdus).
 struct HduListing {
     std::string path;                        ///< resolved
-    std::vector<io::ImageFileEntry> hdus;
+    std::vector<io::DataSourceEntry> hdus;
     std::vector<int> mosaic;                 ///< what openFile without an hdu places as one frame (< 2: none)
 };
 

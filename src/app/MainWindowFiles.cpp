@@ -14,10 +14,10 @@
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImageMath.h"
 #include "fv/core/QtPath.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
 #include "fv/core/io/HeaderSections.h"
-#include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
 #include "fv/core/io/MosaicFile.h"
 #include "fv/ui/HduList.h"
@@ -357,9 +357,9 @@ void MainWindow::deliverThenRead(LoadOutcome& out, LoadSink& sink, QPointer<Main
 void MainWindow::readPending(const fv::Frame& planned, LoadSink& sink, QPointer<MainWindow> self) {
     // The files, open again (FileCache: the same handles loadTarget used).
     std::vector<io::FileCache::Lease> leases;
-    std::vector<io::ImageFile*> files;
+    std::vector<io::DataSource*> files;
     for (const fv::Layer& layer : planned.layers()) {
-        if (std::any_of(files.begin(), files.end(), [&](io::ImageFile* f) { return f->path() == layer.source.path; }))
+        if (std::any_of(files.begin(), files.end(), [&](io::DataSource* f) { return f->path() == layer.source.path; }))
             continue;
         leases.push_back(io::FileCache::shared().open(layer.source.path));
         files.push_back(leases.back().get());
@@ -502,7 +502,7 @@ MainWindow::LoadedTarget MainWindow::loadForTarget(const QStringList& paths, std
 }
 
 namespace {
-std::shared_ptr<const remote::HduListing> listingOf(const std::string& path, const io::ImageFile& file) {
+std::shared_ptr<const remote::HduListing> listingOf(const std::string& path, const io::DataSource& file) {
     auto listing = std::make_shared<remote::HduListing>();
     listing->path = path;
     listing->hdus = file.hdus();
@@ -583,11 +583,12 @@ void MainWindow::saveFileState(const std::string& path) {
 
 std::string MainWindow::entryKeyIn(const remote::HduListing& listing, int hdu) {
     const auto& all = listing.hdus;
-    const auto e = std::find_if(all.begin(), all.end(), [hdu](const io::ImageFileEntry& x) { return x.index == hdu; });
+    const auto e = std::find_if(all.begin(), all.end(), [hdu](const io::DataSourceEntry& x) { return x.index == hdu; });
     // By its name when the file has one entry of that name (so the memory
     // survives renumbering), else by number.
     if (e != all.end() && !e->extName.empty() &&
-        std::count_if(all.begin(), all.end(), [&](const io::ImageFileEntry& x) { return x.extName == e->extName; }) == 1)
+        std::count_if(all.begin(), all.end(),
+                      [&](const io::DataSourceEntry& x) { return x.extName == e->extName; }) == 1)
         return "entry:" + e->extName;
     return "hdu:" + std::to_string(hdu);
 }
@@ -695,13 +696,13 @@ void MainWindow::forgetAllFileMemory() {
 
 // --- plugins' access to the file shown ------------------------------------------
 
-io::ImageFile* MainWindow::pluginFile() {
+io::DataSource* MainWindow::pluginFile() {
     const remote::Target* t = shownFileTarget();
     if (!t) return nullptr;
     FileState& s = fileState(t->file);
     if (!s.handle) {
         try {
-            s.handle = io::openImageFile(t->file);
+            s.handle = io::openDataSource(t->file);
         } catch (const std::exception&) {
             return nullptr;
         }
@@ -859,14 +860,15 @@ void MainWindow::selectFileTargetHdu(int hdu) {
     }
     const auto listing = fileListing(t->file);
     const auto& entries = listing->hdus;
-    const auto e = std::find_if(entries.begin(), entries.end(), [hdu](const io::ImageFileEntry& x) { return x.index == hdu; });
+    const auto e = std::find_if(entries.begin(), entries.end(),
+                                [hdu](const io::DataSourceEntry& x) { return x.index == hdu; });
     if (e == entries.end()) return;
     if (!e->hasImageData()) {
         // Its header (a group's attributes) instead; the target stays as it
         // is, and a table goes to the plugins (the Table panel shows it).
         if (imageView_->frame().empty()) imageView_->setEmptyText(noImageText(*e));
         try {
-            io::ImageFile* file = pluginFile();
+            io::DataSource* file = pluginFile();
             header_->setMetadata(file ? file->readHeader(hdu) : io::FileCache::shared().open(t->file)->readHeader(hdu));
             headerDock_->show();
             const QString what = e->extName.empty() ? tr("HDU %1").arg(hdu) : QString::fromStdString(e->extName);
@@ -913,7 +915,7 @@ void MainWindow::showHduInNewView(int hdu) {
     showInNewView(name);
 }
 
-QString MainWindow::noImageText(const io::ImageFileEntry& entry) {
+QString MainWindow::noImageText(const io::DataSourceEntry& entry) {
     const QString name = entry.extName.empty() ? tr("HDU %1").arg(entry.index) : QString::fromStdString(entry.extName);
     return entry.isTable() ? tr("%1 is a table, with no image").arg(name) : tr("%1 has no image").arg(name);
 }
@@ -934,7 +936,7 @@ void MainWindow::showFileWithoutImage() {
         // Its header. The entry known here may still be the image shown
         // before, which must not be opened again: fetchMirrorFile then tells.
         if (m->hdus && m->hdu)
-            for (const io::ImageFileEntry& e : m->hdus->hdus)
+            for (const io::DataSourceEntry& e : m->hdus->hdus)
                 if (e.index == *m->hdu && !e.hasImageData()) selectMirrorHdu(e.index);
         return;
     }
@@ -946,13 +948,13 @@ void MainWindow::showFileWithoutImage() {
     const QString name = QFileInfo(decoded(t->file)).fileName();
     setWindowTitle(tr("%1 (target from %2) — FVoyager").arg(QString::fromStdString(t->name), name));
     try {
-        if (io::ImageFile* file = pluginFile(); file && hdu >= 0) header_->setMetadata(file->readHeader(hdu));
+        if (io::DataSource* file = pluginFile(); file && hdu >= 0) header_->setMetadata(file->readHeader(hdu));
     } catch (const std::exception& e) {
         statusBar()->showMessage(QString::fromLocal8Bit(e.what()), 8000);
     }
     const auto listing = fileListing(t->file);
     const auto e = std::find_if(listing->hdus.begin(), listing->hdus.end(),
-                                [hdu](const io::ImageFileEntry& x) { return x.index == hdu; });
+                                [hdu](const io::DataSourceEntry& x) { return x.index == hdu; });
     if (e != listing->hdus.end()) {
         imageView_->setEmptyText(noImageText(*e));
         if (!e->isTable()) headerDock_->show();   // all there is to see of it
@@ -1110,11 +1112,11 @@ void MainWindow::openWholeExposure() {
 
 // --- instrument profiles --------------------------------------------------------
 
-const fv::Profile* MainWindow::profileFor(io::ImageFile& file) {
+const fv::Profile* MainWindow::profileFor(io::DataSource& file) {
     return fv::profileFor(loadContext({decoded(file.path())}), file);
 }
 
-io::ImageFile* MainWindow::profileFile(std::string* path) {
+io::DataSource* MainWindow::profileFile(std::string* path) {
     const remote::Target* t = shownFileTarget();
     if (!t) return nullptr;
     const auto slot = memorySlot(*t);
@@ -1122,7 +1124,7 @@ io::ImageFile* MainWindow::profileFile(std::string* path) {
     FileState& s = fileState(slot->path);
     if (!s.handle) {
         try {
-            s.handle = io::openImageFile(slot->path);
+            s.handle = io::openDataSource(slot->path);
         } catch (const std::exception&) {
             return nullptr;
         }
@@ -1135,7 +1137,7 @@ void MainWindow::fillProfileMenu() {
     profileMenu_->clear();
     auto* group = new QActionGroup(profileMenu_);
     std::string path;
-    io::ImageFile* file = profileFile(&path);
+    io::DataSource* file = profileFile(&path);
     // A file on a server: chosen for it there. Its server found the match.
     const Mirror* mirror = file ? nullptr : displayedFileMirror();
     if (mirror && (mirror->reopening || !mirror->profile)) mirror = nullptr;   // on its way, or not known
@@ -1303,7 +1305,7 @@ void MainWindow::setProfileValuesApplied(bool applied) {
 
 void MainWindow::saveSettingsAsProfile() {
     std::string path;
-    io::ImageFile* file = profileFile(&path);
+    io::DataSource* file = profileFile(&path);
     if (!file || imageView_->frame().empty()) return;
     const remote::Target* t = shownFileTarget();
     SaveProfileDialog::Input in;
@@ -1322,7 +1324,7 @@ void MainWindow::saveSettingsAsProfile() {
         } catch (const std::exception&) {
         }
     }
-    for (const io::ImageFileEntry& entry : file->hdus()) {
+    for (const io::DataSourceEntry& entry : file->hdus()) {
         if (!entry.hasImageData() || entry.axes.size() < 2) continue;
         in.hdus << tr("HDU %1  EXTNAME = %2  %3 × %4")
                        .arg(QString::number(entry.index),

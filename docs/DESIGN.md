@@ -120,12 +120,12 @@ API server can run headless (tests, batch processing, `fvoyager-server`).
   graph cache invalidation).
 
 ### Files
-- `io::ImageFile` is what the window opens: a path, a list of entries
-  (`ImageFileEntry`: FITS HDUs, or the arrays of other formats) and
+- `io::DataSource` is what the window opens: a path, a list of entries
+  (`DataSourceEntry`: FITS HDUs, or the arrays of other formats) and
   `readHeader` / `readImage` per entry. The HDU list, mosaics
   (`mosaicHdus`, `loadMosaic`) and the remote API's file requests
   (`list_hdus`, `read_header`, `open_file`) use only this interface.
-- `io::openImageFile` picks the reader from the file's magic bytes, not
+- `io::openDataSource` picks the reader from the file's magic bytes, not
   its extension: `NpyFile` for NumPy `.npy`, `Hdf5File` for the HDF5
   signature (at 0 or after a user block, so MATLAB v7.3 MAT-files too),
   else `FitsFile` (CFITSIO also handles gzip-compressed FITS, so it is the
@@ -151,7 +151,7 @@ API server can run headless (tests, batch processing, `fvoyager-server`).
 - `Hdf5File` (HDF5 C API) lists the root `/` (objectPath "."), every group
   and every dataset reachable by hard links as entries named by their
   paths, in tree order (sorted by path parts: a group before what it
-  holds, siblings by name) with `ImageFileEntry::parent` linking each to its
+  holds, siblings by name) with `DataSourceEntry::parent` linking each to its
   group (2026-12-24; before, only datasets were entries). Groups are
   `Other` entries of kind "group" ("struct" for MATLAB structs) whose
   header is their attributes; numeric datasets are images (any integer or
@@ -178,7 +178,7 @@ API server can run headless (tests, batch processing, `fvoyager-server`).
   entry shows its header, for a file opened here and for a server's
   (`read_header`, in the background). Entries are numbered in tree
   order, so numbers follow the list; names are the stable handle:
-  `ImageFile::findHdu` (exact, then ignoring case; the first of several),
+  `DataSource::findHdu` (exact, then ignoring case; the first of several),
   `open_file(hdu_name=…)`, `read_header` (`ReadHeaderRequest`: path, an
   index or a name; entry 0 by default; reply `HeaderReply`), and the
   window's records key an entry by its name when it is unique in the file
@@ -198,8 +198,8 @@ API server can run headless (tests, batch processing, `fvoyager-server`).
   Table plugin and Python.
 - Entries that are tables have `tableRows`/`tableColumns` set
   (`isTable()`), listed with their size in the HDU list and no longer
-  greyed out; `ImageFile::openTable(entry)` opens one. Readers outlive the
-  `ImageFile`: FITS readers open their own CFITSIO handle; HDF5 readers
+  greyed out; `DataSource::openTable(entry)` opens one. Readers outlive the
+  `DataSource`: FITS readers open their own CFITSIO handle; HDF5 readers
   share the file's handle (refcounted), not a second `H5Fopen` — HDF5
   shares an open dataset's state between handles of one file, so closing
   the handle that opened it first left variable-length reads through the
@@ -387,7 +387,7 @@ picked and Open Whole Exposure use the same loader (Instrument profiles,
 the frame shown as a `.fvmosaic` file: JSON, one object per layer with its
 source, placement, crop and what a profile said of it
 (`io::MosaicDefinition`, `fv/core/io/MosaicFile.h`; keys in the manual).
-- *It is an image file.* `io::MosaicFile` is an `ImageFile` whose entries are
+- *It is a data source.* `io::MosaicFile` is a `DataSource` whose entries are
   the layers, read from their files through `FileCache`. So opening, the HDU
   list, Ctrl+M, reading in parts, the view memory, Python's `open_file()` and
   `fvoyager-server` needed next to nothing of their own.
@@ -403,7 +403,7 @@ source, placement, crop and what a profile said of it
   (`MainWindow::saveMosaic`).
 - *Layers of a layer.* A saved mosaic cannot name another; saving one that was
   opened from a `.fvmosaic` refers to the images' own files.
-- *Changes on disk.* `ImageFile::otherFiles()` tells `FileCache` which files
+- *Changes on disk.* `DataSource::otherFiles()` tells `FileCache` which files
   to check besides the one opened.
 - *On a server* every file it names has to be inside the roots, checked
   before any of them is opened (`TargetStore::resolveFile`).
@@ -1979,7 +1979,7 @@ to the image it was drawn on.
 1. **Every opened file a target** (§8, Files as targets). With views,
    the window's one special open file stops making sense: two views
    could not each show a file. So it goes first: File ▸ Open makes (or
-   replaces) a target that holds its `ImageFile`s; the HDU list, tables,
+   replaces) a target that holds its `DataSource`s; the HDU list, tables,
    header-only entries, Python names and per-file memory belong to the
    target; *Add to Targets* becomes *Duplicate*. A big change to
    `MainWindow`, but the targets-from-files work (Ctrl+M, HDU list, Open
@@ -2009,7 +2009,7 @@ to the image it was drawn on.
   - Per file path (a mosaic's first file) `FileState` holds the entry
     records ("hdu:N", "entry:EXTNAME" when unique, "mosaic"), plugins'
     memory, the profile chosen by hand, the untrimmed flag and a lazily
-    opened `ImageFile` for plugins and profiles. It is loaded from
+    opened `DataSource` for plugins and profiles. It is loaded from
     `ViewMemory` on first use and saved as entries are left
     (`rememberEntry`, skipping untouched records) and on quit
     (`rememberAll`). Switching entries of a file target
@@ -2242,7 +2242,7 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   `cursorMoved`), and places to add things: `addDock` (listed in View ▸ Panels,
   tabbed with the ROIs dock at the bottom or the HDU dock on the left), `addToolAction` (Tools menu and
   toolbar), `addCanvasTool`, `addRemoteMethod`. The shown target's file and the
-  entry picked in its HDU list: `file()` (an `io::ImageFile`; null when the
+  entry picked in its HDU list: `file()` (a `io::DataSource`; null when the
   target did not come from a file here), `selectedEntry()`, with `fileChanged` and
   `entrySelected(entry)` (emitted for every pick, images and tables).
 - **Targets from plugins:** `showTarget(ShowCommand)`, `setTargetDisplay`,
@@ -4386,7 +4386,7 @@ or network disks and whole exposures of many files add to that.
 
 Steps:
 1. **`io::FileCache`** (written): a process-wide set of open
-   `ImageFile`s, keyed by path, reopened when the size or modification
+   `DataSource`s, keyed by path, reopened when the size or modification
    time changes, least recently used closed beyond 16 files or about
    1 GiB held decompressed (`estimatedBytes`: a gzipped FITS file's HDU
    sizes; other files read from disk as asked and count 0). Readers of
@@ -4446,7 +4446,7 @@ Steps:
    type) is placed from its headers first, shown at once with its
    outlines and header sections, and drawn layer by layer as the pixels
    arrive. As written: `fv::io::planMosaic` lays the layers out from
-   their headers and listed sizes (`ImageFileEntry::axes`, which must be
+   their headers and listed sizes (`DataSourceEntry::axes`, which must be
    the size a read gives) with placeholder `fv::PendingPixels` (a `RemotePixels` of the
    planned size and header, whose tile source has no tiles; `Layer::pending()`),
    and `fv::io::readPlannedLayers` reads them, one thread per file (up to
@@ -4503,7 +4503,7 @@ Steps:
    every pixel read whole up to that limit and are refused beyond it;
    the overview is a quick strided sample first, exact averages after;
    the viewer first, `fvoyager-server` as the next step. As written:
-   - `ImageFile::canReadRegion` / `readRegion(hdu, plane, x0, y0, w, h,
+   - `DataSource::canReadRegion` / `readRegion(hdu, plane, x0, y0, w, h,
      step, float*)`: a rectangle of one plane as float, every `step`-th
      pixel, blanks and non-finite values as NaN. FITS through
      `fits_read_subset` (not for files cfitsio unpacks whole: gzip,
@@ -5556,16 +5556,14 @@ Steps:
   service above, and perhaps file formats, as a plugin that is built and
   installed only where it is wanted, so that its libraries burden nobody
   else. What is there: every format is already read through one interface
-  (`io::ImageFile`), blocks from elsewhere through another
-  (`RemotePixels`), and one function (`openImageFile`) picks the reader. A
+  (`io::DataSource`), blocks from elsewhere through another
+  (`RemotePixels`), and one function (`openDataSource`) picks the reader. A
   registry in its place is the small part. The design is in
   `docs/notes/format-plugins-design.md`. Decided
   2026-12-30: a plugin may not replace a built-in reader; Zarr is a plugin,
   in every full package, and also reads stores over SSH (SFTP), with nothing
-  installed on the other side; files and services share that one interface, and
-  `io::ImageFile` is renamed `io::DataSource` before the registry is
-  written (`ImageFileEntry` to `DataSourceEntry`, `openImageFile` to
-  `openDataSource`). Until then this document uses today's names. To settle:
+  installed on the other side; files and services share that one interface,
+  `io::DataSource` (called `ImageFile` until then). To settle:
   - *Sources go in the core, not the window.* Plugins today are Qt Widgets
     code in `fvui`, but `fvoyager-server` needs the same formats and has no
     GUI. So a source plugin would link `fvcore` only, and anything with a
@@ -5589,7 +5587,7 @@ Steps:
   - *A shared HTTP layer in the core* (byte ranges, sign-in, a cache), so
     that Tiled, HTTPS/S3 and archives do not each bring their own.
   - *No format is special.* Mosaics and headers do not depend on FITS:
-    `loadMosaic` takes any `ImageFile`, and headers are `Metadata` for
+    `loadMosaic` takes any `DataSource`, and headers are `Metadata` for
     every format. DETSEC, BIASSEC and the WCS keywords are conventions
     read from `Metadata`, so an HDF5 file with those attributes gets them
     too. What is left of FITS outside its reader: CFITSIO's version and
@@ -5613,7 +5611,7 @@ Steps:
     saved as FITS or HDF5. Data can only be saved as CSV now, by the
     histogram, its fits and the Table plugin, each with code of its own.
     What that asks of the interface now:
-    - A writer beside the reader (`ImageFile` stays read-only), which a
+    - A writer beside the reader (`DataSource` stays read-only), which a
       format registers if it has one, saying what it can hold: images of
       which pixel types, tables, several entries, metadata. Export dialogs
       list what the installed formats offer for the data at hand. CSV

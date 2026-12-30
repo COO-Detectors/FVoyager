@@ -2,7 +2,7 @@
 // Images read in parts from disk (docs/DESIGN.md, milestone 7, step 4): an
 // image larger than a share of the machine's memory becomes a layer whose
 // pixels stay in its file. The canvas reads the tiles it shows (cfitsio
-// subsets, HDF5 hyperslabs; ImageFile::readRegion); zoomed out, a strided
+// subsets, HDF5 hyperslabs; DataSource::readRegion); zoomed out, a strided
 // sample comes first and exact averages of the finer levels follow.
 // Histograms, profiles, cut-outs and ROI statistics read the part they
 // need; reading the whole image is refused above a limit.
@@ -14,7 +14,7 @@
 #include "fv/core/Pyramid.h"
 #include "fv/core/TileSource.h"
 #include "fv/core/export.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 
 #include <cstddef>
 #include <map>
@@ -46,20 +46,20 @@ struct FV_CORE_EXPORT ReadLimits {
 };
 
 /// Bytes an image entry takes in memory in its own type (all planes).
-FV_CORE_EXPORT std::size_t imageBytes(const ImageFileEntry& entry);
+FV_CORE_EXPORT std::size_t imageBytes(const DataSourceEntry& entry);
 /// "1.6 GB": bytes for messages.
 FV_CORE_EXPORT std::string formatBytes(std::size_t bytes);
 
 /// Whether entry `hdu` of `file` is to be read in parts: larger than
 /// ReadLimits::partsAbove() and readable in parts (canReadRegion).
-FV_CORE_EXPORT bool readsInParts(const ImageFile& file, int hdu);
+FV_CORE_EXPORT bool readsInParts(const DataSource& file, int hdu);
 
 /// One image entry of a file, read in parts: a Layer::remote.
 class FV_CORE_EXPORT FilePixels final : public RemotePixels {
 public:
     ~FilePixels() override;
     /// Reads the entry's header and size. Throws what the file throws.
-    static std::shared_ptr<FilePixels> open(ImageFile& file, int hdu);
+    static std::shared_ptr<FilePixels> open(DataSource& file, int hdu);
 
     /// The same image with its values corrected by `values`, wherever they
     /// are read (float32 then, and header() of the expression). The file's
@@ -85,14 +85,14 @@ public:
     dip::DataType dataType() const { return type_; }
 
     /// readRegion() of its entry in `file`, corrected.
-    void read(ImageFile& file, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w, std::size_t h,
+    void read(DataSource& file, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w, std::size_t h,
               std::size_t step, float* out) const;
 
     /// Pixels `rect` (clipped to the image) of `plane`, as a float32 image
     /// with NaN for no data. Throws std::runtime_error when larger than
     /// ReadLimits::wholeLimit().
     std::shared_ptr<ImageDocument> readCutout(const PixelRect& rect, std::size_t plane) const;
-    /// The whole image in its own type, as ImageFile::readImage gives it.
+    /// The whole image in its own type, as DataSource::readImage gives it.
     /// Throws std::runtime_error when larger than ReadLimits::wholeLimit().
     std::shared_ptr<ImageDocument> readWhole() const;
 
