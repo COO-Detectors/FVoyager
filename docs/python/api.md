@@ -61,6 +61,7 @@ fit together.
 .. autoclass:: fvoyager.Region
 .. autoclass:: fvoyager.Roi
 .. autoclass:: fvoyager.RoiStats
+.. autoclass:: fvoyager.ImageMoments
 .. autoclass:: fvoyager.CutLine
 ```
 

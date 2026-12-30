@@ -6,7 +6,9 @@
 #include "Statistics.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace fv {
@@ -78,6 +80,96 @@ PixelRect layerPixelsInside(const Layer& layer, const Region& rect) {
     return inside.intersected(layer.shownPixels());
 }
 
+double ImageMoments::major() const {
+    return std::sqrt((xx + yy) / 2.0 + std::hypot((xx - yy) / 2.0, xy));
+}
+
+double ImageMoments::minor() const {
+    // Rounding can take a line's width just below 0.
+    const double v = (xx + yy) / 2.0 - std::hypot((xx - yy) / 2.0, xy);
+    return std::isnan(v) ? v : std::sqrt(std::max(v, 0.0));
+}
+
+double ImageMoments::ellipticity() const {
+    return major() > 0.0 ? 1.0 - minor() / major() : kNaN;
+}
+
+double ImageMoments::angle() const {
+    if (!(std::hypot(xx - yy, 2.0 * xy) > 1e-9 * (xx + yy))) return kNaN;   // NaN too
+    const double degrees = std::atan2(2.0 * xy, xx - yy) / 2.0 * 180.0 / std::numbers::pi;
+    return degrees <= -90.0 ? 90.0 : degrees;
+}
+
+namespace {
+
+ImageMoments imageMoments(const Frame& frame, const Region& roi, std::size_t plane) {
+    // Calls fn(layer, layer pixel, value) for each valid pixel that `wanted`
+    // takes by its place: asked first, as reading the value costs more.
+    const auto each = [&](auto&& wanted, auto&& fn) {
+        for (const Layer& layer : frame.layers()) {
+            if (!layer.visible || !layer.document || plane >= layer.document->planeCount()) continue;
+            const PlaneView view = planeView(*layer.document, plane);
+            forEachPixelInside(layer, roi, [&](long long x, long long y) {
+                if (!wanted(layer, x, y)) return;
+                if (const auto v = sampleAt(view, static_cast<std::size_t>(x), static_cast<std::size_t>(y));
+                    v && std::isfinite(*v))
+                    fn(layer, x, y, *v);
+            });
+        }
+    };
+    // The ROI's edge: a neighbour (in the layer) is outside it. An edge cut off by
+    // the image's own does not count, unless there is no other.
+    constexpr std::array<std::pair<int, int>, 4> kNeighbours{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+    std::vector<double> edge;
+    const bool rectangle = roi.isAxisRectangle();
+    const auto onEdge = [&](const Layer& layer, long long x, long long y) {
+        for (const auto& [dx, dy] : kNeighbours) {
+            const auto [fx, fy] = layer.toFrame.apply(static_cast<double>(x + dx), static_cast<double>(y + dy));
+            const bool inside = rectangle ? fx > roi.xMin && fx < roi.xMax && fy > roi.yMin && fy < roi.yMax
+                                          : roi.contains(fx, fy);
+            if (!inside) return true;
+        }
+        return false;
+    };
+    const auto everywhere = [](const Layer&, long long, long long) { return true; };
+    const auto keep = [&](const Layer&, long long, long long, double v) { edge.push_back(v); };
+    each(onEdge, keep);
+    ImageMoments m;
+    if (edge.empty()) each(everywhere, keep);
+    if (edge.empty()) return m;
+    m.background = detail::medianInPlace(edge.begin(), edge.end());
+    for (double& v : edge) v = std::abs(v - m.background);
+    m.noise = detail::medianInPlace(edge.begin(), edge.end()) * RoiStats::kMadToSigma;
+
+    // About the ROI's centre: stable far from the origin.
+    const double cx = (roi.xMin + roi.xMax) / 2.0, cy = (roi.yMin + roi.yMax) / 2.0;
+    double sum = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, syy = 0.0, sxy = 0.0;
+    each(everywhere, [&](const Layer& layer, long long x, long long y, double v) {
+        const double w = v - m.background;
+        if (!(w > ImageMoments::kThreshold * m.noise)) return;
+        const auto [fx, fy] = layer.toFrame.apply(static_cast<double>(x), static_cast<double>(y));
+        const double dx = fx - cx, dy = fy - cy;
+        ++m.count;
+        sum += w;
+        sx += w * dx;
+        sy += w * dy;
+        sxx += w * dx * dx;
+        syy += w * dy * dy;
+        sxy += w * dx * dy;
+    });
+    if (m.count == 0) return m;
+    const double mx = sx / sum, my = sy / sum;
+    m.flux = sum;
+    m.x = cx + mx;
+    m.y = cy + my;
+    m.xx = std::max(0.0, sxx / sum - mx * mx);
+    m.yy = std::max(0.0, syy / sum - my * my);
+    m.xy = sxy / sum - mx * my;
+    return m;
+}
+
+} // namespace
+
 RoiStats roiStats(const Frame& frame, const Region& roi, std::size_t plane) {
     if (const std::shared_ptr<FrameServer> server = frameServer(frame)) return server->stats(frame, roi, plane);
     RoiStats stats;
@@ -135,6 +227,7 @@ RoiStats roiStats(const Frame& frame, const Region& roi, std::size_t plane) {
     }
     stats.min = lo;
     stats.max = hi;
+    stats.moments = imageMoments(frame, roi, plane);
     return stats;
 }
 

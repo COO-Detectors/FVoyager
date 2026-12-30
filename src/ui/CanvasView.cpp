@@ -154,6 +154,8 @@ void CanvasView::setLayers(const std::vector<CanvasLayer>& layers, bool resetVie
         item->setPlacement(layers[i].toFrame, layers[i].clip);
         item->setVisible(layers[i].visible);
     }
+    given_ = layers;
+    for (CanvasLayer& l : given_) l.standIn.reset();
 
     placeholder_->setVisible(layers.empty());   // stays attached: the plot deletes it
     if (resetView) {

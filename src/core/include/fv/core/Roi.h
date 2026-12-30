@@ -69,6 +69,38 @@ void forEachPixelInside(const Layer& layer, const Region& roi, F&& fn) {
         }
 }
 
+/// Where the light in an ROI is and how it is spread: the moments of the
+/// pixels that stand out from its background, e.g. of a star or a spot.
+///
+/// The background and its noise are the median and the scaled MAD of the ROI's
+/// outermost pixels, so the ROI should be drawn around the source with some
+/// background at its edge. Pixels more than kThreshold times the noise above
+/// the background count, each weighted by its height above the background;
+/// NaN if there are none. The faint outskirts are cut off, so the widths of a
+/// faint source come out somewhat small. Positions are frame coordinates.
+struct ImageMoments {
+    static constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+    static constexpr double kThreshold = 3.0;
+    double background = kNaN;   ///< median of the edge pixels
+    double noise = kNaN;        ///< their MAD x RoiStats::kMadToSigma
+    std::size_t count = 0;      ///< pixels above the threshold
+    double flux = kNaN;         ///< their sum above the background
+    double x = kNaN;            ///< centroid
+    double y = kNaN;
+    double xx = kNaN;           ///< second central moments
+    double yy = kNaN;
+    double xy = kNaN;
+
+    /// Standard deviation along the longest axis, and across it.
+    FV_CORE_EXPORT double major() const;
+    FV_CORE_EXPORT double minor() const;
+    /// 1 - minor / major: 0 for a round source.
+    FV_CORE_EXPORT double ellipticity() const;
+    /// The longest axis, in degrees from x towards y, in (-90, 90]; NaN if
+    /// the source is round.
+    FV_CORE_EXPORT double angle() const;
+};
+
 /// Statistics of an ROI's pixels on one plane, over the visible layers.
 struct RoiStats {
     static constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
@@ -84,6 +116,7 @@ struct RoiStats {
     double kurtosis = kNaN;   ///< excess kurtosis, m4 / m2² − 3 (0 for a Gaussian); NaN if all are equal
     double min = kNaN;
     double max = kNaN;
+    ImageMoments moments;
 
     /// 1 / Φ⁻¹(3/4): the MAD of Gaussian noise times this is its σ.
     static constexpr double kMadToSigma = 1.482602218505602;

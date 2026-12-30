@@ -152,6 +152,16 @@ void toPb(const RoiStats& s, fvpb::RoiStats* out) {
     out->set_kurtosis(s.kurtosis);
     out->set_min(s.min);
     out->set_max(s.max);
+    fvpb::ImageMoments* m = out->mutable_moments();
+    m->set_background(s.moments.background);
+    m->set_noise(s.moments.noise);
+    m->set_count(s.moments.count);
+    m->set_flux(s.moments.flux);
+    m->set_x(s.moments.x);
+    m->set_y(s.moments.y);
+    m->set_xx(s.moments.xx);
+    m->set_yy(s.moments.yy);
+    m->set_xy(s.moments.xy);
 }
 
 RoiStats fromPb(const fvpb::RoiStats& in) {
@@ -168,6 +178,11 @@ RoiStats fromPb(const fvpb::RoiStats& in) {
     if (in.has_kurtosis()) s.kurtosis = in.kurtosis();
     s.min = in.min();
     s.max = in.max();
+    if (in.has_moments()) {
+        const fvpb::ImageMoments& m = in.moments();
+        s.moments = {m.background(), m.noise(), static_cast<std::size_t>(m.count()), m.flux(), m.x(), m.y(),
+                     m.xx(), m.yy(), m.xy()};
+    }
     return s;
 }
 

@@ -17,6 +17,7 @@
 #include "fv/ui/LayerPanel.h"
 #include "fv/ui/MetadataTable.h"
 #include "fv/ui/RegionList.h"
+#include "fv/ui/OverviewPanel.h"
 #include "fv/ui/RoiPanel.h"
 #include "fv/ui/plugin/PluginHost.h"
 
@@ -220,6 +221,7 @@ void MainWindow::viewSwitched(ViewPane* previous, ViewPane* current) {
     }
     // And take the new one's out.
     imageView_ = current->imageView();
+    overviewPanel_->setView(imageView_);
     ViewState next;
     if (const auto it = viewStates_.find(current); it != viewStates_.end()) {
         next = std::move(it->second);
@@ -342,12 +344,14 @@ void MainWindow::createWindowMenu() {
     QMenu* window = menuBar()->addMenu(tr("&Window"));
     window->setToolTipsVisible(true);
     QAction* add = window->addAction(tr("&New View"), this, [this] { newView(/*copy=*/true); });
+    add->setObjectName(QStringLiteral("window.newView"));
     add->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
     add->setToolTip(tr("Another view of what the current one shows (a target), beside it or in a tab"));
     QAction* close = window->addAction(tr("&Close View"), this, [this] { closeView(viewArea_->current()); });
+    close->setObjectName(QStringLiteral("window.closeView"));
     close->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_W));
     close->setToolTip(tr("Close the current view; what it shows stays in the Targets panel"));
-    window->addAction(tr("&Rename View…"), this, [this] {
+    QAction* rename = window->addAction(tr("&Rename View…"), this, [this] {
         ViewPane* pane = viewArea_->current();
         bool ok = false;
         const QString name = QInputDialog::getText(this, tr("Rename View"), tr("Name:"), QLineEdit::Normal,
@@ -357,14 +361,17 @@ void MainWindow::createWindowMenu() {
             statusBar()->showMessage(tr("A view called %1 exists already.").arg(name.trimmed()), 5000);
         updateTargetList();
     });
+    rename->setObjectName(QStringLiteral("window.renameView"));
     window->addSeparator();
     QAction* nextView = window->addAction(tr("Ne&xt View"), this, [this] {
         viewArea_->setCurrent(viewArea_->neighbour(viewArea_->current(), +1));
     });
+    nextView->setObjectName(QStringLiteral("window.nextView"));
     nextView->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab));
     QAction* previousView = window->addAction(tr("Pre&vious View"), this, [this] {
         viewArea_->setCurrent(viewArea_->neighbour(viewArea_->current(), -1));
     });
+    previousView->setObjectName(QStringLiteral("window.previousView"));
     previousView->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab));
     QAction* detach = window->addAction(tr("&Detach View"), this, [this] {
         ViewPane* pane = viewArea_->current();
@@ -377,6 +384,7 @@ void MainWindow::createWindowMenu() {
         }
         viewArea_->setDetached(pane, !pane->detached());
     });
+    detach->setObjectName(QStringLiteral("window.detachView"));
     detach->setToolTip(tr("Move the current view into a window of its own, or put it back"));
     connect(window, &QMenu::aboutToShow, this, [this, detach, close] {
         detach->setText(viewArea_->current()->detached() ? tr("&Attach View") : tr("&Detach View"));
@@ -397,6 +405,8 @@ void MainWindow::createWindowMenu() {
         a->setCheckable(true);
         a->setToolTip(arrangement == ViewArea::Arrangement::Tiled ? tr("Every view at once, side by side")
                                                                   : tr("One view at a time, with a tab for each"));
+        a->setObjectName(arrangement == ViewArea::Arrangement::Tiled ? QStringLiteral("window.tiled")
+                                                                     : QStringLiteral("window.tabs"));
         arrangeGroup->addAction(a);
         const auto mode = arrangement;
         if ((mode == ViewArea::Arrangement::Tabs) == savedTabs) {
@@ -419,6 +429,9 @@ void MainWindow::createWindowMenu() {
         QAction* a = arrange->addAction(text);
         a->setCheckable(true);
         a->setToolTip(tr("How Tiled places the views"));
+        a->setObjectName(tiling == ViewArea::Tiling::Grid  ? QStringLiteral("window.tileGrid")
+                         : tiling == ViewArea::Tiling::Row ? QStringLiteral("window.tileRow")
+                                                           : QStringLiteral("window.tileColumn"));
         tilingGroup->addAction(a);
         const auto mode = tiling;
         if (static_cast<int>(mode) == savedTiling) {
@@ -431,7 +444,9 @@ void MainWindow::createWindowMenu() {
         });
     }
     arrange->addSeparator();
-    arrange->addAction(tr("&Even Out"), viewArea_, &ViewArea::evenOut)->setToolTip(tr("Tiled: every view the same size again"));
+    QAction* even = arrange->addAction(tr("&Even Out"), viewArea_, &ViewArea::evenOut);
+    even->setObjectName(QStringLiteral("window.evenOut"));
+    even->setToolTip(tr("Tiled: every view the same size again"));
     connect(arrange, &QMenu::aboutToShow, this, [this, arrangeGroup, tilingGroup] {
         // Python may have changed them.
         arrangeGroup->actions().at(static_cast<int>(viewArea_->arrangement()))->setChecked(true);
@@ -448,6 +463,7 @@ void MainWindow::createWindowMenu() {
     QMenu* blink = window->addMenu(tr("&Blink"));
     blink->setToolTipsVisible(true);
     blinkAction_ = blink->addAction(tr("&Blink Views"));
+    blinkAction_->setObjectName(QStringLiteral("window.blink"));
     blinkAction_->setCheckable(true);
     blinkAction_->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B));
     blinkAction_->setToolTip(tr("Show the views in the main window one after another, on a timer; any key or "
@@ -481,6 +497,7 @@ void MainWindow::createWindowMenu() {
     std::vector<std::pair<std::string, QAction*>> panActions;
     for (const auto& [key, text] : pans) {
         QAction* a = pan->addAction(text);
+        a->setObjectName(QStringLiteral("window.lockPan.") + (key.empty() ? QStringLiteral("off") : QString::fromStdString(key)));
         a->setCheckable(true);
         panGroup->addAction(a);
         panActions.emplace_back(key, a);
@@ -492,20 +509,22 @@ void MainWindow::createWindowMenu() {
     }
     struct Flag {
         bool remote::ViewLocks::*member;
+        const char* name;
         QString text;
         QString tip;
     };
     const Flag flags[] = {
-        {&remote::ViewLocks::crosshair, tr("&Crosshair"), tr("Mark the cursor's place in every other view")},
-        {&remote::ViewLocks::levels, tr("&Levels"), tr("Every view gets the current one's levels")},
-        {&remote::ViewLocks::colors, tr("C&olours"), tr("Every view gets the current one's colour map, stretch and contrast/bias")},
-        {&remote::ViewLocks::plane, tr("Cube P&lane"), tr("Every view shows the current one's cube plane")},
-        {&remote::ViewLocks::sameTarget, tr("Same &Target: Levels and Colours"),
+        {&remote::ViewLocks::crosshair, "crosshair", tr("&Crosshair"), tr("Mark the cursor's place in every other view")},
+        {&remote::ViewLocks::levels, "levels", tr("&Levels"), tr("Every view gets the current one's levels")},
+        {&remote::ViewLocks::colors, "colors", tr("C&olours"), tr("Every view gets the current one's colour map, stretch and contrast/bias")},
+        {&remote::ViewLocks::plane, "plane", tr("Cube P&lane"), tr("Every view shows the current one's cube plane")},
+        {&remote::ViewLocks::sameTarget, "sameTarget", tr("Same &Target: Levels and Colours"),
          tr("Views showing the same target share its levels, colour map, stretch and contrast/bias; off: each "
             "view of it keeps its own")}};
     std::vector<std::pair<bool remote::ViewLocks::*, QAction*>> flagActions;
     for (const Flag& f : flags) {
         QAction* a = lock->addAction(f.text);
+        a->setObjectName(QStringLiteral("window.lock.") + QLatin1String(f.name));
         a->setCheckable(true);
         a->setToolTip(f.tip);
         flagActions.emplace_back(f.member, a);

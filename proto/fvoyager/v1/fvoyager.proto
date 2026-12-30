@@ -907,6 +907,21 @@ message DataReply {
 
 message Ack {}
 
+// Moments: of the pixels standing out from the ROI's background, the median
+// of its edge pixels (fv::ImageMoments); absent from older servers, and all
+// but background, noise and count NaN when none do. Frame coordinates.
+message ImageMoments {
+  double background = 1;
+  double noise = 2;
+  uint64 count = 3;
+  double flux = 4;
+  double x = 5;   // centroid
+  double y = 6;
+  double xx = 7;  // second central moments
+  double yy = 8;
+  double xy = 9;
+}
+
 // Statistics of the valid pixels (not NaN/Inf/BLANK) inside an ROI on one
 // plane; NaN when count is 0. stddev is the population standard deviation;
 // mad the median absolute deviation from the median (unscaled); skewness
@@ -924,6 +939,7 @@ message RoiStats {
   double mad = 9;
   optional double skewness = 10;
   optional double kurtosis = 11;
+  ImageMoments moments = 12;
 }
 
 message Reply {

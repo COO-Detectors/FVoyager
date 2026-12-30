@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SettingsDialog.h"
+#include "Shortcuts.h"
 
 #include "fv/ui/plugin/PluginHost.h"
 #include "fv/core/Display.h"
@@ -62,6 +63,7 @@ class HduList;
 class ImageView;
 class LayerPanel;
 class MetadataTable;
+class OverviewPanel;
 enum class PanelGroup;
 class PluginManager;
 struct PluginInfo;
@@ -156,6 +158,8 @@ private:
     /// Lists a panel's show/hide entry in View ▸ Panels, under its group.
     void addPanelEntry(QAction* toggle, ui::PanelGroup group);
     void showSettings();
+    void setupShortcuts();
+    void showShortcuts();
     /// The world coordinates' source and notes: pixel readout tooltip and,
     /// when there is something to say, the status bar.
     void showWorldStatus();
@@ -622,6 +626,8 @@ private:
     QLabel* pixelInfo_ = nullptr;
     QLabel* valuesInfo_ = nullptr;   // the profile's expression, applied or not
     ui::HduList* hduList_ = nullptr;
+    ui::OverviewPanel* overviewPanel_ = nullptr;
+    QDockWidget* overviewDock_ = nullptr;
     QDockWidget* hduDock_ = nullptr;
     ui::RegionList* regionList_ = nullptr;
     QDockWidget* regionDock_ = nullptr;
@@ -638,6 +644,7 @@ private:
     QAction* boxLevelsAction_ = nullptr;   // the canvas's one-shot levels from a box (Tools menu)
     QAction* boxZoomAction_ = nullptr;   // the canvas's one-shot box zoom (status bar, Tools menu)
     QMenu* toolsMenu_ = nullptr;
+    Shortcuts shortcuts_;
     QToolBar* toolsBar_ = nullptr;
     QMenu* panelsMenu_ = nullptr;                     // View ▸ Panels
     std::vector<QAction*> panelSections_;             // its group titles, by PanelGroup
