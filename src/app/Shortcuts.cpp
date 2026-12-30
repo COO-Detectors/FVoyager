@@ -340,8 +340,12 @@ void ShortcutsDialog::filter(const QString& text) {
         bool any = false;
         for (int i = 0; i < menu->childCount(); ++i) {
             QTreeWidgetItem* item = menu->child(i);
+            // The keys also as they are typed out: macOS shows Ctrl+0 as a symbol, ⌘0.
+            const QString typed = QKeySequence::fromString(item->text(1), QKeySequence::NativeText)
+                                      .toString(QKeySequence::PortableText);
             const bool match = all || item->text(0).contains(text, Qt::CaseInsensitive) ||
-                               item->text(1).contains(text, Qt::CaseInsensitive);
+                               item->text(1).contains(text, Qt::CaseInsensitive) ||
+                               typed.contains(text, Qt::CaseInsensitive);
             item->setHidden(!match);
             any = any || match;
         }
