@@ -580,7 +580,7 @@ void putNumber(char* at, const std::string& type, const ColumnBlock& block, std:
 
 void putText(char* at, const std::string& utf8, TextAs as) {
     if (as == TextAs::Utf8) {
-        std::memcpy(at, utf8.data(), utf8.size());
+        std::copy(utf8.begin(), utf8.end(), at);   // no final zero: the field is of fixed width, zeros already
         return;
     }
     for (const char32_t c : QString::fromUtf8(utf8.data(), static_cast<qsizetype>(utf8.size())).toStdU32String()) {
