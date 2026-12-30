@@ -6,11 +6,13 @@
 #include "fv/core/Frame.h"
 #include "fv/core/Geometry.h"
 #include "fv/core/Region.h"
+#include "fv/core/Table.h"
 #include "fv/core/export.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -124,5 +126,9 @@ struct RoiStats {
 
 /// Pixels of layers without plane `plane` are skipped.
 FV_CORE_EXPORT RoiStats roiStats(const Frame& frame, const Region& roi, std::size_t plane = 0);
+
+/// ROIs and their statistics as a table, a row for each, to export:
+/// `stats[i]` belongs to `rois[i]`.
+FV_CORE_EXPORT std::shared_ptr<MemoryTable> roiTable(const std::vector<Region>& rois, const std::vector<RoiStats>& stats);
 
 } // namespace fv

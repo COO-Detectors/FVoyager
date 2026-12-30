@@ -4225,7 +4225,7 @@ For 0.1 (each is described in §12 unless another section is named):
   (images written, 2026-12-30); reading Zarr (a plugin that is not built by
   default), from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
-- *Viewer:* exporting data from every panel through one dialog; editing
+- *Viewer:* exporting data from every panel through one dialog (written, 2026-12-30); editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
   image moments (written, 2026-12-29); pixel values
   written on the image when zoomed in far (added and written 2026-12-29); ROIs
@@ -5143,6 +5143,25 @@ Steps:
     annotation (styling, callouts, figure layout) is left to external tools
     working on an exported image.
 
+    The dialog, as written (2026-12-30):
+    - `io::writeTables()` (`io/TableWriter.h`) writes any `TableReader`s as
+      CSV, TSV, ECSV, FITS binary tables, HDF5 (one compound dataset per table) or
+      `.npy`, a few rows at a time, to a temporary file that then replaces
+      the old one. `tableText()` gives the same text for *Copy*.
+    - `PluginHost::addExports()` offers tables under a heading;
+      `openExport()` opens the dialog with some of them ticked. The app
+      (`ExportDataDialog`) asks for columns and format. Panels write no
+      files themselves.
+    - ROI statistics are offered by the window (`roiTable()`).
+    - The fits' CSV used to hold two tables, the results and the points or
+      bins; they are two tables to choose now, together only in FITS and
+      HDF5. The histogram's `#` lines are notes: optional in CSV and TSV,
+      header records or attributes elsewhere.
+    - Tests: `core.table_writer`, `ui.export_dialog`, and what each panel
+      offers in the panels' tests.
+    - Not yet: from Python (which can read the same data as arrays), and
+      tables of files on a server.
+
     Decided (2026-12-23), for ds9 `.reg`: every ds9 shape (box with
     rotation, circle, ellipse, polygon, point, line, text, vector), in
     stages; ROI statistics and trimming stay rectangles, the other shapes
@@ -5202,7 +5221,7 @@ Steps:
       a turned image, round trips; with wcslib, a TAN header in both
       parities and its round trips) and `test_region_files`.
     - Not yet: drawing annotation shapes in the viewer (only ROIs are
-      drawn: rectangles, circles and ellipses); CRTF and astropy-regions files; the shared data-export dialog.
+      drawn: rectangles, circles and ellipses); CRTF and astropy-regions files.
   - **Circular and elliptical ROIs (as written, 2026-12-24):** Region ▸ ROI Shape (also the arrow on the
     toolbar's Draw ROI button; remembered as `roi/shape`) picks rectangle,
     circle or ellipse for the ROI tool. A circle is dragged from its

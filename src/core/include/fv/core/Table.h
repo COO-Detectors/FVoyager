@@ -115,6 +115,8 @@ public:
     /// rows one after another). `null` marks undefined values: empty, or one
     /// per value. Throws InvalidInput as above, or if they do not fit.
     void addColumn(TableColumn column, ColumnValues values, std::vector<bool> null = {});
+    /// Adds a column of numbers (as doubles) of which some rows have none.
+    void addNumbers(std::string name, const std::vector<std::optional<double>>& values, std::string unit = {});
 
     std::string title() const override { return title_; }
     const std::vector<TableColumn>& columns() const override { return columns_; }

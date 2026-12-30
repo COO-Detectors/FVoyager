@@ -5,6 +5,8 @@
 // targets made from it and remembered between runs.
 
 #include "MainWindow.h"
+
+#include "ExportDataDialog.h"
 #include "ViewArea.h"
 
 #include "RemoteController.h"
@@ -1104,10 +1106,7 @@ void MainWindow::saveMosaicAs() {
 
 int MainWindow::saveImageData(const QString& path, bool shownOnly) {
     if (savingData_) throw fv::InvalidInput("images are already being saved");
-    for (const remote::Target& t : remote_->store().all())
-        for (const QString& open : mosaicPaths(t))
-            if (samePath(open, path))
-                throw fv::InvalidInput(QFile::encodeName(path).toStdString() + " is open here; choose another name");
+    if (isOpenHere(path)) throw fv::InvalidInput(QFile::encodeName(path).toStdString() + " is open here; choose another name");
     const io::ImageFileContent content = io::imagesToWrite(imageView_->frame(), {.shownOnly = shownOnly});
     savingData_ = true;
     const auto done = qScopeGuard([this] { savingData_ = false; });
@@ -1133,6 +1132,23 @@ int MainWindow::saveImageData(const QString& path, bool shownOnly) {
     writer->wait();
     if (error) std::rethrow_exception(error);
     return static_cast<int>(content.images.size());
+}
+
+bool MainWindow::isOpenHere(const QString& path) {
+    for (const remote::Target& t : remote_->store().all())
+        for (const QString& open : mosaicPaths(t))
+            if (samePath(open, path)) return true;
+    return false;
+}
+
+void MainWindow::exportTables(QWidget* parent, const QString& id, const QStringList& keys) {
+    ExportDataDialog dialog(pluginHost_->exports(), id, keys, lastDirectory_, parent);
+    dialog.setRefusal([this](const QString& path) {
+        return isOpenHere(path) ? tr("%1 is open here; choose another name").arg(QDir::toNativeSeparators(path)) : QString();
+    });
+    if (dialog.exec() != QDialog::Accepted) return;
+    lastDirectory_ = dialog.directory();
+    statusBar()->showMessage(tr("Saved %1").arg(QDir::toNativeSeparators(dialog.savedPath())), 8000);
 }
 
 void MainWindow::saveImageDataAs() {

@@ -10,7 +10,8 @@ top left chooses between them and the table of the file.
 - **Large tables** are read as you scroll. *Row* jumps to a row.
 - **Columns** can be filtered by name; right-click one ▸ *Show Only Column …*.
 - **Copy** the cells selected, or a column's name (right-click).
-- **Export…** saves the columns shown as CSV.
+- **Export…** [saves the table](../exporting-data.md), at first with the columns shown, in the
+  order shown.
 - **Plot…**, or right-click ▸ *Plot Column …*, plots a column in the
   [Plot panel](plot.md). *FFT of Column …* sends it to the [FFT panel](fft.md). Both need
   a column with one number in each row.

@@ -1,17 +1,16 @@
 #include "fv/ui/SeriesPlot.h"
 
+#include "fv/core/io/TableWriter.h"
 #include "fv/ui/PlotNavigator.h"
 
 #include <QAction>
 #include <QEvent>
-#include <QFile>
-#include <QFileDialog>
 #include <QLocale>
-#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPen>
 #include <QPolygonF>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStringList>
 #include <qwt_clipper.h>
@@ -26,8 +25,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <optional>
 #include <set>
+#include <type_traits>
 #include <variant>
 
 namespace fv::ui {
@@ -118,14 +120,6 @@ private:
     double column_ = 0.0;
     std::size_t count_ = 0;
 };
-
-QString number(double v) { return std::isnan(v) ? QStringLiteral("nan") : QString::number(v, 'g', QLocale::FloatingPointShortest); }
-
-QString field(QString text, QChar separator) {
-    if (separator != ',') return text.replace('\t', ' ').replace('\n', ' ');
-    if (!text.contains(',') && !text.contains('"') && !text.contains('\n')) return text;
-    return '"' + text.replace('"', QStringLiteral("\"\"")) + '"';
-}
 
 } // namespace
 
@@ -522,63 +516,97 @@ void SeriesPlot::updateTitles() {
     show(QwtAxis::YLeft, title(&Series::y));
 }
 
-QString SeriesPlot::text(QChar separator) const {
+std::shared_ptr<fv::MemoryTable> SeriesPlot::table(const std::string& title) const {
     std::vector<const PlotCurve*> shown;
     for (const PlotCurve& c : curves_)
         if (c.visible && !c.alone) shown.push_back(&c);
-    if (shown.empty()) return {};
+    if (shown.empty()) return nullptr;
     // The columns any of them needs.
     bool bins = false, xErrors = false, errors = false, excluded = false;
-    std::vector<Quantity> details;
+    std::vector<const Series::Detail*> details;   // the first of each
+    std::size_t rows = 0;
     for (const PlotCurve* c : shown) {
+        rows += c->series.size();
         bins = bins || std::holds_alternative<Series::Bins>(c->series.position);
         xErrors = xErrors || !c->series.xError.empty();
         errors = errors || !c->series.error.empty();
         excluded = excluded || !c->series.excluded.empty();
         for (const Series::Detail& d : c->series.details)
-            if (std::find(details.begin(), details.end(), d.what) == details.end()) details.push_back(d.what);
+            if (std::none_of(details.begin(), details.end(), [&](const Series::Detail* e) {
+                    return e->what == d.what && e->values.index() == d.values.index();
+                }))
+                details.push_back(&d);
     }
-    const auto axis = [](const QwtText& title, const char* otherwise) {
-        return title.isEmpty() ? QString::fromLatin1(otherwise) : title.text();
-    };
-    QStringList row;
-    if (shown.size() > 1) row << QStringLiteral("curve");
-    if (bins) row << QStringLiteral("low") << QStringLiteral("high");
-    row << axis(axisTitle(QwtAxis::XBottom), "x") << axis(axisTitle(QwtAxis::YLeft), "y");
-    if (xErrors) row << QStringLiteral("x error");
-    if (errors) row << QStringLiteral("y error");
-    if (excluded) row << QStringLiteral("excluded");
-    for (const Quantity& q : details) row << QString::fromStdString(q.label());
-    QString out;
-    const auto write = [&] {
-        for (QString& f : row) f = field(f, separator);
-        out += row.join(separator) + '\n';
-        row.clear();
-    };
-    write();
-    for (const PlotCurve* c : shown) {
-        const Series& s = c->series;
-        const auto* edges = std::get_if<Series::Bins>(&s.position);
-        for (std::size_t i = 0; i < s.size(); ++i) {
-            if (shown.size() > 1) row << QString::fromStdString(s.title);
-            if (bins) row << (edges ? number(edges->edges[i]) : QString()) << (edges ? number(edges->edges[i + 1]) : QString());
-            row << number(s.at(i)) << number(s.values[i]);
-            if (xErrors) row << (s.xError.empty() ? QString() : number(s.xError[i]));
-            if (errors) row << (s.error.empty() ? QString() : number(s.error[i]));
-            if (excluded) row << (isExcluded(s, i) ? QStringLiteral("1") : QStringLiteral("0"));
-            for (const Quantity& q : details) {
-                QString value;
-                for (const Series::Detail& d : s.details)
-                    if (d.what == q)
-                        value = std::holds_alternative<std::vector<double>>(d.values)
-                                    ? number(std::get<std::vector<double>>(d.values)[i])
-                                    : QString::fromStdString(std::get<std::vector<std::string>>(d.values)[i]);
-                row << value;
+
+    auto out = std::make_shared<fv::MemoryTable>(title);
+    // A column of `value(curve, point)`: nullopt where a curve has none.
+    const auto add = [&](const Quantity& what, auto type, const auto& value) {
+        using T = decltype(type);
+        std::vector<T> values;
+        std::vector<bool> missing;
+        values.reserve(rows);
+        bool any = false;
+        for (const PlotCurve* c : shown)
+            for (std::size_t i = 0; i < c->series.size(); ++i) {
+                const std::optional<T> v = value(c->series, i);
+                values.push_back(v.value_or(T{}));
+                missing.push_back(!v);
+                any = any || !v;
             }
-            write();
-        }
-    }
+        fv::TableColumn column;
+        column.name = what.name;
+        for (int n = 2; out->findColumn(column.name); ++n) column.name = what.name + "_" + std::to_string(n);
+        column.unit = what.unit;
+        column.type = std::is_same_v<T, double>         ? fv::ColumnType::Float
+                      : std::is_same_v<T, std::string> ? fv::ColumnType::String
+                                                       : fv::ColumnType::Int;
+        if (column.type == fv::ColumnType::Int) column.typeName = "uint8";
+        out->addColumn(std::move(column), std::move(values), any ? std::move(missing) : std::vector<bool>{});
+    };
+    using Number = std::optional<double>;
+    // An axis title's unit is in brackets, as Quantity::label() writes it.
+    const auto axis = [this](QwtAxisId id, const char* otherwise) {
+        static const QRegularExpression unit(QStringLiteral("^([^\\[\\]]+) \\[([^\\[\\]]+)\\]$"));
+        const QString text = axisTitle(id).text();
+        const QRegularExpressionMatch m = unit.match(text);
+        if (m.hasMatch()) return Quantity{m.captured(1).toStdString(), m.captured(2).toStdString()};
+        return Quantity{text.isEmpty() ? std::string(otherwise) : text.toStdString(), {}};
+    };
+    const auto of = [](const SeriesValues& v, std::size_t i) { return v.empty() ? Number() : Number(v[i]); };
+
+    if (shown.size() > 1) add({"curve", {}}, std::string(), [](const Series& s, std::size_t) { return std::optional(s.title); });
+    if (bins)
+        for (const std::size_t end : {std::size_t{0}, std::size_t{1}})
+            add({end ? "high" : "low", {}}, double(), [end](const Series& s, std::size_t i) {
+                const auto* b = std::get_if<Series::Bins>(&s.position);
+                return b ? Number(b->edges[i + end]) : Number();
+            });
+    add(axis(QwtAxis::XBottom, "x"), double(), [](const Series& s, std::size_t i) { return Number(s.at(i)); });
+    add(axis(QwtAxis::YLeft, "y"), double(), [](const Series& s, std::size_t i) { return Number(s.values[i]); });
+    if (xErrors) add({"x error", {}}, double(), [&](const Series& s, std::size_t i) { return of(s.xError, i); });
+    if (errors) add({"y error", {}}, double(), [&](const Series& s, std::size_t i) { return of(s.error, i); });
+    if (excluded)
+        add({"excluded", {}}, std::int64_t(),
+            [](const Series& s, std::size_t i) { return std::optional<std::int64_t>(isExcluded(s, i) ? 1 : 0); });
+    for (const Series::Detail* d : details)
+        std::visit(
+            [&](const auto& kind) {
+                using T = typename std::decay_t<decltype(kind)>::value_type;
+                add(d->what, T{}, [&](const Series& s, std::size_t i) {
+                    for (const Series::Detail& e : s.details)
+                        if (const auto* v = std::get_if<std::vector<T>>(&e.values); v && e.what == d->what) return std::optional<T>((*v)[i]);
+                    return std::optional<T>();
+                });
+            },
+            d->values);
     return out;
+}
+
+QString SeriesPlot::text(QChar separator) const {
+    const std::shared_ptr<fv::MemoryTable> t = table();
+    if (!t) return {};
+    return QString::fromStdString(
+        fv::io::tableText({"", t, {}, {}, true}, *fv::io::findTableFormat(separator == ',' ? "csv" : "tsv")));
 }
 
 void SeriesPlot::clearHover() {
@@ -638,14 +666,6 @@ bool SeriesPlot::eventFilter(QObject* watched, QEvent* event) {
         else if (event->type() == QEvent::Leave) clearHover();
     }
     return QwtPlot::eventFilter(watched, event);
-}
-
-void saveCsv(QWidget* parent, const QString& title, const QString& fileName, const QString& text) {
-    const QString path = QFileDialog::getSaveFileName(parent, title, fileName, SeriesPlot::tr("CSV (*.csv)"));
-    if (path.isEmpty()) return;
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text) || file.write(text.toUtf8()) < 0 || !file.flush())
-        QMessageBox::warning(parent, title, SeriesPlot::tr("Cannot write %1: %2").arg(path, file.errorString()));
 }
 
 } // namespace fv::ui

@@ -388,7 +388,10 @@ FITS cannot hold complex images; save them as HDF5. Characters that are not
 plain ASCII become `?` in a FITS header. A file open in FVoyager is never
 written over, and if saving fails, a file that was there stays as it was.
 
-Not possible yet: images on a server, tables, compressed files, and images
+Tables, curves and statistics are saved with
+[Export ▸ *Data…*](exporting-data.md) instead.
+
+Not possible yet: images on a server, compressed files, and images
 too large to read whole (see the memory limits in
 [Settings](settings.md)).
 

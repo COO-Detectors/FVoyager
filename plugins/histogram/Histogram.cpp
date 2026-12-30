@@ -11,7 +11,6 @@
 #include "fv/ui/RemoteReply.h"
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/TargetPicker.h"
-#include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
 #include <QApplication>
@@ -408,7 +407,7 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
                             "same pixel coordinates in each"));
     auto* exportButton = new QToolButton;
     exportButton->setText(tr("Export…"));
-    exportButton->setToolTip(tr("Save the histograms plotted as CSV (bin edges and counts)"));
+    exportButton->setToolTip(tr("Save the histograms plotted (bin edges and counts) as CSV, FITS, HDF5 or NumPy"));
     auto* copyButton = new QToolButton;
     copyButton->setText(tr("Copy"));
     copyButton->setToolTip(tr("Copy the histograms plotted as tab-separated text"));
@@ -522,7 +521,8 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::Plu
     connect(sameBins_, &QCheckBox::toggled, this, &Panel::readControls);
     connect(perLayer_, &QCheckBox::toggled, this, &Panel::readControls);
     connect(fitAllButton, &QToolButton::clicked, this, &Panel::openFitTable);
-    connect(exportButton, &QToolButton::clicked, this, &Panel::exportCsv);
+    connect(exportButton, &QToolButton::clicked, this,
+            [this] { openExport(this, {QStringLiteral("histograms")}); });
     connect(copyButton, &QToolButton::clicked, this, &Panel::copy);
     connect(fitButton, &QToolButton::clicked, this, &Panel::openFitDialog);
     connect(&host_, &fv::ui::PluginHost::shownEntryChanged, this, &Panel::recallFit);
@@ -1851,39 +1851,65 @@ void Panel::updateFitPlot() {
     fitInfo_->setText(lines.join('\n'));
 }
 
-QString Panel::csv(QChar separator) const {
+std::shared_ptr<fv::MemoryTable> Panel::table() const {
     std::vector<const Result*> results = plottedResults();
     if (results.empty()) results.push_back(&result_);
-    QString text;
-    QTextStream out(&text);
-    for (const Result* r : results)
-        out << "# source " << r->source << ", target " << r->target << ", plane " << r->plane << ", below "
-            << r->histogram.below << ", above " << r->histogram.above << ", total " << r->histogram.total << "\n";
-    const bool several = results.size() > 1;
-    if (several) out << "source" << separator;
-    out << "low" << separator << "high" << separator << (settings_.cumulative ? "cumulative" : "count");
-    if (settings_.density) out << separator << (settings_.cumulative ? "fraction" : "density");
-    out << "\n";
+    std::vector<std::string> source;
+    std::vector<double> low, high, count, density;
     for (const Result* r : results) {
         const fv::ValueHistogram& h = r->histogram;
-        const QString source = csvField(
-            kept(r->key) ? r->source + QStringLiteral(" (") + r->target + QLatin1Char(')') : r->source, separator);
+        const QString name = kept(r->key) ? r->source + QStringLiteral(" (") + r->target + QLatin1Char(')') : r->source;
+        source.insert(source.end(), h.counts.size(), name.toStdString());
         for (std::size_t i = 0; i < h.counts.size(); ++i) {
-            if (several) out << source << separator;
-            out << QString::number(h.edges[i], 'g', 17) << separator << QString::number(h.edges[i + 1], 'g', 17)
-                << separator << QString::number(h.counts[i], 'g', 17);
-            if (settings_.density) out << separator << QString::number(h.counts[i] * densityScale(h), 'g', 17);
-            out << "\n";
+            low.push_back(h.edges[i]);
+            high.push_back(h.edges[i + 1]);
+            count.push_back(h.counts[i]);
+            density.push_back(h.counts[i] * densityScale(h));
         }
     }
-    return text;
+    auto out = std::make_shared<fv::MemoryTable>("histograms");
+    if (results.size() > 1) out->addColumn("source", std::move(source));
+    out->addColumn("low", std::move(low));
+    out->addColumn("high", std::move(high));
+    out->addColumn(settings_.cumulative ? "cumulative" : "count", std::move(count));
+    if (settings_.density) out->addColumn(settings_.cumulative ? "fraction" : "density", std::move(density));
+    return out;
 }
 
-void Panel::exportCsv() {
-    fv::ui::saveCsv(this, tr("Export Histogram"), QStringLiteral("histogram.csv"), csv(','));
+fv::Metadata Panel::tableNotes() const {
+    std::vector<const Result*> results = plottedResults();
+    if (results.empty()) results.push_back(&result_);
+    fv::Metadata out;
+    for (const Result* r : results) {
+        const fv::ValueHistogram& h = r->histogram;
+        out.append({"COMMENT", "",
+                    QStringLiteral("source %1, target %2, plane %3, below %4, above %5, total %6")
+                        .arg(r->source, r->target)
+                        .arg(r->plane)
+                        .arg(h.below)
+                        .arg(h.above)
+                        .arg(h.total)
+                        .toStdString()});
+    }
+    return out;
 }
 
-void Panel::copy() { QApplication::clipboard()->setText(csv('\t')); }
+std::vector<fv::ui::PluginHost::ExportItem> Panel::exports() {
+    std::vector<fv::ui::PluginHost::ExportItem> out;
+    if (const auto results = plottedResults(); !results.empty() || !result_.histogram.counts.empty())
+        out.push_back({QStringLiteral("histograms"), tr("Histograms plotted"), [this] { return table(); }, tableNotes(), {}, false,
+                       QStringLiteral("histogram")});
+    if (fitDialog_)
+        for (fv::ui::PluginHost::ExportItem& item : fitDialog_->exports()) out.push_back(std::move(item));
+    if (fitTable_ && !fits_.empty()) out.push_back(fitTable_->exportItem());
+    return out;
+}
+
+void Panel::openExport(QWidget* parent, const QStringList& keys) {
+    host_.openExport(parent, QStringLiteral("histogram"), keys);
+}
+
+void Panel::copy() { copyTable({"", table(), {}, tableNotes(), false}); }
 
 void Panel::readFitJson(const QJsonObject& p, const char* rangeKey, FitSettings& f) const {
     if (p.contains("model")) f.model = fitModelId(p.value("model"));
@@ -2151,6 +2177,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     action->setToolTip(tr("Show the value histogram (H)"));
     host.addToolAction(action);
 
+    host.addExports(QStringLiteral("histogram"), tr("Histogram"), [this] { return panel_->exports(); });
     // The main histogram for FFT and Python, computed if needed. The panel
     // offers each one it has made by itself as well.
     host.addSeries(QStringLiteral("histogram"), tr("Selected histogram"), tr("Histogram"), [this] { return panel_->series(); },

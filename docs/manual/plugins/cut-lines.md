@@ -23,8 +23,8 @@ every line. A curve has a gap where the image has no data.
   Double-click a name to change its colour on both. Shift+click or Ctrl+click selects
   several lines, to change or delete them together (see
   [Selecting curves](index.md#selecting-curves)).
-- **Copy** puts the profiles plotted on the clipboard as text; **Export…** saves them
-  as CSV.
+- **Copy** puts the profiles plotted on the clipboard as text; **Export…**
+  [saves them](../exporting-data.md).
 
 Lines are [remembered](../keep-view-and-memory.md#memory) with the file they are drawn
 on, and come back when you open it again. A line kept to targets is remembered with

@@ -8,6 +8,7 @@
 #include "fv/core/ImageDocument.h"
 #include "fv/core/Region.h"
 #include "fv/core/Roi.h"
+#include "fv/core/Table.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/core/remote/TargetStore.h"
 
@@ -239,6 +240,31 @@ void testMoments() {
     FV_CHECK(m.background == 3 && m.count == 0 && std::isnan(m.x) && std::isnan(m.major()) && std::isnan(m.angle()));
 }
 
+void testRoiTable() {
+    Region a = Region::pixelRect("star", 2, 5, 3, 8);
+    Region b = Region::circle(10, 11, 4);
+    b.name = "ring";
+    RoiStats s;
+    s.pixels = 24;
+    s.count = 23;
+    s.mean = 7.5;
+    s.max = 9;
+    const auto t = roiTable({a, b}, {s});   // the second not computed yet
+    const auto number = [&](const char* name, std::size_t row) {
+        const auto c = t->findColumn(name);
+        if (!c) throw std::runtime_error(std::string("no column ") + name);
+        const ColumnBlock block = t->read(*c, row, 1);
+        if (const auto* i = std::get_if<std::vector<std::int64_t>>(&block.values)) return static_cast<double>(i->at(0));
+        return std::get<std::vector<double>>(block.values).at(0);
+    };
+    FV_CHECK(t->rowCount() == 2);
+    const ColumnBlock names = t->read(*t->findColumn("name"), 0, 2);
+    FV_CHECK(std::get<std::vector<std::string>>(names.values) == std::vector<std::string>({"star", "ring"}));
+    FV_CHECK(number("x_min", 0) == 1.5 && number("x_max", 0) == 5.5 && number("y_min", 0) == 2.5 && number("y_max", 0) == 8.5);
+    FV_CHECK(number("pixels", 0) == 24 && number("valid", 0) == 23 && number("mean", 0) == 7.5 && number("max", 0) == 9);
+    FV_CHECK(number("x_min", 1) == 6 && number("y_max", 1) == 15 && std::isnan(number("mean", 1)) && number("pixels", 1) == 0);
+}
+
 } // namespace
 
 int main() {
@@ -249,5 +275,6 @@ int main() {
     fv::test::run("snapping", testSnapping);
     fv::test::run("ROI shapes", testRoiShapes);
     fv::test::run("image moments", testMoments);
+    fv::test::run("ROIs as a table", testRoiTable);
     return fv::test::report();
 }

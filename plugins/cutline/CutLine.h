@@ -12,6 +12,7 @@
 #include "fv/ui/plugin/CanvasTool.h"
 #include "fv/ui/plugin/LatestTask.h"
 #include "fv/ui/plugin/Plugin.h"
+#include "fv/ui/plugin/PluginHost.h"
 
 #include <QByteArray>
 #include <QColor>
@@ -244,6 +245,8 @@ class Panel : public QWidget {
 
 public:
     Panel(Model* model, Tool* tool, QWidget* parent = nullptr);
+    /// The profiles plotted, for the export dialog.
+    std::vector<fv::ui::PluginHost::ExportItem> exports();
 
 public slots:
     /// Whether it can be seen: not closed, nor behind another tab. While it
@@ -254,6 +257,8 @@ public slots:
 signals:
     /// Right-click ▸ FFT of a line: show its profile's spectrum.
     void fftRequested(const QString& lineName);
+    /// Export…: the profiles plotted.
+    void exportRequested();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

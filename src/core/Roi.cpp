@@ -231,4 +231,56 @@ RoiStats roiStats(const Frame& frame, const Region& roi, std::size_t plane) {
     return stats;
 }
 
+std::shared_ptr<MemoryTable> roiTable(const std::vector<Region>& rois, const std::vector<RoiStats>& stats) {
+    auto out = std::make_shared<MemoryTable>("ROI statistics");
+    const auto text = [&](const char* name, const auto& value) {
+        std::vector<std::string> v;
+        for (const Region& r : rois) v.push_back(value(r));
+        out->addColumn(name, std::move(v));
+    };
+    const auto place = [&](const char* name, const char* unit, const auto& value) {
+        std::vector<double> v;
+        for (const Region& r : rois) v.push_back(value(r));
+        out->addColumn(name, std::move(v), unit);
+    };
+    const RoiStats none;
+    const auto of = [&](std::size_t i) -> const RoiStats& { return i < stats.size() ? stats[i] : none; };
+    const auto count = [&](const char* name, std::size_t RoiStats::*what) {
+        std::vector<std::int64_t> v;
+        for (std::size_t i = 0; i < rois.size(); ++i) v.push_back(static_cast<std::int64_t>(of(i).*what));
+        out->addColumn(name, std::move(v), "px");
+    };
+    const auto statistic = [&](const char* name, const char* unit, const auto& value) {
+        std::vector<double> v;
+        for (std::size_t i = 0; i < rois.size(); ++i) v.push_back(value(of(i)));
+        out->addColumn(name, std::move(v), unit);
+    };
+    text("name", [](const Region& r) { return r.name; });
+    text("shape", [](const Region& r) { return std::string(regionShapeName(r.shape)); });
+    // The edges: a rectangle of whole pixels has them at half integers.
+    place("x_min", "px", [](const Region& r) { return r.xMin; });
+    place("x_max", "px", [](const Region& r) { return r.xMax; });
+    place("y_min", "px", [](const Region& r) { return r.yMin; });
+    place("y_max", "px", [](const Region& r) { return r.yMax; });
+    place("rotation", "deg", [](const Region& r) { return r.angle; });
+    count("pixels", &RoiStats::pixels);
+    count("valid", &RoiStats::count);
+    statistic("mean", "", [](const RoiStats& s) { return s.mean; });
+    statistic("median", "", [](const RoiStats& s) { return s.median; });
+    statistic("std", "", [](const RoiStats& s) { return s.stddev; });
+    statistic("mad_std", "", [](const RoiStats& s) { return s.madStd; });
+    statistic("skewness", "", [](const RoiStats& s) { return s.skewness; });
+    statistic("kurtosis", "", [](const RoiStats& s) { return s.kurtosis; });
+    statistic("min", "", [](const RoiStats& s) { return s.min; });
+    statistic("max", "", [](const RoiStats& s) { return s.max; });
+    statistic("sum", "", [](const RoiStats& s) { return s.sum; });
+    statistic("source_x", "px", [](const RoiStats& s) { return s.moments.x; });
+    statistic("source_y", "px", [](const RoiStats& s) { return s.moments.y; });
+    statistic("source_major", "px", [](const RoiStats& s) { return s.moments.major(); });
+    statistic("source_minor", "px", [](const RoiStats& s) { return s.moments.minor(); });
+    statistic("source_angle", "deg", [](const RoiStats& s) { return s.moments.angle(); });
+    statistic("source_ellipticity", "", [](const RoiStats& s) { return s.moments.ellipticity(); });
+    return out;
+}
+
 } // namespace fv

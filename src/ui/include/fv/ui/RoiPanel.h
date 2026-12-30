@@ -38,6 +38,8 @@ signals:
     /// Set Levels from ROI: auto levels from this ROI's pixels.
     void levelsRequested(const QString& name);
     void deleteAllRequested();
+    /// Export…: the ROIs and their statistics.
+    void exportRequested();
     void renameRequested(const QString& name, const QString& newName);
     void colorRequested(const QString& name, const QColor& color);
     /// Right-click ▸ Line Style / Line Width / Fill: the ROI's new style.

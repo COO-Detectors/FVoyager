@@ -12,6 +12,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -165,6 +166,20 @@ int main(int argc, char** argv) {
         const QJsonArray listed = panel.listJson()["tables"].toArray();
         FV_CHECK(listed.size() == 2 && listed[0]["id"] == "cosmics:events" && listed[0]["rows"] == 1 &&
                  listed[0]["columns"] == QJsonArray({"x", "charge"}) && listed[0]["section"] == "Cosmic rays");
+
+        // To export: the one shown, with its columns as they are ordered,
+        // and the others.
+        const auto offered = [&] {
+            QStringList out;
+            for (const ui::PluginHost::ExportItem& i : panel.exports()) out << i.key + ": " + i.name;
+            return out;
+        };
+        FV_CHECK(offered() == QStringList({"shown: Events", "other: Another"}));
+        FV_CHECK(panel.exports()[0].columns == std::vector<std::size_t>({0, 1}));
+        cells->horizontalHeader()->moveSection(1, 0);
+        FV_CHECK(panel.exports()[0].columns == std::vector<std::size_t>({1, 0}));
+        FV_CHECK(panel.exports()[1].table() == host.table("other"));
+        cells->horizontalHeader()->moveSection(1, 0);
 
         // Taken away: back to the file's table.
         host.removeTable("cosmics:events");

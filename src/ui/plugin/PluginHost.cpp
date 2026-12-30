@@ -268,6 +268,27 @@ bool PluginHost::showTable(const QString& id) {
     return true;
 }
 
+void PluginHost::addExports(const QString& id, const QString& section, ExportSource source) {
+    const auto it = std::find_if(exports_.begin(), exports_.end(), [&](const ExportEntry& e) { return e.id == id; });
+    if (it == exports_.end()) exports_.push_back({id, section, std::move(source)});
+    else *it = {id, section, std::move(source)};
+}
+
+void PluginHost::removeExports(const QString& id) {
+    std::erase_if(exports_, [&](const ExportEntry& e) { return e.id == id; });
+}
+
+std::vector<PluginHost::ExportGroup> PluginHost::exports() const {
+    std::vector<ExportGroup> out;
+    for (const ExportEntry& e : exports_)
+        if (std::vector<ExportItem> items = e.source(); !items.empty()) out.push_back({e.id, e.section, std::move(items)});
+    return out;
+}
+
+void PluginHost::openExport(QWidget* parent, const QString& id, const QStringList& keys) {
+    if (backend_.openExport) backend_.openExport(parent, id, keys);
+}
+
 remote::PluginResult PluginHost::callRemote(const std::string& plugin, const std::string& method,
                                             const std::string& paramsJson) {
     using remote::RemoteError;

@@ -36,7 +36,7 @@ and *Density* makes areas of different sizes comparable (see [below](#density)).
 (see [below](#same-bins)).
 
 **Copy** puts the histograms plotted on the clipboard as tab-separated text, and
-**Export…** saves them as CSV; with none ticked, they take the selected one.
+**Export…** [saves them](../exporting-data.md); with none ticked, they take the selected one.
 
 ## The list of histograms
 
@@ -143,7 +143,7 @@ example a Gaussian to a bias frame, whose σ is the read noise in ADU (or
   degree of freedom (D/ndf for the Poisson likelihood, χ²/ndf, both near 1
   for a good fit), the iterations and derived values such as the FWHM.
   *Copy* puts them on the clipboard as tab-separated text; *Export…*
-  saves a CSV that adds each bin's count, model and residual.
+  [saves them](../exporting-data.md), or the *Fitted bins*: each bin's count, model and residual.
 
 The fit is drawn in red on the panel's plot, with its range shaded, and
 summarised below it, until *Clear Fits*. For all the histograms plotted at once,

@@ -14,6 +14,7 @@
 #include "fv/ui/PlotRange.h"
 #include "fv/ui/plugin/LatestTask.h"
 #include "fv/ui/plugin/Plugin.h"
+#include "fv/ui/plugin/PluginHost.h"
 #include "fv/ui/plugin/PluginSettings.h"
 
 #include <QByteArray>
@@ -151,6 +152,10 @@ class Panel : public QWidget {
 public:
     Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, fv::ui::PluginMemory memory,
           QWidget* parent = nullptr);
+    /// The histograms plotted, and the open fit windows' results.
+    std::vector<fv::ui::PluginHost::ExportItem> exports();
+    /// Opens the export dialog above `parent` with those of `keys` ticked.
+    void openExport(QWidget* parent, const QStringList& keys);
 
     const Settings& settings() const { return settings_; }
     /// Applies settings given as JSON (remote API), fit settings included,
@@ -289,8 +294,9 @@ private:
     std::vector<const Result*> plottedResults() const;
     void updatePlot();
     void updateLevelMarkers();
-    QString csv(QChar separator) const;
-    void exportCsv();
+    /// The histograms plotted as a table, and what is known of each.
+    std::shared_ptr<fv::MemoryTable> table() const;
+    fv::Metadata tableNotes() const;
     void copy();
     void recallFit();      ///< from the file's memory, if it has some
     void rememberFits();   ///< in it

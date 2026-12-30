@@ -20,6 +20,7 @@ manual/orientation-and-world
 manual/keep-view-and-memory
 manual/regions-and-rois
 manual/image-math
+manual/exporting-data
 manual/plugins/index
 manual/profiles
 manual/settings

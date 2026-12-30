@@ -5,7 +5,6 @@
 #include "fv/ui/CurveList.h"
 #include "fv/ui/PlotNavigator.h"
 #include "fv/ui/plugin/LatestTask.h"
-#include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
 #include <QApplication>
@@ -118,7 +117,7 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, QWidget* pa
     fit_ = button(tr("Fit…"), tr("Fit a function to the selected curve: a straight line, a peak, a formula of your own…"));
     color_ = button(tr("Colour…"), tr("The colour of the selected curves and fits"));
     copy_ = button(tr("Copy"), tr("Copy the curves shown as tab-separated text"));
-    export_ = button(tr("Export…"), tr("Save the curves shown as CSV"));
+    export_ = button(tr("Export…"), tr("Save the curves shown as CSV, FITS, HDF5 or NumPy"));
     style_ = new QComboBox;
     style_->setToolTip(tr("How the selected curves are drawn. Automatic: a line for equally spaced data, "
                           "points for other data, steps for bins"));
@@ -182,7 +181,7 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, QWidget* pa
     connect(list_, &CurveList::deleteRequested, this, &Panel::removeSelected);
     connect(color_, &QToolButton::clicked, this, &Panel::chooseColor);
     connect(copy_, &QToolButton::clicked, this, &Panel::copy);
-    connect(export_, &QToolButton::clicked, this, &Panel::exportCsv);
+    connect(export_, &QToolButton::clicked, this, [this] { openExport(this, {QStringLiteral("curves")}); });
     connect(style_, &QComboBox::activated, this, &Panel::styleChosen);
     connect(list_, &QTreeWidget::itemChanged, this, &Panel::itemChanged);
     connect(list_, &QTreeWidget::itemSelectionChanged, this, [this] {
@@ -798,8 +797,16 @@ void Panel::showPoint(int curve, qsizetype point) {
 
 void Panel::copy() { QApplication::clipboard()->setText(plot_->text('\t')); }
 
-void Panel::exportCsv() {
-    fv::ui::saveCsv(this, tr("Export Plot"), QStringLiteral("plot.csv"), plot_->text(','));
+void Panel::openExport(QWidget* parent, const QStringList& keys) { host_.openExport(parent, QStringLiteral("plot"), keys); }
+
+std::vector<fv::ui::PluginHost::ExportItem> Panel::exports() {
+    std::vector<fv::ui::PluginHost::ExportItem> out;
+    if (export_->isEnabled())
+        out.push_back({QStringLiteral("curves"), tr("Curves shown"), [this] { return plot_->table("curves"); }, {}, {}, true,
+                       QStringLiteral("plot")});
+    if (dialog_)
+        for (fv::ui::PluginHost::ExportItem& item : dialog_->exports()) out.push_back(std::move(item));
+    return out;
 }
 
 // --- Plugin --------------------------------------------------------------------------
@@ -813,6 +820,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     action->setToolTip(tr("Plot table columns, cut lines and other 1-D data together (P)"));
     host.addToolAction(action);
 
+    host.addExports(QStringLiteral("plot"), tr("Plot"), [this] { return panel_->exports(); });
     connect(&host, &fv::ui::PluginHost::plotRequested, this, [this, dock](const fv::Series& series, const QString& section) {
         panel_->add(series, section);
         dock->show();

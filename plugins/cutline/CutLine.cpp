@@ -8,7 +8,6 @@
 #include "fv/ui/RemoteReply.h"
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/TargetPicker.h"
-#include "fv/ui/plugin/PluginHost.h"
 #include "fv/ui/plugin/PluginSettings.h"
 
 #include <QAction>
@@ -641,7 +640,7 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
     copy_->setToolTip(tr("Copy the profiles plotted as tab-separated text"));
     export_ = new QToolButton;
     export_->setText(tr("Export…"));
-    export_->setToolTip(tr("Save the profiles plotted as CSV"));
+    export_->setToolTip(tr("Save the profiles plotted as CSV, FITS, HDF5 or NumPy"));
     info_ = new QLabel;
     info_->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
@@ -742,8 +741,7 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
     connect(delete_, &QToolButton::clicked, this, &Panel::deleteSelected);
     connect(clear_, &QToolButton::clicked, model_, &Model::clear);
     connect(copy_, &QToolButton::clicked, this, [this] { QApplication::clipboard()->setText(plot_->text('\t')); });
-    connect(export_, &QToolButton::clicked, this,
-            [this] { fv::ui::saveCsv(this, tr("Export Cut Lines"), QStringLiteral("cutlines.csv"), plot_->text(',')); });
+    connect(export_, &QToolButton::clicked, this, &Panel::exportRequested);
     connect(model_, &Model::changed, this, &Panel::rebuild);
     connect(model_, &Model::selectionChanged, this, &Panel::showSelected);
     connect(model_, &Model::copiesChanged, this, [this](bool relisted) {
@@ -757,6 +755,12 @@ Panel::Panel(Model* model, Tool* tool, QWidget* parent) : QWidget(parent), model
     });
     alongBox_->setCurrentIndex(QSettings().value(kAlongKey, false).toBool() ? 1 : 0);
     rebuild();
+}
+
+std::vector<fv::ui::PluginHost::ExportItem> Panel::exports() {
+    if (!export_->isEnabled()) return {};
+    return {{QStringLiteral("profiles"), tr("Profiles"), [this] { return plot_->table("profiles"); }, {}, {}, true,
+             QStringLiteral("cutlines")}};
 }
 
 void Panel::rebuild() {
@@ -1150,6 +1154,8 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
         if (!host_->requestSeries(QStringLiteral("cutline:") + name))
             QMessageBox::information(host_->window(), tr("FFT"), tr("The FFT plugin is not loaded."));
     });
+    host_->addExports(QStringLiteral("cutline"), tr("Cut lines"), [panel] { return panel->exports(); });
+    connect(panel, &Panel::exportRequested, this, [this, panel] { host_->openExport(panel, QStringLiteral("cutline")); });
     QDockWidget* dock = host.addDock(panel, tr("Cut Lines"), QStringLiteral("cutLineDock"), ui::PanelGroup::Regions);
     connect(dock, &QDockWidget::visibilityChanged, panel, &Panel::setOnScreen);
     // The panel's own shortcut, beside L for drawing (as Ctrl+R / Ctrl+Shift+R

@@ -65,6 +65,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/io/Mosaic.h
   include/fv/core/io/MosaicFile.h
   include/fv/core/io/NpyFile.h
+  include/fv/core/io/TableWriter.h
   include/fv/core/remote/ArrayCodec.h
   include/fv/core/remote/ConnectionFile.h
   include/fv/core/remote/InternalError.h
@@ -130,6 +131,9 @@ add_library(fvcore ${_fv_core_type}
   io/MosaicFile.cpp
   io/NpyFile.cpp
   io/TableCommon.h
+  io/TableWriter.cpp
+  io/WriteCommon.cpp
+  io/WriteCommon.h
   remote/ArrayCodec.cpp
   remote/ConnectionFile.cpp
   remote/InternalError.cpp
