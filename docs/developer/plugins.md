@@ -150,7 +150,9 @@ id wins.
   `file()` and `selectedEntry()`, with signals such as `dataChanged`,
   `displayChanged`, `viewChanged`, `roisChanged`, `cursorMoved` and
   `fileChanged`.
-- **Adding things:** `addDock`, `addToolAction` (Tools menu and toolbar),
+- **Adding things:** `addDock`, `addToolAction` (Tools menu and toolbar; give the
+  action an `objectName`, such as "myplugin.draw", so that users can change its
+  shortcut and keep it across versions),
   `addCanvasTool` (mouse and key handling and an overlay, see
   `fv::ui::CanvasTool`), `addRemoteMethod` (reached from Python with
   `viewer.call_plugin(id, method, ...)`), and `setPluginRegions` for

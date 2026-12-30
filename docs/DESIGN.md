@@ -4185,8 +4185,8 @@ For 0.1 (each is described in §12 unless another section is named):
   and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
-  keyboard shortcuts; the overview panel (written, 2026-12-29); image moments (written,
-  2026-12-29); pixel values
+  keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
+  image moments (written, 2026-12-29); pixel values
   written on the image when zoomed in far (added and written 2026-12-29); the interface
   in other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
@@ -5148,14 +5148,20 @@ Steps:
     across bins by area); and where the centre comes from (a click, a
     circle region, or a centroid near the click). The reply to Python
     would give radius, value and error (spread or counts per bin).
-  - **Editing keyboard shortcuts (asked for 2026-12-26):** a dialog that
-    lists every action, plugins' included, with its shortcut, to change,
-    clear or reset, and warns when two actions want the same keys. Today
-    each is set where its action is made, by `setShortcut`. Needs a list
-    of actions with stable names, which `PluginHost::addToolAction` would
-    take part in; only the changed ones are kept, in the config file. Keys
-    that canvas tools read themselves (Ctrl while drawing, Delete) are not
-    actions; whether they can be changed is to be decided.
+  - **Editing keyboard shortcuts (asked for 2026-12-26; written,
+    2026-12-29):** a dialog (File ▸ *Keyboard Shortcuts…*) that lists the
+    menus' actions, plugins' included, with their shortcuts, to change,
+    clear or reset. `Shortcuts` (src/app) goes through the menu bar once
+    the plugins are loaded. An action takes part by having an `objectName`:
+    set where it is made ("view.fit"), from the dock for a panel's entry
+    ("panel.histogram"), and from its text for a plugin's tool without one
+    (so a plugin should name its actions: a text can be translated). The
+    shortcut it was made with is its default. Only the changed ones are
+    kept, in `shortcuts.changed`, with those of plugins not loaded. A
+    change goes before a default that wants the same keys, so a new
+    default in a later version cannot break it. Not covered: the
+    profile menu, made anew for each file, the blink intervals, and keys that canvas tools read themselves (Ctrl while drawing, Delete);
+    whether the latter can be changed is to be decided.
   - **1-D plots as objects of their own (asked for 2026-12-26; designed,
     and mostly written).** Four wishes that belong together:
     - *Several histograms in one panel (written, 2026-12-26):* the panel

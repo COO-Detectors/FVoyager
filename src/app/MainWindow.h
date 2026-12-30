@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SettingsDialog.h"
+#include "Shortcuts.h"
 
 #include "fv/ui/plugin/PluginHost.h"
 #include "fv/core/Display.h"
@@ -152,6 +153,8 @@ private:
     /// Lists a panel's show/hide entry in View ▸ Panels, under its group.
     void addPanelEntry(QAction* toggle, ui::PanelGroup group);
     void showSettings();
+    void setupShortcuts();
+    void showShortcuts();
     /// The world coordinates' source and notes: pixel readout tooltip and,
     /// when there is something to say, the status bar.
     void showWorldStatus();
@@ -636,6 +639,7 @@ private:
     QAction* boxLevelsAction_ = nullptr;   // the canvas's one-shot levels from a box (Tools menu)
     QAction* boxZoomAction_ = nullptr;   // the canvas's one-shot box zoom (status bar, Tools menu)
     QMenu* toolsMenu_ = nullptr;
+    Shortcuts shortcuts_;
     QToolBar* toolsBar_ = nullptr;
     QMenu* panelsMenu_ = nullptr;                     // View ▸ Panels
     std::vector<QAction*> panelSections_;             // its group titles, by PanelGroup
