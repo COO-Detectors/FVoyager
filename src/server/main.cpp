@@ -17,8 +17,10 @@
 #include "fv/core/ColorMapLibrary.h"
 #include "fv/core/Config.h"
 #include "fv/core/ConfigCli.h"
+#include "fv/core/PluginFolders.h"
 #include "fv/core/Profile.h"
 #include "fv/core/io/FilePixels.h"
+#include "fv/core/io/FormatPlugins.h"
 #include "fv/core/remote/ConnectionFile.h"
 #include "fv/core/remote/InternalError.h"
 #include "fv/core/remote/RemoteServer.h"
@@ -132,6 +134,20 @@ fv::config::Schema serverSchema() {
     return s;
 }
 
+/// Prints the format plugins and whether each can be used; the exit code.
+int listPlugins() {
+    int failed = 0;
+    const auto plugins = fv::io::FormatPlugins::shared().list();
+    for (const fv::io::FormatPluginInfo& p : plugins) {
+        std::cout << (p.loaded ? "loaded " : "FAILED ") << p.id << " " << p.version << "  " << p.path.string();
+        if (!p.loaded) std::cout << ": " << p.error;
+        std::cout << "\n";
+        failed += p.loaded ? 0 : 1;
+    }
+    if (plugins.empty()) std::cout << "no format plugins found\n";
+    return failed ? 1 : 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -141,9 +157,10 @@ int main(int argc, char** argv) {
                  "files under the roots, to viewers connecting over SSH (File > Connect to Server...). Stop it "
                  "with Ctrl+C or SIGTERM.",
                  "fvoyager-server"};
-    bool showVersion = false, selfTest = false, crashTest = false;
+    bool showVersion = false, selfTest = false, crashTest = false, showPlugins = false;
     app.add_flag("--version", showVersion, "print the versions of the server and its libraries, and exit");
     app.add_flag("--self-test", selfTest, "exercise each library once in memory, and exit");
+    app.add_flag("--list-plugins", showPlugins, "load the plugins that read more file formats, list them and exit");
     fv::config::CliOptions cli;
     fv::config::addKeyOption(app, cli, "--name", "name", "the name viewers and fv.connect(name=...) see", "NAME");
     std::vector<std::string> roots;
@@ -181,6 +198,10 @@ int main(int argc, char** argv) {
         }
         std::cout << "self-test passed\n";
         return 0;
+    }
+    if (showPlugins) {
+        fv::io::FormatPlugins::shared().add(fv::pluginFolders(executableDirectory()));
+        return listPlugins();
     }
     if (!fv::config::loadConfig(config, cli)) return 2;
     if (rootOption->count()) config.setValue("roots", roots, fv::config::Source::CommandLine, "--root");
@@ -235,6 +256,8 @@ int main(int argc, char** argv) {
         auto profiles = std::make_shared<const fv::ProfileLibrary>(profileFolders);
         for (const auto& problem : profiles->problems())
             std::cerr << "fvoyager-server: profile " << problem.file.string() << " not taken in: " << problem.message << "\n";
+
+        fv::io::FormatPlugins::shared().add(fv::pluginFolders(executableDirectory()));
 
         TargetStore store;
         store.setFileRoots(rootPaths);

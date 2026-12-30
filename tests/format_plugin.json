@@ -1,0 +1,8 @@
+{
+  "id": "lab",
+  "name": "Lab",
+  "version": "1.2",
+  "apiVersion": 1,
+  "description": "For tests",
+  "fileTypes": [{ "title": "Lab files", "extensions": [".LAB", ".lab.gz", "nonsense"] }]
+}

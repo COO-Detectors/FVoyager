@@ -40,6 +40,7 @@ python/api
 
 BUILDING
 developer/plugins
+developer/format-plugins
 developer/plugin-api
 developer/core-api
 developer/remote-api

@@ -613,9 +613,10 @@ installed as a component of their own, after a plain install:
 cmake --install build/linux-release --prefix <prefix> --component Development
 ```
 
-No package contains it. [Writing a plugin](developer/plugins.md) has the rest.
+No package contains it. [Writing a plugin](developer/plugins.md) and
+[Adding a file format](developer/format-plugins.md) have the rest.
 The test `sdk.plugin` installs both parts in the build folder and builds
-`examples/plugin` against them; it is not there on macOS when the
+`examples/plugin` and `examples/format` against them; it is not there on macOS when the
 viewer is built as an application bundle, the default.
 
 ## Crash reports

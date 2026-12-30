@@ -1,6 +1,6 @@
 # File formats and data sources as plugins: the design
 
-*Agreed 2026-12-30; the rename and the registry (steps 0 and 1) are written. It adds to
+*Agreed 2026-12-30; steps 0 to 2 below are written. It adds to
 DESIGN.md §12, "Data sources as plugins", whose earlier decisions it keeps, except
 that the portable server does without Zarr.*
 
@@ -33,7 +33,7 @@ each is a file. So does `FileCache`, until services need it to hold more than fi
 rename changed no behaviour, and neither the Python API nor the protocol.
 
 Who picks the reader is `io::FormatRegistry` (`DataFormat.h`), which `openDataSource()`
-asks. Plugins will add to it:
+asks. Each plugin adds one:
 
 ```cpp
 class DataFormat {                       // fvcore, no GUI
@@ -43,14 +43,15 @@ class DataFormat {                       // fvcore, no GUI
     virtual std::unique_ptr<DataSource> open(const std::string& pathOrAddress) const = 0;
 };
 class FormatPlugin {                     // its own plugin kind, in formats/
-    virtual std::vector<std::shared_ptr<DataFormat>> formats() = 0;
+    virtual Match match(const Probe&) const = 0;
+    virtual std::unique_ptr<DataSource> open(const std::string& pathOrAddress) const = 0;
 };
 ```
 
 `Probe` holds the path or address, whether it is a folder, and the first 4 kB, read
-once for all formats. The plugin's JSON file lists its name, extensions and address
-schemes (`tiled://`), so that file dialogs can offer them and its library is loaded
-only when first needed.
+once for all formats. The plugin's JSON file gives its name and file types, so a
+plugin only writes the two calls, file dialogs can offer its files, and its library is
+loaded only when first needed. Address schemes (`tiled://`) join them with step 4.
 
 **Picking a reader:** a format that knows the content beats one that goes by the
 name. A plugin never replaces a built-in reader: what FITS, HDF5, NumPy, Archon or a
@@ -117,7 +118,7 @@ plugin, suits working on all of a large one.
 |---|---|---|
 | 0. The rename (done) | Small | Names that fit; no visible change |
 | 1. The registry, with today's formats behind it (done) | Small | No visible change to speak of |
-| 2. Format plugins: loading in viewer and server, SDK, an example, manual | Medium | Labs can add formats |
+| 2. Format plugins: loading in viewer and server, SDK, an example, manual (done) | Medium | Labs can add formats |
 | 3. Reading by several threads, and overviews | Medium | Needed by 4 and 5 |
 | 4. Zarr, from disk, over HTTP and over SSH | Large | The first real format plugin |
 | 5. Sign-in kept by the application, and Tiled | Large | The first service |

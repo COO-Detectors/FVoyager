@@ -27,6 +27,12 @@ FVoyager that is shared or that you cannot write to. Folders named in
 has to be rebuilt when FVoyager is updated; until then it is left out, and
 the list says why.
 
+A plugin can also add a file format. Those go in the folder `formats` inside any
+of the folders above, and `fvoyager-server` reads them from there too (not
+the portable one). Such a plugin is loaded when a file needs it; if it cannot
+be used, opening one of its files says why. See
+[Adding a file format](../../developer/format-plugins.md).
+
 A plugin runs with all your rights, so install only those you trust.
 
 ## Zooming the plots

@@ -9,6 +9,7 @@
 #include "fv/core/Config.h"
 #include "fv/core/ConfigCli.h"
 #include "fv/core/io/DataSource.h"
+#include "fv/core/io/FormatPlugins.h"
 #include "fv/core/remote/ConnectionFile.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/core/remote/RemoteClient.h"
@@ -237,7 +238,14 @@ int main(int argc, char* argv[]) {
             std::cout << "\n";
             failed += p.loaded ? 0 : 1;
         }
-        if (window.plugins().empty()) std::cout << "no plugins found\n";
+        const auto formats = fv::io::FormatPlugins::shared().list();
+        for (const fv::io::FormatPluginInfo& p : formats) {
+            std::cout << (p.loaded ? "loaded " : "FAILED ") << p.id << " " << p.version << "  " << p.path.string();
+            if (!p.loaded) std::cout << ": " << p.error;
+            std::cout << "\n";
+            failed += p.loaded ? 0 : 1;
+        }
+        if (window.plugins().empty() && formats.empty()) std::cout << "no plugins found\n";
         return failed ? 1 : 0;
     }
     window.startRemote(QString::fromStdString(viewerName), noRemote);

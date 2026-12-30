@@ -30,6 +30,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/Layout.h
   include/fv/core/Metadata.h
   include/fv/core/Ds9Regions.h
+  include/fv/core/PluginFolders.h
   include/fv/core/QtPath.h
   include/fv/core/Region.h
   include/fv/core/Render.h
@@ -56,6 +57,8 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/io/FileCache.h
   include/fv/core/io/FilePixels.h
   include/fv/core/io/FitsFile.h
+  include/fv/core/io/FormatPlugin.h
+  include/fv/core/io/FormatPlugins.h
   include/fv/core/io/Hdf5File.h
   include/fv/core/io/HeaderSections.h
   include/fv/core/io/Mosaic.h
@@ -89,6 +92,7 @@ add_library(fvcore ${_fv_core_type}
   ImageMathKernel.h
   ImagePlane.cpp
   Layout.cpp
+  PluginFolders.cpp
   Metadata.cpp
   Ds9Regions.cpp
   Region.cpp
@@ -116,6 +120,7 @@ add_library(fvcore ${_fv_core_type}
   io/FilePixels.cpp
   io/FitsFile.cpp
   io/FitsTable.cpp
+  io/FormatPlugins.cpp
   io/Hdf5File.cpp
   io/HeaderSections.cpp
   io/Mosaic.cpp
@@ -143,6 +148,12 @@ target_include_directories(fvcore PUBLIC
   "$<BUILD_INTERFACE:${FV_CORE_GENERATED_INCLUDE}>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/fvoyager>")
 target_compile_features(fvcore PUBLIC cxx_std_20)
+
+# Only for the files that use them: the interface changes with every edited header.
+set_property(SOURCE PluginFolders.cpp APPEND PROPERTY
+  COMPILE_DEFINITIONS FV_PLUGIN_RELATIVE_DIRS="${FV_PLUGIN_RELATIVE_DIRS}")
+set_property(SOURCE io/FormatPlugins.cpp APPEND PROPERTY
+  COMPILE_DEFINITIONS FV_FORMAT_INTERFACE="${FV_FORMAT_INTERFACE}")
 
 # fvcore must never depend on Qt Widgets (headless graph execution, API server).
 target_link_libraries(fvcore

@@ -1,6 +1,9 @@
 #include "fv/ui/plugin/PluginManager.h"
 
 #include "fv/core/BuildInfo.h"
+#include "fv/core/PluginFolders.h"
+#include "fv/core/QtPath.h"
+#include "fv/core/io/FormatPlugin.h"
 #include "fv/ui/plugin/Plugin.h"
 #include "fv/ui/plugin/PluginHost.h"
 
@@ -11,14 +14,9 @@
 #include <QJsonObject>
 #include <QLibrary>
 #include <QPluginLoader>
-#include <QStandardPaths>
 
 #include <algorithm>
 #include <exception>
-
-#ifndef FV_PLUGIN_RELATIVE_DIRS
-#define FV_PLUGIN_RELATIVE_DIRS "plugins"
-#endif
 
 namespace fv::ui {
 
@@ -54,31 +52,12 @@ PluginManager::PluginManager(PluginHost& host) : host_(host) {}
 PluginManager::~PluginManager() { shutdown(); }
 
 QStringList PluginManager::defaultSearchPaths() {
-    QStringList candidates;
-    const QString env = qEnvironmentVariable("FV_PLUGIN_PATH");
-#ifdef Q_OS_WIN
-    const QChar separator(';');
-#else
-    const QChar separator(':');
-#endif
-    for (const QString& dir : env.split(separator, Qt::SkipEmptyParts)) candidates << dir;
-    // Before the bundled plugins, so that one's own copy of one can stand in.
-    candidates << userDirectory();
-    // Relative to the executable: set at build time (see plugins/CMakeLists.txt).
-    const QDir app(executableDir());
-    for (const QString& rel : QString::fromUtf8(FV_PLUGIN_RELATIVE_DIRS).split('|', Qt::SkipEmptyParts))
-        candidates << QDir::cleanPath(app.filePath(rel));
     QStringList out;
-    for (const QString& dir : candidates)
-        if (QFileInfo(dir).isDir() && !out.contains(QDir(dir).canonicalPath()))
-            out << QDir(dir).canonicalPath();
+    for (const std::filesystem::path& dir : pluginFolders(toPath(executableDir()))) out << toQString(dir);
     return out;
 }
 
-QString PluginManager::userDirectory() {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
-           QStringLiteral("/FVoyager/FVoyager/plugins");
-}
+QString PluginManager::userDirectory() { return toQString(pluginUserFolder()); }
 
 QString PluginManager::executableDir() {
     const QString real = QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath();
@@ -112,6 +91,8 @@ void PluginManager::load(const QString& path) {
 
     if (meta.isEmpty()) {
         info.error = QStringLiteral("not a Qt plugin");
+    } else if (meta.value("IID").toString() == QStringLiteral(FV_FORMAT_PLUGIN_IID)) {
+        info.error = QStringLiteral("a file format: it belongs in the folder \"formats\" beside it");
     } else if (meta.value("IID").toString() != QStringLiteral(FV_PLUGIN_IID)) {
         info.error = QStringLiteral("not an FVoyager plugin (interface %1)").arg(meta.value("IID").toString());
     } else if (data.value("apiVersion").toInt(-1) != kPluginApiVersion) {
