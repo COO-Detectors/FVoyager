@@ -1,0 +1,55 @@
+--- a/include/z5/compression/blosc_compressor.hxx
++++ b/include/z5/compression/blosc_compressor.hxx
+@@ -47,7 +47,17 @@
+             dataOut.resize(sizeCompressed);
+         }
+ 
+-        void decompress(const char * dataIn, std::size_t, T * dataOut, std::size_t sizeOut) const {
++        void decompress(const char * dataIn, std::size_t nBytesIn, T * dataOut, std::size_t sizeOut) const {
++
++            // blosc trusts its header, so a cut-off chunk would be read past its end
++            if(nBytesIn < BLOSC_MIN_HEADER_LENGTH) {
++                throw std::runtime_error("Blosc decompression failed: chunk is too short");
++            }
++            size_t nbytes = 0, cbytes = 0, blocksize = 0;
++            blosc_cbuffer_sizes(dataIn, &nbytes, &cbytes, &blocksize);
++            if(cbytes > nBytesIn) {
++                throw std::runtime_error("Blosc decompression failed: chunk is truncated");
++            }
+ 
+             // decompress the data (blosc reads the compressed length from its own header)
+             int sizeDecompressed = blosc_decompress_ctx(
+@@ -57,7 +67,7 @@
+             );
+ 
+             // check for errors
+-            if(sizeDecompressed <= 0) {
++            if(sizeDecompressed <= 0 || static_cast<std::size_t>(sizeDecompressed) != sizeOut * sizeof(T)) {
+                 throw std::runtime_error("Blosc decompression failed");
+             }
+         }
+--- a/include/z5/compression/zstd_compressor.hxx
++++ b/include/z5/compression/zstd_compressor.hxx
+@@ -66,6 +66,9 @@
+                                  std::string(ZSTD_getErrorName(decompressed));
+                 throw std::runtime_error(err);
+             }
++            if(decompressed != sizeOut * sizeof(T)) {
++                throw std::runtime_error("Exception during zstd decompression: chunk is too short");
++            }
+ 		}
+ 
+         void decompressBytes(const char * dataIn, std::size_t nBytesIn, std::vector<char> & out) const {
+--- a/include/z5/util/format_data.hxx
++++ b/include/z5/util/format_data.hxx
+@@ -310,6 +310,10 @@
+                 if(nBytes > data_size * sizeof(T)) {
+                     throw std::runtime_error("z5: raw chunk is larger than the expected chunk size");
+                 }
++                // nor may a cut-off one leave what was in the buffer before
++                if(nBytes < data_size * sizeof(T)) {
++                    throw std::runtime_error("z5: raw chunk is smaller than the expected chunk size");
++                }
+                 // mem-copy the binary data that was read to typed out data
+                 memcpy((T*) dataOut, buffer, nBytes);
+             } else {
