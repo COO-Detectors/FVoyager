@@ -9,6 +9,7 @@ compiling it in every build tree with CMake's `FetchContent`.
 |---|---|---|
 | [`diplib/`](diplib/) | 3.6.1 | Builds and passes its test package on Linux (gcc 16: shared, and static with and without OpenMP), Windows (MSVC 19.44 from Visual Studio 2022 Build Tools, shared, with the Visual Studio and Ninja generators) and macOS (Apple Clang 21 on Apple silicon, `os.version=14.0`, shared). Required by `conanfile.py` (Windows, macOS and the portable server) |
 | [`wcslib/`](wcslib/) | 8.10 | Builds and passes its test package on Linux (gcc 16 under the portable server profile, static and shared). CI builds it with MSVC and Apple Clang too. Required by `conanfile.py` (Windows, macOS and the portable server) |
+| [`z5/`](z5/) | 3.0.2.20261225 | Builds and passes its test package on Linux (gcc 16). For the Zarr plugin, which is not written yet, so `conanfile.py` does not require it and CI does not build it |
 
 Each recipe follows ConanCenter's layout: `conanfile.py`, `conandata.yml`
 (the source tarball and its sha256 for each version, and the patches),
@@ -217,3 +218,35 @@ reference value, converts two pixels to sky and back with `wcsp2s` and
    (`python3 packaging/conan/deps.py lock`). `conanfile.py` requires the
    last version listed in `conandata.yml`, so nothing else names it. Once
    no lockfile uses the old version, remove it from `conandata.yml`.
+
+## z5
+
+[z5](https://github.com/constantinpape/z5) (MIT) is a header-only C++20
+library that reads and writes Zarr v2 and v3 arrays. It is for the Zarr
+plugin (`docs/notes/format-plugins-design.md`), which is off by default.
+
+**Version:** the Zarr v3 fixes FVoyager needs came after z5's last release
+(3.0.2), so the recipe takes a commit of `main`, and its version is that
+release and the commit's date. Take the next release once there is one.
+
+**Headers only:** the recipe copies the headers and does not run z5's
+`CMakeLists.txt`, which builds Python bindings by default and asks `conda`
+for paths. Consumers use `find_package(z5 CONFIG)` and the target `z5::z5`,
+which brings the compile definitions (`WITH_BLOSC`...) and the libraries.
+
+**Patch:** `patches/3.0.2.20261225-0001-short-chunks.patch` refuses chunks
+that are cut off, as a failed copy leaves them. z5 kept the pixels that were
+in the buffer before (uncompressed and empty zstd chunks), or read past the
+end of the data and crashed (Blosc). Not offered to z5 yet.
+
+| Option | Default | Compression |
+|---|---|---|
+| `with_blosc`, `with_zlib`, `with_zstd` | `True` | Blosc, gzip and Zstandard: those in the Zarr v3 specification, and the defaults of Python's `zarr` |
+| `with_lz4`, `with_bzip2`, `with_xz` | `False` | Rarer ones, not tested |
+
+```bash
+conan create conan_dep_recipes/z5 --version=3.0.2.20261225 --build=missing -s:a build_type=Release -s:a compiler.cppstd=20
+```
+
+`test_package` writes an array with each compression, as v2, v3 and sharded
+v3, reads part of it back, and checks that chunks cut off are refused.

@@ -4221,7 +4221,8 @@ For 0.1 (each is described in §12 unless another section is named):
   what is left of instrument profiles: the plugin parts (§3, step 4),
   *Open Whole Exposure* on a server, and saved mosaic definitions (written, 2026-12-30).
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
-  and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
+  and file formats as plugins, and writing FITS and HDF5; reading Zarr (a
+  plugin that is not built by default), from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
@@ -5573,8 +5574,9 @@ Steps:
   still to come. The design is in
   `docs/notes/format-plugins-design.md`. Decided
   2026-12-30: a plugin may not replace a built-in reader; Zarr is a plugin,
-  in every full package, and also reads stores over SSH (SFTP), with nothing
-  installed on the other side; files and services share that one interface,
+  not built by default nor in the packages of 0.1, uses z5
+  (`conan_dep_recipes/z5`), and also reads stores over SSH (SFTP), with
+  nothing installed on the other side; files and services share that one interface,
   `io::DataSource` (called `ImageFile` until then). To settle:
   - *Sources go in the core, not the window.* Plugins today are Qt Widgets
     code in `fvui`, but `fvoyager-server` needs the same formats and has no
