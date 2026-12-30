@@ -625,7 +625,7 @@ void testWrittenByHand() {
     writeFile("x_2.fits", {{"AMPA", 300}});
     const std::string path = writeText("hand.fvmosaic", mosaicOf(R"({"file": "x_1.fits", "entry": "ampb"},
         {"file": "x_2.fits", "to_frame": [-1, 0, 20, 0, 1, 5], "shown": "[2:4,1:3]"})"));
-    const auto file = io::openImageFile(path);
+    const auto file = io::openDataSource(path);
     FV_CHECK(file->hdus().size() == 2 && file->hdus()[0].extName == "1 AMPB" && file->hdus()[1].extName == "2 AMPA");
     std::vector<std::string> notes;
     const Frame frame = loadFile(context({}), {{file.get()}, {}, nullptr, false}, notes).frame;
@@ -637,7 +637,7 @@ void testWrittenByHand() {
     FV_CHECK(pixel(frame.layers()[1], 2, 1) == 312.0);
 
     // One image is still placed as it says.
-    const auto one = io::openImageFile(
+    const auto one = io::openDataSource(
         writeText("one.fvmosaic", mosaicOf(R"({"file": "x_2.fits", "to_frame": [1, 0, 7, 0, 1, 0]})")));
     const LoadedFile single = loadFile(context({}), {{one.get()}, {}, nullptr, false}, notes);
     FV_CHECK(!single.hdu && single.frame.layers().size() == 1 && single.frame.layers()[0].toFrame.tx == 7.0);
@@ -659,7 +659,7 @@ void testSavedProblems() {
     writeFile("x_2.fits", {{"AMPA", 300}});
     const auto problem = [](const std::string& text) {
         const std::string path = writeText("bad.fvmosaic", text);
-        return failureOf([&] { io::openImageFile(path); });
+        return failureOf([&] { io::openDataSource(path); });
     };
     const auto says = [&](const std::string& text, const char* what) {
         const std::string got = problem(text);
@@ -683,7 +683,8 @@ void testSavedProblems() {
     says(mosaicOf(R"({"file": "other.fvmosaic"})"), "cannot hold another");
 
     // An expression that cannot be used: as stored, and said.
-    const auto file = io::openImageFile(writeText("expr.fvmosaic", mosaicOf(R"({"file": "x_2.fits", "values": "x +"})")));
+    const auto file = io::openDataSource(
+        writeText("expr.fvmosaic", mosaicOf(R"({"file": "x_2.fits", "values": "x +"})")));
     std::vector<std::string> notes;
     const Frame frame = loadFile(context({}), {{file.get()}, {}, nullptr, false}, notes).frame;
     FV_CHECK(mentions(notes, "values are as stored") && pixel(frame.layers()[0], 0, 0) == 300.0);

@@ -7,8 +7,8 @@
 #include "fv/core/Layout.h"
 #include "fv/core/ProfileLayout.h"
 #include "fv/core/Trim.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FilePixels.h"
-#include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
 #include "fv/core/io/MosaicFile.h"
 #include "fv/core/remote/TargetStore.h"
@@ -32,16 +32,16 @@ namespace {
 using Notes = std::vector<std::string>;
 
 /// A file's name without its folder, as UTF-8.
-std::string shownName(const io::ImageFile& file) {
+std::string shownName(const io::DataSource& file) {
     return QFileInfo(QFile::decodeName(QByteArray::fromStdString(file.path()))).fileName().toStdString();
 }
 
-const io::ImageFileEntry& entryAt(const io::ImageFile& file, int hdu) {
+const io::DataSourceEntry& entryAt(const io::DataSource& file, int hdu) {
     return file.hdus()[static_cast<std::size_t>(hdu)];
 }
 
 /// The header of the file's first entry; nullopt if there is none to read.
-std::optional<Metadata> primaryHeader(io::ImageFile& file) {
+std::optional<Metadata> primaryHeader(io::DataSource& file) {
     if (file.hdus().empty()) return std::nullopt;
     try {
         return file.readHeader(file.hdus().front().index);
@@ -52,15 +52,15 @@ std::optional<Metadata> primaryHeader(io::ImageFile& file) {
 
 /// A mosaic big enough to show placed before its pixels are read: 32 MB
 /// of pixels (a few tenths of a second to read, more if compressed).
-bool worthPlanning(const std::vector<io::ImageFile*>& files) {
+bool worthPlanning(const std::vector<io::DataSource*>& files) {
     std::size_t bytes = 0;
-    for (io::ImageFile* f : files)
+    for (io::DataSource* f : files)
         for (int hdu : io::mosaicHdus(*f)) bytes += io::imageBytes(entryAt(*f, hdu));
     return bytes >= std::size_t{32} << 20;
 }
 
 /// The planned layers' pixels, read here and now.
-void readNow(Frame& planned, const std::vector<io::ImageFile*>& files) {
+void readNow(Frame& planned, const std::vector<io::DataSource*>& files) {
     std::vector<std::pair<std::size_t, std::shared_ptr<ImageDocument>>> read;
     std::mutex mutex;
     io::readPlannedLayers(planned, files, [&](std::size_t i, std::shared_ptr<ImageDocument> d) {
@@ -76,8 +76,8 @@ void readNow(Frame& planned, const std::vector<io::ImageFile*>& files) {
 /// The headers of the files' first entries, by path.
 class PrimaryHeaders {
 public:
-    explicit PrimaryHeaders(const std::vector<io::ImageFile*>& files) {
-        for (io::ImageFile* f : files)
+    explicit PrimaryHeaders(const std::vector<io::DataSource*>& files) {
+        for (io::DataSource* f : files)
             if (auto header = primaryHeader(*f)) byPath_[f->path()] = std::move(*header);
     }
 
@@ -93,7 +93,7 @@ private:
 
 /// The layers' `[labels]`, from each one's header, then its file's primary.
 /// Labels that cannot be used are noted.
-void labelLayers(Frame& frame, const Profile& profile, const std::vector<io::ImageFile*>& files, Notes& notes) {
+void labelLayers(Frame& frame, const Profile& profile, const std::vector<io::DataSource*>& files, Notes& notes) {
     try {
         const auto labels = ProfileLabels::of(profile);
         if (!labels) return;
@@ -149,7 +149,7 @@ bool splitImages(Frame& frame, const ProfileSplit& split, const ProfileLayout* l
 }
 
 /// Places the frame's layers by the profile's layout, if it knows them all.
-void placeOutputs(Frame& frame, const ProfileLayout& layout, const std::vector<io::ImageFile*>& files) {
+void placeOutputs(Frame& frame, const ProfileLayout& layout, const std::vector<io::DataSource*>& files) {
     const PrimaryHeaders primaries(files);
     std::vector<LayoutInput> inputs;
     for (const Layer& layer : frame.layers())
@@ -175,7 +175,7 @@ struct LoadedMosaic {
 /// The files' images as one mosaic: placed by `profile` if it fits
 /// (outputs shown whole when `untrimmed`), else by DETSEC or in a grid,
 /// with the profile's labels and world.
-LoadedMosaic loadMosaic(const std::vector<io::ImageFile*>& files, const Profile* profile,
+LoadedMosaic loadMosaic(const std::vector<io::DataSource*>& files, const Profile* profile,
                         const std::vector<std::string>& ignoredSections, bool untrimmed, bool plan, Notes& notes) {
     LoadedMosaic out;
     // The profile, if any, places the layers first; the DETSEC and grid
@@ -209,13 +209,13 @@ LoadedMosaic loadMosaic(const std::vector<io::ImageFile*>& files, const Profile*
     const std::optional<ProfileSplit> split = profile ? splitOf(*profile, notes) : std::nullopt;
     plan = plan && !split;   // cut up once they are read
     bool inParts = false;    // a layer too large to hold
-    for (io::ImageFile* f : files)
+    for (io::DataSource* f : files)
         for (int hdu : io::mosaicHdus(*f)) inParts = inParts || io::readsInParts(*f, hdu);
     std::optional<Frame> planned;
     if (inParts || (plan && worthPlanning(files))) planned = io::planMosaic(files, providers, leaveOut);
     if (planned && inParts) {
         for (Layer& layer : planned->layers())
-            for (io::ImageFile* f : files)
+            for (io::DataSource* f : files)
                 if (f->path() == layer.source.path && io::readsInParts(*f, layer.source.hdu))
                     layer.remote = io::FilePixels::open(*f, layer.source.hdu);
         if (!plan) readNow(*planned, files);
@@ -241,11 +241,11 @@ LoadedMosaic loadMosaic(const std::vector<io::ImageFile*>& files, const Profile*
 
 /// One entry of a file as a frame, with its readout when `profile` knows
 /// it (for CCD Regions).
-Frame entryFrame(io::ImageFile& file, int hdu, const Profile* profile) {
+Frame entryFrame(io::DataSource& file, int hdu, const Profile* profile) {
     Frame frame;
     if (io::readsInParts(file, hdu)) {   // too large to hold: its tiles are read as they are shown
         Layer layer;
-        const io::ImageFileEntry& e = entryAt(file, hdu);
+        const io::DataSourceEntry& e = entryAt(file, hdu);
         layer.name = e.extName.empty() ? "HDU " + std::to_string(hdu) : e.extName;
         layer.source = SourceRef{file.path(), hdu};
         layer.remote = io::FilePixels::open(file, hdu);
@@ -273,7 +273,7 @@ Frame entryFrame(io::ImageFile& file, int hdu, const Profile* profile) {
 /// Splits one entry shown on its own into its outputs if the profile says
 /// so, placed by its layout if that knows them, and labels them. The focal
 /// plane they are then placed in, if any.
-std::optional<ProfileWorld> splitEntry(Frame& frame, io::ImageFile& file, const Profile& profile, bool untrimmed,
+std::optional<ProfileWorld> splitEntry(Frame& frame, io::DataSource& file, const Profile& profile, bool untrimmed,
                                        Notes& notes) {
     const std::optional<ProfileSplit> split = splitOf(profile, notes);
     if (!split) return std::nullopt;
@@ -314,10 +314,10 @@ void correct(Layer& l, const std::shared_ptr<const math::PixelExpression>& expre
 }
 
 /// What a saved mosaic says of its layers besides their places.
-void asSaved(Frame& frame, const std::vector<io::ImageFile*>& files, Notes& notes) {
+void asSaved(Frame& frame, const std::vector<io::DataSource*>& files, Notes& notes) {
     for (Layer& layer : frame.layers()) {
         const io::MosaicFile* file = nullptr;
-        for (const io::ImageFile* f : files)
+        for (const io::DataSource* f : files)
             if (f->path() == layer.source.path) file = dynamic_cast<const io::MosaicFile*>(f);
         if (!file) continue;
         const io::MosaicLayer& saved = file->definition().layers.at(static_cast<std::size_t>(layer.source.hdu));
@@ -444,8 +444,8 @@ FileChoices LoadContext::choicesFor(const std::string& path) const {
 LoadedFile loadFile(const LoadContext& context, const LoadRequest& request, std::vector<std::string>& notes) {
     if (request.files.empty()) throw std::invalid_argument("loadFile: no file");
     LoadedFile out;
-    const std::vector<io::ImageFile*>& files = request.files;
-    io::ImageFile& main = *files.front();
+    const std::vector<io::DataSource*>& files = request.files;
+    io::DataSource& main = *files.front();
     const std::string fileName = shownName(main);
     std::string profileNote;
     const Profile* profile = profileFor(context, main, &profileNote);
@@ -455,14 +455,14 @@ LoadedFile loadFile(const LoadContext& context, const LoadRequest& request, std:
     if (!profileNote.empty()) notes.push_back(profileNote);
     out.name = io::fileStem(main.path());
     if (files.size() > 1)
-        for (const io::ImageFile* f : files) out.mosaicFiles.push_back(f->path());
+        for (const io::DataSource* f : files) out.mosaicFiles.push_back(f->path());
     out.hdu = request.hdu;
     if (!out.hdu && files.size() == 1)
         out.hdu = remote::TargetStore::entryToOpen(main, std::nullopt, {}, /*together=*/true);
     if (out.hdu) {   // that entry alone
-        io::ImageFile& file = request.hdu && request.entryFile ? *request.entryFile : main;
+        io::DataSource& file = request.hdu && request.entryFile ? *request.entryFile : main;
         remote::TargetStore::entryToOpen(file, out.hdu, {}, /*together=*/false);   // throws if there is none
-        const io::ImageFileEntry& entry = entryAt(file, *out.hdu);
+        const io::DataSourceEntry& entry = entryAt(file, *out.hdu);
         if (&file != &main) {
             profile = profileFor(context, file);
             out.name = io::fileStem(file.path());
@@ -518,7 +518,7 @@ LoadedFile loadFile(const LoadContext& context, const LoadRequest& request, std:
     return out;
 }
 
-const Profile* profileFor(const LoadContext& context, io::ImageFile& file, std::string* note) {
+const Profile* profileFor(const LoadContext& context, io::DataSource& file, std::string* note) {
     if (note) note->clear();
     if (!context.profiles || dynamic_cast<const io::MosaicFile*>(&file)) return nullptr;   // a saved mosaic says it all
     if (const auto chosenName = context.choicesFor(file.path()).profile) {
@@ -534,7 +534,7 @@ const Profile* profileFor(const LoadContext& context, io::ImageFile& file, std::
     return choice.profile;
 }
 
-ProfileMatchInput matchInput(io::ImageFile& file, std::vector<Metadata>& headers) {
+ProfileMatchInput matchInput(io::DataSource& file, std::vector<Metadata>& headers) {
     ProfileMatchInput in;
     headers.clear();
     if (file.hdus().empty()) return in;

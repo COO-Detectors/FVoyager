@@ -72,7 +72,7 @@ struct FV_CORE_EXPORT ColumnBlock {
 };
 
 /// One table of a file. Readers keep their own file handle, so they stay
-/// usable after the ImageFile they came from is closed. Not thread-safe.
+/// usable after the DataSource they came from is closed. Not thread-safe.
 class FV_CORE_EXPORT TableReader {
 public:
     virtual ~TableReader();

@@ -6,13 +6,13 @@
 
 #include <QApplication>
 
-using fv::io::ImageFileEntry;
+using fv::io::DataSourceEntry;
 using fv::io::EntryKind;
 
 namespace {
 
-ImageFileEntry entry(int index, std::string name, int parent, bool image) {
-    ImageFileEntry e;
+DataSourceEntry entry(int index, std::string name, int parent, bool image) {
+    DataSourceEntry e;
     e.index = index;
     e.extName = std::move(name);
     e.parent = parent;

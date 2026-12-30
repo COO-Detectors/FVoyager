@@ -1,7 +1,8 @@
 #pragma once
-// A file the viewer can open: one or more entries (FITS HDUs, arrays of a
-// NumPy file, ...), some of which hold images. The window, the HDU list and
-// mosaics work through this interface, so they do not care about the format.
+// Something the viewer can open: one or more entries (FITS HDUs, arrays of a
+// NumPy file, ...), some of which hold images or tables. The window, the HDU
+// list and mosaics work through this interface, so they do not care about the
+// format.
 
 #include "fv/core/ImageDocument.h"
 #include "fv/core/Metadata.h"
@@ -21,7 +22,7 @@ enum class EntryKind { Image, AsciiTable, BinaryTable, Other };
 
 /// Summary of one entry (a FITS HDU, an HDF5 dataset, a NumPy array, ...),
 /// gathered when the file is opened. Each format fills in what applies.
-struct FV_CORE_EXPORT ImageFileEntry {
+struct FV_CORE_EXPORT DataSourceEntry {
     int index = 0;                  ///< 0-based (0 = primary HDU)
     EntryKind kind = EntryKind::Image;
     std::string extName;            ///< EXTNAME / array name / HDF5 dataset path, if any
@@ -33,14 +34,14 @@ struct FV_CORE_EXPORT ImageFileEntry {
     bool compressed = false;        ///< Tile-compressed image (fpack)
     std::string pixelType;          ///< Non-FITS formats: e.g. "float32"; overrides equivBitpix
     std::string kindName;           ///< Non-FITS formats: e.g. "dataset", "string"; shown as the kind
-    long long tableRows = -1;       ///< Tables (ImageFile::openTable works): rows; -1 if not a table
+    long long tableRows = -1;       ///< Tables (DataSource::openTable works): rows; -1 if not a table
     int tableColumns = 0;           ///< Tables: columns
     /// The entry this one is inside (an HDF5 group), -1 at the top. Entries
     /// come in tree order: a group before what it holds. FITS: always -1.
     int parent = -1;
 
     bool hasImageData() const;
-    /// The entry can be read as a table (ImageFile::openTable).
+    /// The entry can be read as a table (DataSource::openTable).
     bool isTable() const { return tableRows >= 0; }
     /// Pixel type after scaling, e.g. "uint16", "float32"; empty for tables.
     std::string pixelTypeName() const;
@@ -48,14 +49,14 @@ struct FV_CORE_EXPORT ImageFileEntry {
     std::string describe() const;
 };
 
-class FV_CORE_EXPORT ImageFile {
+class FV_CORE_EXPORT DataSource {
 public:
-    virtual ~ImageFile();
+    virtual ~DataSource();
 
     virtual const std::string& path() const = 0;
     /// Short format name for messages, e.g. "FITS", "NumPy".
     virtual std::string formatName() const = 0;
-    virtual const std::vector<ImageFileEntry>& hdus() const = 0;
+    virtual const std::vector<DataSourceEntry>& hdus() const = 0;
 
     /// Header / attributes of an entry, shown in the header dock.
     virtual Metadata readHeader(int hdu) = 0;
@@ -96,11 +97,11 @@ public:
     int findHdu(const std::string& name) const;
 
 protected:
-    ImageFile() = default;
-    ImageFile(const ImageFile&) = default;
-    ImageFile(ImageFile&&) noexcept = default;
-    ImageFile& operator=(const ImageFile&) = default;
-    ImageFile& operator=(ImageFile&&) noexcept = default;
+    DataSource() = default;
+    DataSource(const DataSource&) = default;
+    DataSource(DataSource&&) noexcept = default;
+    DataSource& operator=(const DataSource&) = default;
+    DataSource& operator=(DataSource&&) noexcept = default;
 };
 
 /// Opens `path` with the reader matching its contents (magic bytes, not the
@@ -110,7 +111,7 @@ protected:
 /// frames have no magic bytes: any file ending in .raw goes to that reader,
 /// which checks the size in its name against the file size; .fvmosaic
 /// files are saved mosaics (MosaicFile.h). Throws the reader's error type.
-FV_CORE_EXPORT std::unique_ptr<ImageFile> openImageFile(const std::string& path);
+FV_CORE_EXPORT std::unique_ptr<DataSource> openDataSource(const std::string& path);
 
 /// A file name with one entry picked in brackets, as ds9 and ginga take it:
 /// "flat.fits[0]" (by index), "flat.fits[AMPE]" (by EXTNAME, quotes

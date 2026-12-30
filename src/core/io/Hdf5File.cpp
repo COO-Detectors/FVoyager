@@ -550,7 +550,7 @@ struct EntryInfo {
 
 struct Scan {
     bool matlab = false;
-    std::vector<ImageFileEntry> entries;
+    std::vector<DataSourceEntry> entries;
     std::vector<EntryInfo> info;
     std::vector<std::string> skipped;   ///< group prefixes ("a/b/") not to descend into
     std::exception_ptr error;
@@ -570,7 +570,7 @@ void addDataset(Scan& scan, hid_t dataset, const std::string& name) {
     }
     info.pixel = classify(type.get());
 
-    ImageFileEntry entry;
+    DataSourceEntry entry;
     entry.extName = "/" + name;
     entry.kind = info.pixel.image ? EntryKind::Image : EntryKind::Other;
     entry.kindName = info.pixel.image ? "dataset" : info.pixel.kind;
@@ -624,7 +624,7 @@ bool addMatlabGroup(Scan& scan, hid_t group, const std::string& name) {
     EntryInfo info;
     info.objectPath = name;
     info.matlabClass = matlabClass;
-    ImageFileEntry entry;
+    DataSourceEntry entry;
     entry.extName = "/" + name;
     entry.kind = EntryKind::Other;
     entry.kindName = sparse ? "sparse " + matlabClass : matlabClass;
@@ -640,7 +640,7 @@ void addGroup(Scan& scan, hid_t group, const std::string& name) {
     EntryInfo info;
     info.objectPath = name.empty() ? "." : name;
     if (scan.matlab) info.matlabClass = stringAttribute(group, "MATLAB_class");
-    ImageFileEntry entry;
+    DataSourceEntry entry;
     entry.extName = "/" + name;
     entry.kind = EntryKind::Other;
     entry.kindName = scan.matlab && info.matlabClass == "struct" ? "struct" : "group";
@@ -670,11 +670,11 @@ void arrangeTree(Scan& scan) {
         keys[i] = parts(scan.entries[i].extName);
     }
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return keys[a] < keys[b]; });
-    std::vector<ImageFileEntry> entries;
+    std::vector<DataSourceEntry> entries;
     std::vector<EntryInfo> info;
     std::map<std::string, int> index;   // path -> new index
     for (const std::size_t i : order) {
-        ImageFileEntry e = std::move(scan.entries[i]);
+        DataSourceEntry e = std::move(scan.entries[i]);
         e.index = static_cast<int>(entries.size());
         e.parent = -1;
         if (e.extName != "/") {
@@ -945,7 +945,7 @@ struct Hdf5File::Impl {
     std::string path;
     std::string matHeader;   ///< MAT-file description; empty for plain HDF5
     std::shared_ptr<Id> file;   ///< shared with table readers, which may outlive this
-    std::vector<ImageFileEntry> entries;
+    std::vector<DataSourceEntry> entries;
     std::vector<EntryInfo> info;
     std::map<int, std::optional<float>> fillValues;   ///< readRegion's, by entry (under the HDF5 lock)
 
@@ -990,12 +990,12 @@ std::string Hdf5File::formatName() const { return isMatlab() ? "MATLAB" : "HDF5"
 
 bool Hdf5File::isMatlab() const { return !impl_->matHeader.empty(); }
 
-const std::vector<ImageFileEntry>& Hdf5File::hdus() const { return impl_->entries; }
+const std::vector<DataSourceEntry>& Hdf5File::hdus() const { return impl_->entries; }
 
 Metadata Hdf5File::readHeader(int hdu) {
     const QuietErrors quiet;
     const EntryInfo& info = impl_->entry(hdu);
-    const ImageFileEntry& entry = impl_->entries[static_cast<std::size_t>(hdu)];
+    const DataSourceEntry& entry = impl_->entries[static_cast<std::size_t>(hdu)];
     Id object = checked(H5Oopen(impl_->file->get(), info.objectPath.c_str(), H5P_DEFAULT), H5Oclose,
                         "opening " + entry.extName);
 
@@ -1048,7 +1048,7 @@ Metadata Hdf5File::readHeader(int hdu) {
 std::shared_ptr<ImageDocument> Hdf5File::readImage(int hdu) {
     const QuietErrors quiet;
     const EntryInfo& info = impl_->entry(hdu);
-    const ImageFileEntry& entry = impl_->entries[static_cast<std::size_t>(hdu)];
+    const DataSourceEntry& entry = impl_->entries[static_cast<std::size_t>(hdu)];
     if (!entry.hasImageData()) {
         throw Hdf5Error(impl_->path + ": " + entry.extName + " holds no image" +
                         (entry.kindName.empty() ? std::string() : " (" + entry.kindName + ")"));
@@ -1093,7 +1093,7 @@ std::shared_ptr<ImageDocument> Hdf5File::readImage(int hdu) {
 
 bool Hdf5File::canReadRegion(int hdu) const {
     if (isMatlab() || hdu < 0 || hdu >= static_cast<int>(impl_->entries.size())) return false;
-    const ImageFileEntry& entry = impl_->entries[static_cast<std::size_t>(hdu)];
+    const DataSourceEntry& entry = impl_->entries[static_cast<std::size_t>(hdu)];
     const EntryInfo& info = impl_->info[static_cast<std::size_t>(hdu)];
     if (!entry.hasImageData() || info.dims.size() < 2) return false;
     const dip::DataType t = info.pixel.type;
@@ -1102,7 +1102,7 @@ bool Hdf5File::canReadRegion(int hdu) const {
 
 void Hdf5File::readRegion(int hdu, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w, std::size_t h,
                           std::size_t step, float* out) {
-    if (!canReadRegion(hdu)) ImageFile::readRegion(hdu, plane, x0, y0, w, h, step, out);   // throws
+    if (!canReadRegion(hdu)) DataSource::readRegion(hdu, plane, x0, y0, w, h, step, out);   // throws
     const QuietErrors quiet;
     const EntryInfo& info = impl_->entry(hdu);
     const std::string& name = impl_->entries[static_cast<std::size_t>(hdu)].extName;
@@ -1144,7 +1144,7 @@ void Hdf5File::readRegion(int hdu, std::size_t plane, std::size_t x0, std::size_
 
 std::unique_ptr<TableReader> Hdf5File::openTable(int hdu) const {
     const EntryInfo& info = impl_->entry(hdu);
-    const ImageFileEntry& entry = impl_->entries[static_cast<std::size_t>(hdu)];
+    const DataSourceEntry& entry = impl_->entries[static_cast<std::size_t>(hdu)];
     if (!entry.isTable()) throw Hdf5Error(impl_->path + ": " + entry.extName + " is not a table");
     const QuietErrors quiet;
     return std::make_unique<Hdf5TableReader>(impl_->file, info.objectPath,

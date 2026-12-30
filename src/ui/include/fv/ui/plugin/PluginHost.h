@@ -36,7 +36,7 @@ class QDockWidget;
 class QWidget;
 
 namespace fv::io {
-class ImageFile;
+class DataSource;
 }
 
 namespace fv::ui {
@@ -95,7 +95,7 @@ public:
         std::function<void(const QString&)> closeTarget;
         std::function<bool(const QString&)> hasTarget;
         // The file shown (a file target's) and the entry picked in its HDU list; unset: none.
-        std::function<io::ImageFile*()> file;
+        std::function<io::DataSource*()> file;
         std::function<int()> selectedEntry;
         // Memory of what was shown (PluginMemory); unset: never available.
         /// The key of the local file's entry on screen ("hdu:2", "mosaic");
@@ -145,7 +145,7 @@ public:
     /// The file (FITS, HDF5, ...) of the target shown, when it was opened
     /// from one; null otherwise. Valid until fileChanged(); its entries'
     /// isTable() and openTable() give tables (readers that outlive the file).
-    io::ImageFile* file() const;
+    io::DataSource* file() const;
     /// The entry of file() last picked in the HDU list or shown, -1 if none.
     int selectedEntry() const;
 

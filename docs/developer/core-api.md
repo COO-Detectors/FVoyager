@@ -90,7 +90,7 @@ instrument profiles. It needs only Qt Core.
 
 ## Files, layouts and profiles
 
-```{doxygenfile} ImageFile.h
+```{doxygenfile} DataSource.h
 ```
 
 ```{doxygenfile} MosaicFile.h

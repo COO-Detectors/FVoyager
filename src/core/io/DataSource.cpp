@@ -1,4 +1,4 @@
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 
 #include <algorithm>
 #include <cctype>
@@ -16,11 +16,11 @@
 
 namespace fv::io {
 
-ImageFile::~ImageFile() = default;
+DataSource::~DataSource() = default;
 
-int ImageFile::defaultImageHdu() const {
+int DataSource::defaultImageHdu() const {
     int fallback = -1;
-    for (const ImageFileEntry& info : hdus()) {
+    for (const DataSourceEntry& info : hdus()) {
         if (!info.hasImageData()) continue;
         if (info.axes.size() >= 2) return info.index;
         if (fallback < 0) fallback = info.index;
@@ -28,39 +28,39 @@ int ImageFile::defaultImageHdu() const {
     return fallback;
 }
 
-int ImageFile::findHdu(const std::string& name) const {
+int DataSource::findHdu(const std::string& name) const {
     if (name.empty()) return -1;
-    for (const ImageFileEntry& info : hdus())
+    for (const DataSourceEntry& info : hdus())
         if (info.extName == name) return info.index;
     const std::string wanted = fv::detail::lower(name);
-    for (const ImageFileEntry& info : hdus())
+    for (const DataSourceEntry& info : hdus())
         if (fv::detail::lower(info.extName) == wanted) return info.index;
     return -1;
 }
 
-int ImageFile::firstTableHdu() const {
-    for (const ImageFileEntry& info : hdus())
+int DataSource::firstTableHdu() const {
+    for (const DataSourceEntry& info : hdus())
         if (info.isTable()) return info.index;
     return -1;
 }
 
-std::unique_ptr<TableReader> ImageFile::openTable(int hdu) const {
+std::unique_ptr<TableReader> DataSource::openTable(int hdu) const {
     throw Failure(formatName() + " entry " + std::to_string(hdu) + " of " + path() + " is not a table");
 }
 
-bool ImageFile::canReadRegion(int /*hdu*/) const {
+bool DataSource::canReadRegion(int /*hdu*/) const {
     return false;
 }
 
-std::vector<std::string> ImageFile::otherFiles() const { return {}; }
+std::vector<std::string> DataSource::otherFiles() const { return {}; }
 
-void ImageFile::readRegion(int hdu, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t,
+void DataSource::readRegion(int hdu, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t,
                            float*) {
     throw Failure(formatName() + " entry " + std::to_string(hdu) + " of " + path() +
                              " cannot be read in parts");
 }
 
-std::unique_ptr<ImageFile> openImageFile(const std::string& path) {
+std::unique_ptr<DataSource> openDataSource(const std::string& path) {
     if (MosaicDefinition::isDefinition(path)) return MosaicFile::open(path);
     if (NpyFile::isNpy(path)) return std::make_unique<NpyFile>(NpyFile::open(path));
     if (Hdf5File::isHdf5(path)) return std::make_unique<Hdf5File>(Hdf5File::open(path));   // also MAT v7.3

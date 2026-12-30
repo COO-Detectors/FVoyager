@@ -14,7 +14,7 @@
 
 #include "fv/core/Error.h"
 #include "fv/core/export.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 
 #include <memory>
 #include <string>
@@ -31,7 +31,7 @@ public:
 /// Platform: ..."), or empty if `path` does not start like one.
 FV_CORE_EXPORT std::string matFileHeaderText(const std::string& path);
 
-class FV_CORE_EXPORT Hdf5File : public ImageFile {
+class FV_CORE_EXPORT Hdf5File : public DataSource {
 public:
     /// True if the file carries the HDF5 signature (at offset 0, or after a
     /// user block at 512, 1024, 2048, ... bytes).
@@ -48,7 +48,7 @@ public:
     /// "MATLAB" for MAT-files, else "HDF5".
     std::string formatName() const override;
     bool isMatlab() const;
-    const std::vector<ImageFileEntry>& hdus() const override;
+    const std::vector<DataSourceEntry>& hdus() const override;
 
     /// Dataset description (path, type, shape, layout, filters) followed by
     /// its attributes. Throws Hdf5Error.

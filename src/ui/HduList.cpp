@@ -14,7 +14,7 @@ namespace {
 
 enum Column { Index, Name, Kind, Size, Type, ColumnCount };
 
-QString kindText(const io::ImageFileEntry& info) {
+QString kindText(const io::DataSourceEntry& info) {
     if (!info.kindName.empty()) return QString::fromStdString(info.kindName);
     switch (info.kind) {
     case io::EntryKind::AsciiTable: return HduList::tr("ASCII table");
@@ -26,7 +26,7 @@ QString kindText(const io::ImageFileEntry& info) {
     return info.compressed ? HduList::tr("image (compressed)") : HduList::tr("image");
 }
 
-QString sizeText(const io::ImageFileEntry& info) {
+QString sizeText(const io::DataSourceEntry& info) {
     if (info.isTable()) return HduList::tr("%L1 rows × %2 cols").arg(info.tableRows).arg(info.tableColumns);
     if (!info.hasImageData()) {
         if (info.kind == io::EntryKind::Image) return HduList::tr("no data");
@@ -57,7 +57,8 @@ HduList::HduList(QWidget* parent) : QTreeWidget(parent) {
         QTreeWidgetItem* item = itemAt(pos);
         if (!item) return;
         const int hdu = item->data(Index, Qt::UserRole).toInt();
-        const auto e = std::find_if(hdus_.begin(), hdus_.end(), [hdu](const io::ImageFileEntry& x) { return x.index == hdu; });
+        const auto e = std::find_if(hdus_.begin(), hdus_.end(),
+                                    [hdu](const io::DataSourceEntry& x) { return x.index == hdu; });
         if (e == hdus_.end() || !e->hasImageData()) return;
         QMenu menu(this);
         menu.addAction(tr("Show in New View"), this, [this, hdu] { emit showInNewViewRequested(hdu); })
@@ -74,16 +75,16 @@ void HduList::mousePressEvent(QMouseEvent* event) {
     QTreeWidget::mousePressEvent(event);
 }
 
-void HduList::setHdus(const std::vector<io::ImageFileEntry>& hdus) {
+void HduList::setHdus(const std::vector<io::DataSourceEntry>& hdus) {
     const QSignalBlocker blocker(this);
     clear();
     hdus_ = hdus;
     // A tree when entries nest (HDF5 groups); FITS stays a flat list.
     bool nested = false;
-    for (const io::ImageFileEntry& info : hdus_) nested = nested || info.parent >= 0;
+    for (const io::DataSourceEntry& info : hdus_) nested = nested || info.parent >= 0;
     setRootIsDecorated(nested);
     std::vector<QTreeWidgetItem*> items(hdus_.size(), nullptr);
-    for (const io::ImageFileEntry& info : hdus_) {
+    for (const io::DataSourceEntry& info : hdus_) {
         QTreeWidgetItem* up = info.parent >= 0 && info.parent < static_cast<int>(items.size())
                                   ? items[static_cast<std::size_t>(info.parent)]
                                   : nullptr;

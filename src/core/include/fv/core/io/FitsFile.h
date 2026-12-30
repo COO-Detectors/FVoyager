@@ -4,7 +4,7 @@
 #include "fv/core/ImageDocument.h"
 #include "fv/core/Metadata.h"
 #include "fv/core/export.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 
 #include <memory>
 #include <string>
@@ -25,7 +25,7 @@ private:
 /// anything fits_open_file does, including gzip-compressed files and
 /// tile-compressed (fpack) images. Not thread-safe: use one FitsFile per
 /// thread.
-class FV_CORE_EXPORT FitsFile : public ImageFile {
+class FV_CORE_EXPORT FitsFile : public DataSource {
 public:
     /// Opens the file and scans its HDUs. Throws FitsError.
     static FitsFile open(const std::string& path);
@@ -36,7 +36,7 @@ public:
 
     const std::string& path() const override;
     std::string formatName() const override { return "FITS"; }
-    const std::vector<ImageFileEntry>& hdus() const override;
+    const std::vector<DataSourceEntry>& hdus() const override;
 
     /// Header of an HDU. For compressed images this is the header of the
     /// uncompressed image, as fpack/funpack would show it.

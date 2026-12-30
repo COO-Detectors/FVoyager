@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/ui/export.h"
 
 #include <QTreeWidget>
@@ -19,7 +19,7 @@ class FV_UI_EXPORT HduList : public QTreeWidget {
 public:
     explicit HduList(QWidget* parent = nullptr);
 
-    void setHdus(const std::vector<fv::io::ImageFileEntry>& hdus);
+    void setHdus(const std::vector<fv::io::DataSourceEntry>& hdus);
     void clearHdus();
 
     /// Marks `hdu` as the displayed one and selects it (without emitting).
@@ -38,7 +38,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
 
 private:
-    std::vector<fv::io::ImageFileEntry> hdus_;
+    std::vector<fv::io::DataSourceEntry> hdus_;
 };
 
 } // namespace fv::ui

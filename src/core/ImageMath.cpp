@@ -8,9 +8,9 @@
 
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImagePlane.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
-#include "fv/core/io/ImageFile.h"
 
 #include <algorithm>
 #include <atomic>

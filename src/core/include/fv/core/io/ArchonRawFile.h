@@ -12,7 +12,7 @@
 
 #include "fv/core/Error.h"
 #include "fv/core/export.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 
 #include <memory>
 #include <optional>
@@ -39,7 +39,7 @@ struct FV_CORE_EXPORT ArchonRawName {
 /// name_WxH.raw, the extension in any case. nullopt if it does not match.
 FV_CORE_EXPORT std::optional<ArchonRawName> parseArchonRawName(std::string_view fileName);
 
-class FV_CORE_EXPORT ArchonRawFile : public ImageFile {
+class FV_CORE_EXPORT ArchonRawFile : public DataSource {
 public:
     /// True if the path ends in .raw (any case): such files are Archon
     /// frames or nothing we can read, so open() gives the reason.
@@ -56,7 +56,7 @@ public:
     const std::string& path() const override;
     std::string formatName() const override { return "Archon raw"; }
     /// A single entry: the frame.
-    const std::vector<ImageFileEntry>& hdus() const override;
+    const std::vector<DataSourceEntry>& hdus() const override;
 
     /// A made-up header: the size, bit depth and frame number from the name.
     Metadata readHeader(int hdu) override;

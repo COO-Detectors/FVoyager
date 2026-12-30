@@ -8,7 +8,7 @@
 #include "fv/core/BuildInfo.h"
 #include "fv/core/Config.h"
 #include "fv/core/ConfigCli.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 #include "fv/core/remote/ConnectionFile.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/core/remote/RemoteClient.h"

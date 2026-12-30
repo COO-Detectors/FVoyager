@@ -10,7 +10,7 @@
 
 #include "fv/core/Error.h"
 #include "fv/core/export.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -39,7 +39,7 @@ struct FV_CORE_EXPORT NpyHeader {
 /// may cover just the header; the data are not needed. Throws NpyError.
 FV_CORE_EXPORT NpyHeader parseNpyHeader(const void* data, std::size_t size);
 
-class FV_CORE_EXPORT NpyFile : public ImageFile {
+class FV_CORE_EXPORT NpyFile : public DataSource {
 public:
     /// True if the file starts with the .npy magic string.
     static bool isNpy(const std::string& path);
@@ -54,7 +54,7 @@ public:
     const std::string& path() const override;
     std::string formatName() const override { return "NumPy"; }
     /// A single entry: the array.
-    const std::vector<ImageFileEntry>& hdus() const override;
+    const std::vector<DataSourceEntry>& hdus() const override;
 
     /// The array's description (format version, dtype, shape, order).
     Metadata readHeader(int hdu) override;

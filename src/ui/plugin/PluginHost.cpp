@@ -87,7 +87,7 @@ void PluginHost::setRoiColor(const QString& name, const QColor& color) {
 }
 QString PluginHost::displayName() const { return backend_.displayName ? backend_.displayName() : QString(); }
 QWidget* PluginHost::window() const { return view_->window(); }
-io::ImageFile* PluginHost::file() const { return backend_.file ? backend_.file() : nullptr; }
+io::DataSource* PluginHost::file() const { return backend_.file ? backend_.file() : nullptr; }
 int PluginHost::selectedEntry() const { return backend_.selectedEntry ? backend_.selectedEntry() : -1; }
 
 QDockWidget* PluginHost::addDock(QWidget* content, const QString& title, const QString& objectName,

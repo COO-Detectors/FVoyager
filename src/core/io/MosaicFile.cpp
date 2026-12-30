@@ -377,7 +377,7 @@ std::unique_ptr<MosaicFile> MosaicFile::open(const std::string& path) {
                            : l.hdu >= 0     ? "HDU " + std::to_string(l.hdu)
                                             : std::string("image")));
         l.hdu = found;
-        ImageFileEntry entry = file->hdus()[static_cast<std::size_t>(found)];
+        DataSourceEntry entry = file->hdus()[static_cast<std::size_t>(found)];
         if (!entry.hasImageData() || entry.axes.size() < 2)
             throw Failure(where + entry.describe() + " of " + shownName(l.path) + " is not an image");
         if (l.output) {
@@ -447,7 +447,7 @@ bool MosaicFile::canReadRegion(int hdu) const {
 
 void MosaicFile::readRegion(int hdu, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w, std::size_t h,
                             std::size_t step, float* out) {
-    if (!canReadRegion(hdu)) return ImageFile::readRegion(hdu, plane, x0, y0, w, h, step, out);
+    if (!canReadRegion(hdu)) return DataSource::readRegion(hdu, plane, x0, y0, w, h, step, out);
     const MosaicLayer& l = layerAt(hdu);
     FileCache::shared().open(l.path)->readRegion(l.hdu, plane, x0, y0, w, h, step, out);
 }

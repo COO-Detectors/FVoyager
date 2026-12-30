@@ -1,7 +1,7 @@
 #pragma once
 // Saved mosaics (docs/DESIGN.md §3, "Saved mosaics"): a small JSON file,
 // .fvmosaic, that lists the images of a mosaic, the files they are in and
-// where each goes. It is read as an image file whose entries are the
+// where each goes. It is read as a data source whose entries are the
 // layers, so whatever opens files opens it: the viewer, servers, Python.
 //
 //   {"format": "fvoyager-mosaic", "version": 1,
@@ -14,7 +14,7 @@
 #include "fv/core/Layout.h"
 #include "fv/core/World.h"
 #include "fv/core/export.h"
-#include "fv/core/io/ImageFile.h"
+#include "fv/core/io/DataSource.h"
 
 #include <cstddef>
 #include <memory>
@@ -65,10 +65,10 @@ struct FV_CORE_EXPORT MosaicDefinition {
     friend bool operator==(const MosaicDefinition&, const MosaicDefinition&) = default;
 };
 
-/// A saved mosaic as an image file: entry i is its layer i. The files it
+/// A saved mosaic as a data source: entry i is its layer i. The files it
 /// names are read through FileCache::shared(). fv::loadFile() places the
 /// entries as saved; read one by one they are plain images.
-class FV_CORE_EXPORT MosaicFile final : public ImageFile {
+class FV_CORE_EXPORT MosaicFile final : public DataSource {
 public:
     /// Opens it and looks up each layer's image. Throws Failure if a file
     /// or an entry is missing.
@@ -76,7 +76,7 @@ public:
 
     const std::string& path() const override { return path_; }
     std::string formatName() const override { return "FVoyager mosaic"; }
-    const std::vector<ImageFileEntry>& hdus() const override { return entries_; }
+    const std::vector<DataSourceEntry>& hdus() const override { return entries_; }
     Metadata readHeader(int hdu) override;
     std::shared_ptr<ImageDocument> readImage(int hdu) override;
     bool canReadRegion(int hdu) const override;
@@ -95,7 +95,7 @@ private:
 
     std::string path_;
     MosaicDefinition definition_;             ///< with every layer's `hdu` and `name` filled in
-    std::vector<ImageFileEntry> entries_;
+    std::vector<DataSourceEntry> entries_;
     std::vector<char> inParts_;               ///< canReadRegion()
     /// The image last cut into outputs, while more of them are to come.
     std::shared_ptr<ImageDocument> whole_;
