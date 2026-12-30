@@ -266,6 +266,7 @@ void testBlank() {
 /// Two amplifiers of 6 x 3 pixels whose DATASEC leaves out two columns.
 std::string writeAmplifiers() {
     const std::string path = at("amps.fits");
+    io::FileCache::shared().clear();   // an earlier test's, still open: Windows would not remove it
     fs::remove(path);
     fitsfile* f = nullptr;
     int status = 0;
