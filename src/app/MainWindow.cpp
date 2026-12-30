@@ -694,6 +694,13 @@ void MainWindow::loadPlugins() {
     pluginHost_->addRemoteMethod(QStringLiteral("canvas"), QStringLiteral("export"), [this](const QJsonObject& params) {
         return remoteExport(*imageView_, params, remoteExporting_);
     });
+    // Python: viewer.show_pixel_values(on), the View menu's entry.
+    pluginHost_->addRemoteMethod(QStringLiteral("canvas"), QStringLiteral("pixel_values"), [this](const QJsonObject& params) {
+        const QJsonValue show = params.value(QLatin1String("show"));
+        if (!show.isBool()) throw fv::InvalidInput("'show' must be true or false");
+        pixelValuesAction_->setChecked(show.toBool());
+        return fv::remote::PluginResult{};
+    });
     // Python: viewer.load_regions(...), viewer.save_regions(...).
     pluginHost_->addRemoteMethod(QStringLiteral("regions"), QStringLiteral("import_ds9"),
                                  [this](const QJsonObject& params) { return remoteImportRegions(params); });
@@ -869,6 +876,15 @@ void MainWindow::createMenus() {
     connect(worldAxes, &QAction::toggled, this, [this](bool on) {
         for (ViewPane* pane : viewArea_->views()) pane->imageView()->setWorldAxes(on);
         QSettings().setValue(QStringLiteral("view/worldAxes"), on);
+    });
+    pixelValuesAction_ = view->addAction(tr("Pixel &Values"));
+    pixelValuesAction_->setCheckable(true);
+    pixelValuesAction_->setToolTip(tr("Zoomed in far enough, write each pixel's value on it, with thin lines between the pixels"));
+    pixelValuesAction_->setChecked(QSettings().value(QStringLiteral("view/pixelValues"), false).toBool());
+    imageView_->canvas()->setPixelValues(pixelValuesAction_->isChecked());   // new views read the setting (initView)
+    connect(pixelValuesAction_, &QAction::toggled, this, [this](bool on) {
+        for (ViewPane* pane : viewArea_->views()) pane->imageView()->canvas()->setPixelValues(on);
+        QSettings().setValue(QStringLiteral("view/pixelValues"), on);
     });
     addDownsamplingMenu(view);
     view->addSeparator();

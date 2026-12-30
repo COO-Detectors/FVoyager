@@ -2439,6 +2439,12 @@ class Viewer:
         Path(path).write_bytes(raw.tobytes())
         return None
 
+    def show_pixel_values(self, on: bool = True) -> None:
+        """Turns the viewer's View ▸ Pixel Values on or off: zoomed in far
+        enough, each pixel's value is written on it, with thin lines between
+        the pixels. For every view of the window, and remembered."""
+        self._call_plugin("canvas", "pixel_values", {"show": bool(on)})
+
     def load_regions(self, path: Union[str, Path], *, replace: bool = False) -> int:
         """Adds the regions of a ds9 region file (.reg) to what the window
         shows, as add_regions() does, and returns how many were added. The

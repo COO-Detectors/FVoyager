@@ -32,6 +32,7 @@ class QwtPlotTextLabel;
 namespace fv::ui {
 
 class ImageLayerItem;
+class PixelValuesItem;
 class RegionOverlayItem;
 
 /// What the right button does on the canvas. In every mode left-drag pans,
@@ -149,6 +150,11 @@ public:
     /// Labels the axes in world units, or in pixels where unset ("x [px]").
     /// Keeps the view.
     void setAxesWorld(const std::optional<AxisWorld>& x, const std::optional<AxisWorld>& y);
+
+    /// Writes the pixels' values on them, with thin lines between them, while
+    /// zoomed in far enough (PixelValuesItem). Off by default.
+    void setPixelValues(bool on);
+    bool pixelValues() const;
 
     /// Regions drawn over the image (invisible ones are kept but skipped).
     void setRegions(std::vector<fv::Region> regions);
@@ -319,6 +325,7 @@ private:
     std::optional<RoiDrag> roiDrag_;
 
     std::vector<ImageLayerItem*> layers_;
+    PixelValuesItem* pixelValues_ = nullptr;
     RegionOverlayItem* regions_ = nullptr;
     QwtPlotTextLabel* placeholder_ = nullptr;
     bool fitPending_ = false;

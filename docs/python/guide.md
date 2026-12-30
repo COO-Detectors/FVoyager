@@ -194,6 +194,9 @@ plt.imshow(v.export_image())                 # RGBA array of the visible area
 v.export_image("ccd.pdf", area="image", colorbar=True, axes=True)
 ```
 
+`v.show_pixel_values()` turns on [Pixel Values](../manual/canvas.md#pixel-values): zoomed in
+far enough, each pixel's value is written on it, also in exports.
+
 `export_image()` draws the image again at any size, as
 [File ▸ Export ▸ *Image…*](../manual/canvas.md#exporting-the-image) does. `area` is
 "view" or "image"; give `zoom` (file pixels per image pixel), `width` or `height`.

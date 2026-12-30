@@ -253,6 +253,12 @@ if(FV_BUILD_VIEWER)
   add_test(NAME ui.levels_histogram COMMAND test_levels_histogram)
   set_tests_properties(ui.levels_histogram PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+  # The pixels' values written on the image, offscreen.
+  add_executable(test_pixel_values test_pixel_values.cpp testing.h)
+  target_link_libraries(test_pixel_values PRIVATE fv::ui fv::core fv::warnings)
+  add_test(NAME ui.pixel_values COMMAND test_pixel_values)
+  set_tests_properties(ui.pixel_values PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   # The view area (several views in one window), built from the app's source, offscreen.
   add_executable(test_view_area test_view_area.cpp testing.h
                  ${PROJECT_SOURCE_DIR}/src/app/ViewArea.h ${PROJECT_SOURCE_DIR}/src/app/ViewArea.cpp)

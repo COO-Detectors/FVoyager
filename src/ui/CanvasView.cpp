@@ -1,6 +1,7 @@
 #include "fv/ui/CanvasView.h"
 
 #include "fv/ui/ImageLayerItem.h"
+#include "fv/ui/PixelValuesItem.h"
 #include "fv/ui/RegionOverlayItem.h"
 #include "fv/ui/plugin/CanvasTool.h"
 
@@ -110,6 +111,9 @@ CanvasView::CanvasView(QWidget* parent) : QwtPlot(parent) {
     setAxisScale(QwtAxis::XBottom, -0.5, 1023.5);
     setAxisScale(QwtAxis::YLeft, -0.5, 1023.5);
 
+    pixelValues_ = new PixelValuesItem(layers_);
+    pixelValues_->setVisible(false);
+    pixelValues_->attach(this);
     regions_ = new RegionOverlayItem;
     regions_->attach(this);
     toolOverlay_ = new ToolOverlayItem(this);
@@ -162,6 +166,16 @@ void CanvasView::setLayers(const std::vector<CanvasLayer>& layers, bool resetVie
 CanvasView::~CanvasView() {
     for (const QPointer<CanvasTool>& tool : tools_)   // they outlive it, and may be told to redraw
         if (tool) tool->canvas_ = nullptr;
+}
+
+void CanvasView::setPixelValues(bool on) {
+    if (on == pixelValues()) return;
+    pixelValues_->setVisible(on);
+    replot();
+}
+
+bool CanvasView::pixelValues() const {
+    return pixelValues_->isVisible();
 }
 
 void CanvasView::setRegions(std::vector<fv::Region> regions) {

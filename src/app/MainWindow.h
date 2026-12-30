@@ -766,6 +766,7 @@ private:
     std::optional<fv::CarriedView> carried_;   // what Keep View put over the shown target's own look
     bool keepView_ = false;
     unsigned keepParts_ = fv::kAllKeepParts;
+    QAction* pixelValuesAction_ = nullptr;   // View > Pixel Values
     QAction* keepViewAction_ = nullptr;
     std::vector<std::pair<fv::KeepPart, QAction*>> keepPartActions_;
     std::vector<std::string> trimNotes_;   // steps the last applyTrims could not apply
