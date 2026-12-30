@@ -306,6 +306,7 @@ void toPb(const TargetSummary& t, fvpb::TargetInfo* out) {
     if (t.hdu) out->set_hdu(*t.hdu);
     out->set_world_source(worldSourceText(t.worldSource));
     out->set_revision(t.revision);
+    for (const std::string& f : t.files) out->add_files(f);
     if (t.profile) {
         fvpb::ProfileUse* p = out->mutable_profile();
         p->set_id(t.profile->id);
@@ -327,6 +328,7 @@ TargetSummary fromPb(const fvpb::TargetInfo& in) {
     if (in.has_hdu()) t.hdu = in.hdu();
     t.worldSource = worldSourceFromText(in.world_source());
     t.revision = in.revision();
+    t.files.assign(in.files().begin(), in.files().end());
     if (in.has_profile()) {
         const fvpb::ProfileUse& p = in.profile();
         t.profile = ProfileUse{p.id(), p.name(), p.by_hand(), p.untrimmed(), p.values_as_stored(),

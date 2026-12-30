@@ -524,6 +524,84 @@ void testOnServer() {
     FV_CHECK(own.openFile(command).profile->id.empty());
 }
 
+// A whole exposure on a server: the files its profile's [group] puts together.
+void testExposureOnServer() {
+    using namespace fv::remote;
+    const fs::path served = tempDir() / "night", outside = tempDir() / "outside";
+    fs::create_directories(served);
+    fs::create_directories(outside);
+    const std::string b = writeFile("night/exp_b.fits", {{"AMPB", 200}});
+    const std::string a = writeFile("night/exp_a.fits", {{"AMPA", 100}});
+    writeFile("night/exp_c.fits", {{"AMPA", 300}}, "OTHER");       // of another instrument
+    writeFile("night/other_a.fits", {{"AMPA", 400}});              // not matching the glob
+    const std::string secret = writeFile("outside/exp_z.fits", {{"AMPA", 500}});
+    std::error_code link;
+    fs::create_symlink(secret, served / "exp_z.fits", link);       // may be refused on Windows
+    std::ofstream(served / "exp_bad.fits") << "not a FITS file";
+
+    const std::string grouped = std::string(kProfile) + "[group]\nfiles = \"exp_*.fits\"\nsame = [\"INSTRUME\"]\n";
+    TargetStore store;
+    store.setFileRoots({served});
+    ServerOptions options;
+    options.publishConnectionFile = false;
+    RemoteServer server(store, {}, options);
+    RemoteClient client(server.connection(), std::chrono::milliseconds(5000));
+    const auto canonical = [](const std::string& p) { return fs::canonical(p).string(); };
+    const std::vector<std::string> both{canonical(b), canonical(a)};
+    const auto refused = [&](const OpenFileCommand& command, const std::string& why) {
+        try {
+            client.openFile(command);
+        } catch (const RemoteError& e) {
+            return e.code() == RemoteError::Code::NotFound && std::string(e.what()).find(why) != std::string::npos;
+        }
+        return false;
+    };
+
+    OpenFileCommand command;
+    command.path = b;
+    TargetSummary s = client.openFile(command);
+    FV_CHECK(s.files.empty() && s.layers.size() == 1);
+    // Why there is none; what is shown stays.
+    command.wholeExposure = true;
+    FV_CHECK(refused(command, "no profile"));
+    command.profiles = context().profiles->texts();
+    FV_CHECK(refused(command, "no [group]"));
+    command.profiles = context({grouped}).profiles->texts();
+    OpenFileCommand alone = command;
+    alone.path = (served / "exp_c.fits").string();
+    alone.profile = "two";
+    FV_CHECK(refused(alone, "no other files"));
+    FV_CHECK(client.targets().size() == 1 && client.targets()[0].layers == s.layers);
+
+    // The file opened comes first; each pixel is its own file's.
+    s = client.openFile(command);
+    FV_CHECK(s.name == "exp_b.fits" && !s.hdu && s.layers.size() == 2 && s.files == both);
+    FV_CHECK(s.source == "file:" + both[0] && s.profile && s.profile->id == "two");
+    FV_CHECK(client.targets().size() == 1 && client.targets()[0].files == both);
+    std::vector<double> values;
+    for (const std::string& layer : s.layers)
+        for (const LayerData& d : client.data(s.name, layer)) values.push_back(d.image.At(3, 1).As<double>());
+    std::sort(values.begin(), values.end());
+    FV_CHECK((values == std::vector<double>{56.5, 106.5}));   // (100 + 13) / 2, (200 + 13) / 2
+
+    // One entry and back; another choice: the files stay.
+    OpenFileCommand again;
+    again.path = b;
+    again.hdu = 1;
+    s = client.openFile(again);
+    FV_CHECK(s.hdu == 1 && s.layers.size() == 1 && s.files == both);
+    again.hdu.reset();
+    again.valuesAsStored = true;
+    s = client.openFile(again);
+    FV_CHECK(!s.hdu && s.layers.size() == 2 && s.files == both && s.profile->valuesAsStored);
+    // This file only.
+    again.wholeExposure = false;
+    s = client.openFile(again);
+    FV_CHECK(s.layers.size() == 1 && s.files.empty());
+    again.wholeExposure.reset();
+    FV_CHECK(client.openFile(again).files.empty());
+}
+
 // --- saved mosaics ------------------------------------------------------------------
 
 /// `frame` as saved to `name` and opened again, with no profiles.
@@ -764,6 +842,7 @@ int main() {
     fv::test::run("split and placed by a layout", testSplitLayout);
     fv::test::run("what could not be split", testSplitProblems);
     fv::test::run("on a server", testOnServer);
+    fv::test::run("whole exposure on a server", testExposureOnServer);
     fv::test::run("a mosaic saved and opened", testSavedMosaic);
     fv::test::run("a saved mosaic of outputs", testSavedSplit);
     fv::test::run("a saved mosaic written by hand", testWrittenByHand);

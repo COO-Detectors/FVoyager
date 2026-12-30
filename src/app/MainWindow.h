@@ -156,6 +156,8 @@ private:
     bool addFiles(const QStringList& paths);
     /// File ▸ Open Whole Exposure: the files its profile's [group] puts with the shown one.
     void openWholeExposure();
+    /// The files of the exposure `path` is in, that one first (fv::exposureFiles).
+    QStringList exposurePaths(const std::string& path);
     /// A file's primary header, kept for the session by path, size and time.
     std::optional<fv::Metadata> cachedPrimaryHeader(const std::filesystem::path& path);
     void showAbout();
@@ -407,7 +409,7 @@ private:
     /// One file as a target: entry `hdu`, or as the window would show it;
     /// named `wanted`, or from the file (replacing its earlier target).
     /// Throws (RemoteError or the readers' errors); notes go to `notes`.
-    QString addFileAsTarget(const QString& path, std::optional<int> hdu, const QString& wanted, bool display,
+    QString addFileAsTarget(const QStringList& paths, std::optional<int> hdu, const QString& wanted, bool display,
                             QStringList& notes);
     /// A client's open_file: any file the user can read; returns the target.
     std::string openFileForClient(const remote::OpenFileCommand& command);
@@ -745,6 +747,7 @@ private:
         std::string file;                                 // its path there; empty otherwise
         std::optional<int> hdu;                           // the entry shown; unset: several
         std::shared_ptr<const remote::HduListing> hdus;   // the file's entries, once fetched
+        std::vector<std::string> files;                   // of a mosaic from several files: all, on the server
         bool reopening = false;                           // a reopenMirror is under way
         std::uint64_t fetches = 0;                        // fetchMirrorFile calls: only the latest applies
         // Trims, turns and world settings as the server has them; unset until

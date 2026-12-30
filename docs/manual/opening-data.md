@@ -300,6 +300,10 @@ the **Servers** panel (View ▸ Panels ▸ Servers).
 - **The panel** lists the server's targets and the files under its folders.
   Double-click a target to show it, or a file to open it there. A file with
   several images opens as a mosaic; expand it in the list to open one HDU.
+- **Whole exposures:** File ▸ *Open Whole Exposure* works on the server's files
+  too. It takes only files under the server's folders, and the HDUs panel lists
+  the entries of the file you opened first. *Add Files as Layers…* is only for
+  files on your own disk.
 - **Shared with others:** the targets are the server's, so scripts and other
   viewers see them too. Trims, flips and world coordinates are kept in step
   both ways.

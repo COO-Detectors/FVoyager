@@ -12,6 +12,7 @@
 #include "RemoteController.h"
 #include "SaveProfileDialog.h"
 
+#include "fv/core/Error.h"
 #include "fv/core/FileLoad.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/ImageMath.h"
@@ -237,9 +238,9 @@ void MainWindow::addFilesAsTargets(const QStringList& paths, bool showLast, cons
               showLast ? imageView_ : nullptr, std::move(work), std::move(done));
 }
 
-QString MainWindow::addFileAsTarget(const QString& path, std::optional<int> hdu, const QString& wanted,
+QString MainWindow::addFileAsTarget(const QStringList& paths, std::optional<int> hdu, const QString& wanted,
                                     bool display, QStringList& notes) {
-    LoadedTarget loaded = loadForTarget({path}, hdu, {}, notes);
+    LoadedTarget loaded = loadForTarget(paths, hdu, {}, notes);
     const QString name = wanted.isEmpty()
                              ? remote_->freeName(loaded.base, QString::fromStdString(loaded.from.file), loaded.from.hdu)
                              : wanted;
@@ -452,8 +453,16 @@ std::string MainWindow::openFileForClient(const remote::OpenFileCommand& command
         if (command.valuesAsStored) s.valuesAsStored = *command.valuesAsStored;
         saveFileState(QFile::encodeName(path).toStdString());
     }
+    QStringList paths{path};
+    if (command.wholeExposure.value_or(false)) {
+        try {
+            paths = exposurePaths(QFile::encodeName(path).toStdString());
+        } catch (const fv::Failure& e) {
+            throw remote::RemoteError(remote::RemoteError::Code::NotFound, e.what());
+        }
+    }
     QStringList notes;
-    const QString name = addFileAsTarget(path, hdu, QString::fromStdString(command.target), /*display=*/true, notes);
+    const QString name = addFileAsTarget(paths, hdu, QString::fromStdString(command.target), /*display=*/true, notes);
     nextTargetNote_ = tr("Python opened %1 as target %2").arg(QFileInfo(path).fileName(), name) +
                       (notes.isEmpty() ? QString() : QStringLiteral(" — ") + notes.join(QStringLiteral("; ")));
     return name.toStdString();
@@ -964,7 +973,7 @@ void MainWindow::showHduInNewView(int hdu) {
         QStringList notes;
         try {
             const QString wanted = remote_->freeName(base, QString::fromStdString(file), hdu);
-            name = addFileAsTarget(decoded(file), hdu, wanted, /*display=*/false, notes);
+            name = addFileAsTarget({decoded(file)}, hdu, wanted, /*display=*/false, notes);
         } catch (const std::exception& e) {
             statusBar()->showMessage(QString::fromLocal8Bit(e.what()), 8000);
             return;
@@ -1210,50 +1219,34 @@ std::optional<fv::Metadata> MainWindow::cachedPrimaryHeader(const std::filesyste
     return header;
 }
 
+QStringList MainWindow::exposurePaths(const std::string& path) {
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const auto restoreCursor = qScopeGuard([] { QApplication::restoreOverrideCursor(); });
+    const auto file = io::FileCache::shared().open(path);
+    QStringList out;
+    for (const auto& p : fv::exposureFiles(loadContext({decoded(path)}), *file,
+                                           [this](const std::filesystem::path& f) { return cachedPrimaryHeader(f); }))
+        out << decoded(p.string());
+    return out;
+}
+
 void MainWindow::openWholeExposure() {
+    if (displayedFileMirror()) {   // its server finds them
+        remote::OpenFileCommand command;
+        command.wholeExposure = true;
+        reopenMirror(QString::fromStdString(remote_->displayedTarget()->name), std::nullopt, command);
+        return;
+    }
     const remote::Target* target = shownFileTarget();
     if (!target) return;
     const std::string mainPath = target->mosaicFiles.empty() ? target->file : target->mosaicFiles.front();
-    const fv::Profile* profile = nullptr;
     try {
-        const auto file = io::FileCache::shared().open(mainPath);
-        profile = profileFor(*file);
+        addFiles(exposurePaths(mainPath));
+    } catch (const fv::Failure& e) {   // none, and why
+        statusBar()->showMessage(QString::fromUtf8(e.what()), 10000);
     } catch (const std::exception& e) {
         statusBar()->showMessage(QString::fromLocal8Bit(e.what()), 10000);
-        return;
     }
-    if (!profile) {
-        statusBar()->showMessage(tr("No profile for this file, so nothing says which files belong with it"), 8000);
-        return;
-    }
-    std::optional<fv::ProfileGroup> group;
-    try {
-        group = fv::ProfileGroup::of(*profile);
-    } catch (const std::exception& e) {
-        statusBar()->showMessage(QString::fromLocal8Bit(e.what()), 10000);
-        return;
-    }
-    if (!group) {
-        statusBar()->showMessage(tr("Profile %1 has no [group], so nothing says which files belong with this one")
-                                     .arg(QString::fromStdString(profile->name())),
-                                 8000);
-        return;
-    }
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    const auto restoreCursor = qScopeGuard([] { QApplication::restoreOverrideCursor(); });
-    const std::filesystem::path mine(mainPath);
-    const auto members = group->members(mine, [this](const std::filesystem::path& p) { return cachedPrimaryHeader(p); });
-    QStringList others;
-    for (const auto& p : members) {
-        std::error_code e;
-        if (!std::filesystem::equivalent(p, mine, e)) others << decoded(p.string());
-    }
-    if (others.isEmpty()) {
-        statusBar()->showMessage(tr("No other files of this exposure in its folder"), 8000);
-        return;
-    }
-    others.prepend(decoded(mainPath));   // first: names it
-    addFiles(others);
 }
 
 // --- instrument profiles --------------------------------------------------------

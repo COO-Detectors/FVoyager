@@ -1314,7 +1314,9 @@ class TargetInfo:
     `world_source` says where its world coordinates come from: "manual",
     "profile", "header" or "" (none). For a file, `profile` is the id of the
     instrument profile it was opened with ("": none), and `profile_notes`
-    say what went differently than the profile says."""
+    say what went differently than the profile says. `files` are all the
+    files of a mosaic made from several (a whole exposure), the one in
+    `source` first; empty for one file."""
 
     name: str
     layers: List[str] = field(default_factory=list)
@@ -1325,13 +1327,14 @@ class TargetInfo:
     world_source: str = ""
     profile: str = ""
     profile_notes: List[str] = field(default_factory=list)
+    files: List[str] = field(default_factory=list)
 
     @classmethod
     def _from_pb(cls, t: "pb.TargetInfo") -> "TargetInfo":
         hdu = int(t.hdu) if t.HasField("hdu") else None
         return cls(
             t.name, list(t.layers), t.layout, t.displayed, t.source, hdu, t.world_source,
-            t.profile.id, list(t.profile.notes),
+            t.profile.id, list(t.profile.notes), list(t.files),
         )
 
 
@@ -2222,6 +2225,7 @@ class Viewer:
         name: str = "",
         hdu: Optional[Union[int, str]] = None,
         profile: Union[None, bool, str] = None,
+        whole_exposure: Optional[bool] = None,
     ) -> "Target":
         """Opens a file (FITS, HDF5, MAT, .npy, Archon .raw, or a mosaic saved
         with save_mosaic()) as a target, named `name`; opening it again reloads it. On fvoyager-server: a file under
@@ -2242,9 +2246,18 @@ class Viewer:
         (images as stored). None keeps what was chosen for the file before,
         else takes the best match. A viewer uses its own profiles; a server
         those the file was opened with by a viewer, else its own. The
-        target's info() says which was used."""
+        target's info() says which was used.
+
+        `whole_exposure`: True opens the other files of the same exposure
+        with it, all as one mosaic, as File > Open Whole Exposure does: those
+        in its folder that the profile's [group] puts with it. Raises
+        FVoyagerError ("not_found"), saying why, if there are none. False
+        opens this file only. None keeps the files a target on a server has;
+        a viewer then opens this file only. info().files lists them."""
         request = pb.Request()
         o = request.open_file
+        if whole_exposure is not None:
+            o.whole_exposure = whole_exposure
         o.path = str(path)
         o.target = name
         if isinstance(hdu, str):

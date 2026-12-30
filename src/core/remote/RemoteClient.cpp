@@ -342,6 +342,7 @@ TargetSummary RemoteClient::openFile(const OpenFileCommand& command) {
     if (command.profile) o->set_profile(*command.profile);
     if (command.untrimmed) o->set_untrimmed(*command.untrimmed);
     if (command.valuesAsStored) o->set_values_as_stored(*command.valuesAsStored);
+    if (command.wholeExposure) o->set_whole_exposure(*command.wholeExposure);
     const fvpb::Reply r = impl_->call(req);
     if (r.targets().targets_size() != 1) throw RemoteError(RemoteError::Code::Internal, "open_file: no target in reply");
     return fromPb(r.targets().targets(0));

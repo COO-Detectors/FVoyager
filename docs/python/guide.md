@@ -146,6 +146,7 @@ part and returns the target's `FrameSettings`; `frame_settings()` reads them all
 t = v.open_file("/data/flat1.fits", name="raw")   # as File ▸ Open as Targets… does
 t = v.open_file("/data/flat1.fits", hdu="AMPE")   # one entry: index, EXTNAME or HDF5 path
 t = v.open_file("/data/dtu.fits", profile=False)  # as stored, without a profile
+t = v.open_file("/data/dtu_1.fits", whole_exposure=True)   # with its exposure's other files
 t = v.open_file("/data/run.fvmosaic")             # a saved mosaic; v.save_mosaic(path) makes one of what is shown
 print(t.info())                              # which profile was used, and more
 hdus = v.list_hdus("/data/run.h5")           # its entries, in tree order
@@ -165,6 +166,11 @@ hdr = v.read_header("/data/run.h5", hdu="/entry/data")
   `True` for the best match or `False` for none. Without it, the one chosen for the file
   before is used, else the best match. A viewer remembers the choice with the file; a
   server keeps it while the file is open.
+- **`whole_exposure=True`** does what File ▸ *Open Whole Exposure* does: the files in the
+  same folder that the profile's [`[group]`](../manual/profiles.md) puts with this one
+  open with it as one mosaic, and `info().files` lists them. If there are none, it raises
+  an `FVoyagerError` that says why. Opened again without it, a server's target keeps its
+  files; a viewer opens the one file. `False` always means the one file.
 
 `list_hdus()` returns an `HduList`. Each entry has `ext_name` (EXTNAME or HDF5 path),
 `name` (its last part) and `parent` (the group's index, or `None`). `hdus["/entry"]` finds
