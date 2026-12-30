@@ -10,6 +10,7 @@
 #include "ServerConnection.h"
 #include "ExportImageDialog.h"
 #include "SaveProfileDialog.h"
+#include "Samp.h"
 #include "ServerPanel.h"
 #include "WorldDialog.h"
 #include "ViewArea.h"
@@ -84,6 +85,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QMenu>
 #include <QLoggingCategory>
@@ -443,6 +445,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         reloadProfiles(/*relayout=*/false);
     }
     QTimer::singleShot(0, this, [this] { viewMemory_->prune(); });
+    setupSamp();
     applySettings();
     setupDocks();
     createMenus();
@@ -573,6 +576,7 @@ void MainWindow::resetPanelLayout() {
 }
 
 MainWindow::~MainWindow() {
+    delete std::exchange(samp_, nullptr);   // while the window its messages act on is whole
     for (auto& [id, cancelled] : runningCancels_) *cancelled = true;   // the load pool waits for them
     rememberAll();   // while the view is still there to record
     saveWindowLayout();   // plugin docks still exist, so they keep their places
@@ -909,6 +913,7 @@ void MainWindow::createMenus() {
     connectServer->setObjectName(QStringLiteral("file.connectServer"));
     connectServer->setToolTip(tr("Browse images held by fvoyager-server or a viewer on this or another computer "
                                  "(over SSH); tiles are fetched as you view them"));
+    addSampMenu(file);
     file->addSeparator();
     QMenu* exportMenu = file->addMenu(tr("E&xport"));
     exportMenu->setToolTipsVisible(true);
@@ -1541,6 +1546,7 @@ void MainWindow::applySettings() {
     io::FileCache::shared().setLimits(static_cast<std::size_t>(settings_.openFiles),
                                       static_cast<std::size_t>(settings_.openFilesMemoryMB) << 20);
     applyRemoteEnabled();
+    applySamp();
     applyCrashReports();
 }
 
@@ -1555,6 +1561,7 @@ void MainWindow::startRemote(const QString& name, bool disabled) {
     remoteDisabled_ = disabled;
     remoteConfigured_ = true;
     applyRemoteEnabled();
+    applySamp();
 }
 
 void MainWindow::applyRemoteEnabled() {

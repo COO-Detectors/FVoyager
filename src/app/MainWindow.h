@@ -22,11 +22,13 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMainWindow>
+#include <QPointF>
 #include <QPointer>
 #include <QRectF>
 #include <QSet>
 #include <QThreadPool>
 #include <QString>
+#include <QVariantMap>
 
 #include <atomic>
 #include <cstdint>
@@ -48,6 +50,7 @@ class QFileSystemWatcher;
 class QLabel;
 class QListWidget;
 class QMenu;
+class QTemporaryDir;
 class QTimer;
 class QToolBar;
 
@@ -85,6 +88,8 @@ class RemoteController;
 class ViewArea;
 class ViewPane;
 class ServerConnection;
+class SampClient;
+class SampReply;
 class ServerPanel;
 
 class MainWindow : public QMainWindow {
@@ -104,7 +109,11 @@ public:
     bool openFile(const QString& path, bool asMosaic = false, bool replace = true);
     /// The same for several files: one mosaic of them all (or, for one
     /// file without `asMosaic`, its default image).
-    bool openFiles(const QStringList& paths, bool asMosaic, bool replace);
+    /// `finished`, if given, is told once the file is shown, or why it could
+    /// not be opened instead of a message box; it is dropped uncalled if a
+    /// later open takes over.
+    bool openFiles(const QStringList& paths, bool asMosaic, bool replace,
+                   std::function<void(const QString& error)> finished = {});
 
     /// Starts the remote API (Python client) unless disabled in the
     /// settings or by `disabled`. `name` picks the viewer name (empty: the
@@ -212,6 +221,22 @@ private:
 
     // Remote API targets (docs/DESIGN.md §8).
     void applyRemoteEnabled();
+
+    // Other programs (MainWindowSamp.cpp).
+    void setupSamp();
+    void addSampMenu(QMenu* file);
+    /// Connects or leaves, as the settings say.
+    void applySamp();
+    void updateSampMenu();
+    void receiveImage(const QString& sender, const QVariantMap& parameters, const std::shared_ptr<SampReply>& reply);
+    /// Centres the current view on a position sent; why not, if it cannot.
+    QString pointAtSky(const QString& sender, const QVariantMap& parameters);
+    /// Sends what the current view shows to a program on the hub (empty:
+    /// all): the file itself where it shows the same, else a copy.
+    void sendImage(const QString& peer, const QString& name);
+    void sendSkyPosition();
+    /// Where the copies sent go; removed when the viewer closes.
+    QString sampFolder();
     void showRemoteTarget(bool newTarget, bool resetView, bool resetLevels);
     /// The Layers panel for `frame`: empty unless it has several.
     void fillLayerPanel(const fv::Frame& frame);
@@ -730,6 +755,15 @@ private:
     QLabel* remoteStatus_ = nullptr;
     RemoteController* remote_ = nullptr;
     ServerPanel* serverPanel_ = nullptr;
+    SampClient* samp_ = nullptr;
+    QAction* sampAction_ = nullptr;
+    QAction* sampStatus_ = nullptr;
+    QAction* sampPointAction_ = nullptr;
+    QMenu* sampSendMenu_ = nullptr;
+    std::unique_ptr<QTemporaryDir> sampFiles_;
+    int sampSent_ = 0;
+    std::optional<QPointF> cursorAt_;       // over this view, in frame coordinates
+    QPointer<ui::ImageView> cursorView_;
     QDockWidget* serverDock_ = nullptr;
     DockAreas* dockAreas_ = nullptr;
     QByteArray defaultLayout_;   ///< saveState() once the window is up

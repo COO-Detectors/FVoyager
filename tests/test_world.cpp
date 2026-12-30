@@ -146,6 +146,51 @@ void testMosaic() {
     if (!w.notes().empty()) FV_CHECK(w.notes().front().find("only 2 of 3") != std::string::npos);
 }
 
+void testSky() {
+    if (!Wcs::available()) fv::test::skip("built without wcslib");
+    // A cube whose Dec comes first, its RA given as negative and its third
+    // axis without a value at 0, seen by a layer moved by 100 pixels.
+    Metadata m;
+    const auto header = [&](const char* frame, const char* lon, const char* lat) {
+        m = {};
+        for (const auto& [key, value] : std::initializer_list<std::pair<const char*, std::string>>{
+                 {"NAXIS", "3"}, {"CTYPE1", lat}, {"CTYPE2", lon}, {"CTYPE3", "WAVE-LOG"}, {"CUNIT1", "deg"}, {"CUNIT2", "deg"},
+                 {"CUNIT3", "m"}, {"CRPIX1", "5"}, {"CRPIX2", "5"}, {"CRPIX3", "1"}, {"CRVAL1", "60"}, {"CRVAL2", "-360"},
+                 {"CRVAL3", "5e-7"}, {"CDELT1", "0.01"}, {"CDELT2", "-0.01"}, {"CDELT3", "1e-9"}, {"RADESYS", frame}})
+            m.append({key, value, ""});
+        const std::vector<WorldLayer> layers{layer("CUBE", &m, Affine2D{1.0, 0.0, 0.0, 1.0, 100.0, 0.0})};
+        return resolveWorld(layers, {});
+    };
+    FrameWorld w = header("ICRS", "RA---TAN", "DEC--TAN");
+    FV_CHECK(w.equatorial());
+    const auto centre = w.skyAt(104.0, 4.0, 2);
+    FV_CHECK(centre.has_value());
+    if (centre) {
+        FV_CHECK_NEAR(centre->first, 0.0, 1e-9);
+        FV_CHECK_NEAR(centre->second, 60.0, 1e-9);
+    }
+    // One pixel along y is 0.01 degrees of sky: 0.02 of RA at Dec 60, the
+    // other way, so past 0 and round.
+    const auto side = w.skyAt(104.0, 5.0);
+    FV_CHECK(side.has_value());
+    if (side) FV_CHECK_NEAR(side->first, 359.98, 1e-5);
+    for (const double ra : {359.98, -0.02}) {
+        const auto back = w.skyToFrame(ra, 60.0, 104.0, 4.0, 1);
+        FV_CHECK(back.has_value());
+        if (!back) continue;
+        FV_CHECK_NEAR(back->first, 104.0, 1e-3);
+        FV_CHECK_NEAR(back->second, 5.0, 1e-3);
+    }
+    FV_CHECK(!w.skyToFrame(180.0, -60.0, 104.0, 4.0));   // behind the projection
+
+    FV_CHECK(header("FK5", "RA---TAN", "DEC--TAN").equatorial());
+    w = header("FK4", "RA---TAN", "DEC--TAN");
+    FV_CHECK(w.celestial() && !w.equatorial() && !w.skyAt(104.0, 4.0) && !w.skyToFrame(0.0, 60.0, 104.0, 4.0));
+    w = header("ICRS", "GLON-TAN", "GLAT-TAN");
+    FV_CHECK(w.celestial() && !w.equatorial());
+    FV_CHECK(!FrameWorld().skyAt(0.0, 0.0));
+}
+
 void testBadHeader() {
     if (!Wcs::available()) fv::test::skip("built without wcslib");
     Metadata bad = mmHeader(0.0);
@@ -238,6 +283,7 @@ int main() {
     test::run("plain images", testNoHeader);
     test::run("header WCS of a flipped layer", testHeaderFlipped);
     test::run("mosaic: agreeing and disagreeing layers", testMosaic);
+    test::run("sky positions", testSky);
     test::run("bad header WCS", testBadHeader);
     return test::report();
 }

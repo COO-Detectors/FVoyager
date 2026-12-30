@@ -90,7 +90,8 @@ bool MainWindow::openFile(const QString& path, bool asMosaic, bool replace) {
     return openFiles({path}, asMosaic, replace);
 }
 
-bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace) {
+bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace,
+                           std::function<void(const QString& error)> finished) {
     if (given.isEmpty()) return false;
     // "flat.fits[1]" or "flat.fits[AMPE]": that entry, as ds9 and ginga take it.
     QStringList paths = given;
@@ -121,19 +122,20 @@ bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace
         out.loaded.push_back(loadTarget(context, paths, hdu, {}, out.notes, /*plan=*/true));
         deliverThenRead(out, sink, self);
     };
-    auto done = [this, paths, replaced, fileName, serial](LoadOutcome& out) {
+    if (!finished)
+        finished = [this, fileName](const QString& error) {
+            if (!error.isEmpty()) QMessageBox::critical(this, tr("Could not open %1").arg(fileName), error);
+        };
+    auto done = [this, paths, replaced, fileName, serial, finished = std::move(finished)](LoadOutcome& out) {
         // Opened after this one: that one is shown, this one only added.
         const bool show = serial == openSerial_;
-        if (!out.errors.isEmpty()) {
-            QMessageBox::critical(this, tr("Could not open %1").arg(fileName), out.errors.front());
-            return;
-        }
+        if (!out.errors.isEmpty()) return finished(out.errors.front());
         // Opens of the same file share its target (two entries of it, say):
         // one started later that is already there stays.
         QStringList files;
         for (const QString& p : paths) files << QFileInfo(p).canonicalFilePath();
         std::uint64_t& landed = landedOpens_[files];
-        if (landed > serial) return;
+        if (landed > serial) return finished({});
         landed = serial;
         LoadedTarget& loaded = out.loaded.front();
         QStringList& notes = out.notes;
@@ -168,13 +170,13 @@ bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace
             remote_->addFileFrame(name, std::move(loaded.frame), std::move(loaded.from), show);
         } catch (const std::exception& e) {
             nextTargetNote_.clear();
-            QMessageBox::critical(this, tr("Could not open %1").arg(fileName), QString::fromLocal8Bit(e.what()));
-            return;
+            return finished(QString::fromLocal8Bit(e.what()));
         }
         // The file it replaced goes, unless another view still shows it.
         if (show && !replaced.isEmpty() && replaced != name && remote_->store().find(replaced.toStdString()) &&
             otherViewsShowing(replaced.toStdString()).isEmpty())
             remote_->closeTarget(replaced);
+        finished({});
     };
     // Opened to replace: a later open supersedes this one (only the last
     // dropped or chosen file lands). Added as a new target: each lands.

@@ -21,6 +21,7 @@ manual/keep-view-and-memory
 manual/regions-and-rois
 manual/image-math
 manual/exporting-data
+manual/other-programs
 manual/plugins/index
 manual/profiles
 manual/settings

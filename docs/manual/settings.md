@@ -50,6 +50,8 @@ command line; its tooltip says which.
 - *Accept connections from Python* (on by default) lets scripts and notebooks
   on this computer show images and read data back (see the [Python
   guide](../python/guide.md)).
+- *Exchange images with other programs* (off by default) connects to ds9, TOPCAT
+  and others through a SAMP hub (see [Other programs](other-programs.md)).
 - *Send crash reports* (released packages only) is described under [Crash
   reports](crash-reports.md).
 
@@ -110,6 +112,7 @@ name = "lab"
 | `pyramid.memory_mb` | `512` | Pyramid memory |
 | `pyramid.colored_tiles_mb` | `256` | Coloured tiles |
 | `remote.enabled` | `true` | Accept connections from Python |
+| `samp.enabled` | `false` | Exchange images with other programs |
 | `reports.send` | `"ask"` | Send crash reports: `"yes"`, `"no"`, or `"ask"` when the viewer next starts |
 | `remote.name` | `""` | The viewer's name for `fv.connect("NAME")` (`--name`) |
 | `shortcuts.changed` | `[]` | Changed [keyboard shortcuts](#keyboard-shortcuts), e.g. `["view.fit=Ctrl+F"]` |

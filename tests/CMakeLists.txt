@@ -330,6 +330,14 @@ if(FV_BUILD_VIEWER)
   add_test(NAME ui.shortcuts COMMAND test_shortcuts)
   set_tests_properties(ui.shortcuts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+  # Messages with other programs through a hub the test plays itself.
+  add_executable(test_samp test_samp.cpp testing.h
+                 ${PROJECT_SOURCE_DIR}/src/app/Samp.h ${PROJECT_SOURCE_DIR}/src/app/Samp.cpp)
+  set_target_properties(test_samp PROPERTIES AUTOMOC ON)
+  target_include_directories(test_samp PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+  target_link_libraries(test_samp PRIVATE fv::core Qt6::Network fv::warnings)
+  add_test(NAME app.samp COMMAND test_samp)
+
   # Exporting the panels' tables, built from the app's source, offscreen.
   add_executable(test_export_dialog test_export_dialog.cpp testing.h
                  ${PROJECT_SOURCE_DIR}/src/app/ExportDataDialog.h ${PROJECT_SOURCE_DIR}/src/app/ExportDataDialog.cpp)

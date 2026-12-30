@@ -155,6 +155,8 @@ void MainWindow::connectView(ui::ImageView* view) {
         if (current()) syncPlane();
     });
     connect(canvas, &ui::CanvasView::cursorMoved, this, [this, view](QPointF at) {
+        cursorAt_ = at;
+        cursorView_ = view;
         if (!locks_.crosshair) return;
         // In world coordinates when pan and zoom are locked so, else in frame pixels.
         std::optional<std::vector<double>> world;
@@ -175,6 +177,7 @@ void MainWindow::connectView(ui::ImageView* view) {
         }
     });
     connect(canvas, &ui::CanvasView::cursorLeft, this, [this] {
+        cursorAt_.reset();
         for (ViewPane* pane : viewArea_->views()) pane->imageView()->canvas()->setCrosshair(std::nullopt);
     });
     // The canvas tools' actions show the current view's tools.
