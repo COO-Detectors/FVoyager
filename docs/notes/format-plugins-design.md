@@ -1,7 +1,8 @@
-# File formats and data sources as plugins: a design to decide on
+# File formats and data sources as plugins: the design
 
-*Proposal, 2026-12-30. Nothing here is written yet. Once agreed, it moves to
-DESIGN.md §12, "Data sources as plugins", whose earlier decisions it keeps.*
+*Agreed 2026-12-30; nothing here is written yet, the new names included. It adds to
+DESIGN.md §12, "Data sources as plugins", whose earlier decisions it keeps, except
+that the portable server does without Zarr.*
 
 ## What it is for
 
@@ -12,22 +13,36 @@ DESIGN.md §12, "Data sources as plugins", whose earlier decisions it keeps.*
 
 ## The idea: one interface, the one there is
 
-Every format is already read through `io::ImageFile`: entries, headers, images,
-tables, and parts of an image. The proposal is that **anything that can be opened
-is an `ImageFile`**, whether it is a file, a folder or an address. Saved mosaics
-already work this way: a `.fvmosaic` is no image file, but as an `ImageFile` it got
-the HDU list, reading in parts, Python and the server almost for free.
+Every format is already read through one class, `io::ImageFile`: entries, headers,
+images, tables, and parts of an image. **Anything that can be opened becomes one of
+these**, whether it is a file, a folder or an address. Saved mosaics already work this
+way: a `.fvmosaic` holds no pixels, but got the HDU list, reading in parts, Python and
+the server almost for free.
 
-What is missing is who picks the reader. `openImageFile()` has a fixed list; a
+The name no longer fits: it reads tables too, and a Zarr folder or a Tiled address is
+no file. So it is renamed first, before plugins are written against it:
+
+| Today | Becomes |
+|---|---|
+| `io::ImageFile`, `ImageFile.h` | `io::DataSource`, `DataSource.h` |
+| `io::ImageFileEntry` | `io::DataSourceEntry` |
+| `io::openImageFile()` | `io::openDataSource()` |
+
+`FitsFile`, `Hdf5File`, `NpyFile`, `ArchonRawFile` and `MosaicFile` keep their names, as
+each is a file. So does `FileCache`, until services need it to hold more than files. The
+rename changes no behaviour, and neither the Python API nor the protocol. The
+rest of this page uses the new names.
+
+What is missing is who picks the reader. `openDataSource()` has a fixed list; a
 registry replaces it, and plugins add to it:
 
 ```cpp
-class ImageFormat {                      // fvcore, no GUI
+class DataFormat {                       // fvcore, no GUI
     virtual Match match(const Probe&) const = 0;   // No, ByName or ByContent
-    virtual std::unique_ptr<ImageFile> open(const std::string& pathOrAddress) const = 0;
+    virtual std::unique_ptr<DataSource> open(const std::string& pathOrAddress) const = 0;
 };
 class FormatPlugin {                     // its own plugin kind, in formats/
-    virtual std::vector<std::shared_ptr<ImageFormat>> formats() = 0;
+    virtual std::vector<std::shared_ptr<DataFormat>> formats() = 0;
 };
 ```
 
@@ -37,7 +52,9 @@ schemes (`tiled://`), so that file dialogs can offer them and its library is loa
 only when first needed.
 
 **Picking a reader:** a format that knows the content beats one that goes by the
-name; on a tie, FVoyager's own beats a plugin's. FITS stays the last resort.
+name. A plugin never replaces a built-in reader: what FITS, HDF5, NumPy, Archon or a
+saved mosaic recognises by its content, FVoyager reads itself. FITS stays the last
+resort, for files that no format knows.
 
 **Loading:** format plugins link `fvcore` only, so the full `fvoyager-server` loads
 them too. They are found where other plugins are, including the user's folder, and
@@ -52,6 +69,34 @@ file it would read is opened.
 - Files on a server have to be under its `--root` folders, whatever the format.
   Servers refuse addresses at first.
 
+## Zarr without a server
+
+A Zarr array is a folder of small metadata files and chunks, and a reader only ever asks
+for a file, or a range of one, by name. So it does not matter where the folder is. The
+Zarr plugin reads through a small "give me these bytes" interface, with three ways
+behind it:
+
+| Address | Bytes come from |
+|---|---|
+| a folder | the disk |
+| `https://…` | an HTTP server or public S3 bucket |
+| `ssh://host/path` | SFTP, which nearly every SSH server has: nothing to install there |
+
+SSH would run the system's own `ssh` (`ssh -s host sftp`), as connecting to a server
+does now, so the user's keys, host names and jump hosts work, and speak the few read-only SFTP
+requests itself. That avoids an SSH library. *Not tried yet.*
+
+What this does not replace is `fvoyager-server` beside the data:
+
+- **Every chunk costs round trips** (open, read, close), so chunks have to be asked for
+  many at a time, which step 3 provides.
+- **The whole image crosses the network** for statistics, histograms, or a zoomed-out
+  view of an array without overviews. A server sends only the result.
+- **Listing a store** without consolidated metadata needs many small requests.
+
+So SSH suits looking at parts of a store, and a full `fvoyager-server`, which loads the
+plugin, suits working on all of a large one.
+
 ## What it costs
 
 - **One reader at a time.** `FileCache` lets one thread read a file at a time. That
@@ -62,33 +107,36 @@ file it would read is opened.
   them.
 - **Changed on disk** is told by size and time. Folders and addresses have neither, so
   a format has to say so itself.
-- **Not stable yet.** `ImageFile` becomes an interface others implement. In 0.x it may
+- **Not stable yet.** `DataSource` becomes an interface others implement. In 0.x it may
   still change, and plugins are rebuilt when it does, as others are.
 
 ## Steps
 
 | Step | Size | Gives |
 |---|---|---|
+| 0. The rename, as a change of its own | Small | Names that fit; no visible change |
 | 1. The registry, with today's formats behind it | Small | No visible change |
 | 2. Format plugins: loading in viewer and server, SDK, an example, manual | Medium | Labs can add formats |
 | 3. Reading by several threads, and overviews | Medium | Needed by 4 and 5 |
-| 4. Zarr, from disk and over HTTP | Large | The first real format plugin |
+| 4. Zarr, from disk, over HTTP and over SSH | Large | The first real format plugin |
 | 5. Sign-in kept by the application, and Tiled | Large | The first service |
 
 Writing FITS and HDF5 can go ahead separately. A format would later register a writer
-beside its reader; `ImageFile` stays read-only.
+beside its reader; `DataSource` stays read-only.
 
-## To decide
+The rename waits for the server's partial reads
+([PR 79](https://github.com/weatherhead99/FVoyager/pull/79)), which change some of the
+same files, and comes before the registry, so that new code starts with the new names.
 
-1. **One interface for files and services?** *Suggested: yes.* The alternative is a
-   second one for services. It would fit them more closely, but everything that takes
-   a file today would need to learn about it.
-2. **May a plugin replace a built-in reader?** *Suggested: not by default*, so that
-   installing one never changes how FITS files are read; a setting could allow it.
-   This differs from other plugins, where a user's copy wins over the bundled one.
-3. **Is Zarr a plugin or built in?** *Suggested: a plugin that every full package
-   includes.* Its library then burdens nobody who builds without it. But the portable
-   server could not read Zarr, although it is meant to have all local formats. If Zarr
-   stores on old cluster hosts matter to you, it has to be built in.
-4. **Do steps 1 to 3 come before the server's partial reads?** *Suggested: step 1
-   now, as it is small, then partial reads, then 2 and 3.*
+## Decided
+
+- **One interface for files and services** (2026-12-30). A second one would fit services
+  more closely, but everything that takes a file today would need to learn about it.
+- **It is named `DataSource`** (2026-12-30). `DataFile` would be wrong again with the
+  first service.
+- **A plugin may not replace a built-in reader** (2026-12-30), so that installing one
+  never changes how FITS files are read. This differs from other plugins, where a user's
+  copy wins over the bundled one.
+- **Zarr is a plugin** (2026-12-30), included in every full package. Its library then
+  burdens nobody who builds without it. The portable server cannot read Zarr, which is
+  little loss, as Zarr can be read over SSH without any server.
