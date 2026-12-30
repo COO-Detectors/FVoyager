@@ -1,9 +1,8 @@
-# File formats and data sources as plugins: a design to decide on
+# File formats and data sources as plugins: the design
 
-*Proposal, 2026-12-30. Nothing here is written yet, the new names included.
-Agreed so far: one interface for files and services, named `DataSource`. Once the
-rest is, it moves to DESIGN.md §12, "Data sources as plugins", whose earlier
-decisions it keeps.*
+*Agreed 2026-12-30; nothing here is written yet, the new names included. It adds to
+DESIGN.md §12, "Data sources as plugins", whose earlier decisions it keeps, except
+that the portable server does without Zarr.*
 
 ## What it is for
 
@@ -53,7 +52,9 @@ schemes (`tiled://`), so that file dialogs can offer them and its library is loa
 only when first needed.
 
 **Picking a reader:** a format that knows the content beats one that goes by the
-name; on a tie, FVoyager's own beats a plugin's. FITS stays the last resort.
+name. A plugin never replaces a built-in reader: what FITS, HDF5, NumPy, Archon or a
+saved mosaic recognises by its content, FVoyager reads itself. FITS stays the last
+resort, for files that no format knows.
 
 **Loading:** format plugins link `fvcore` only, so the full `fvoyager-server` loads
 them too. They are found where other plugins are, including the user's folder, and
@@ -67,6 +68,34 @@ file it would read is opened.
 - The portable server loads no plugins and reads local files only.
 - Files on a server have to be under its `--root` folders, whatever the format.
   Servers refuse addresses at first.
+
+## Zarr without a server
+
+A Zarr array is a folder of small metadata files and chunks, and a reader only ever asks
+for a file, or a range of one, by name. So it does not matter where the folder is. The
+Zarr plugin reads through a small "give me these bytes" interface, with three ways
+behind it:
+
+| Address | Bytes come from |
+|---|---|
+| a folder | the disk |
+| `https://…` | an HTTP server or public S3 bucket |
+| `ssh://host/path` | SFTP, which nearly every SSH server has: nothing to install there |
+
+SSH would run the system's own `ssh` (`ssh -s host sftp`), as connecting to a server
+does now, so the user's keys, host names and jump hosts work, and speak the few read-only SFTP
+requests itself. That avoids an SSH library. *Not tried yet.*
+
+What this does not replace is `fvoyager-server` beside the data:
+
+- **Every chunk costs round trips** (open, read, close), so chunks have to be asked for
+  many at a time, which step 3 provides.
+- **The whole image crosses the network** for statistics, histograms, or a zoomed-out
+  view of an array without overviews. A server sends only the result.
+- **Listing a store** without consolidated metadata needs many small requests.
+
+So SSH suits looking at parts of a store, and a full `fvoyager-server`, which loads the
+plugin, suits working on all of a large one.
 
 ## What it costs
 
@@ -89,7 +118,7 @@ file it would read is opened.
 | 1. The registry, with today's formats behind it | Small | No visible change |
 | 2. Format plugins: loading in viewer and server, SDK, an example, manual | Medium | Labs can add formats |
 | 3. Reading by several threads, and overviews | Medium | Needed by 4 and 5 |
-| 4. Zarr, from disk and over HTTP | Large | The first real format plugin |
+| 4. Zarr, from disk, over HTTP and over SSH | Large | The first real format plugin |
 | 5. Sign-in kept by the application, and Tiled | Large | The first service |
 
 Writing FITS and HDF5 can go ahead separately. A format would later register a writer
@@ -105,13 +134,9 @@ same files, and comes before the registry, so that new code starts with the new 
   more closely, but everything that takes a file today would need to learn about it.
 - **It is named `DataSource`** (2026-12-30). `DataFile` would be wrong again with the
   first service.
-
-## To decide
-
-1. **May a plugin replace a built-in reader?** *Suggested: not by default*, so that
-   installing one never changes how FITS files are read; a setting could allow it.
-   This differs from other plugins, where a user's copy wins over the bundled one.
-2. **Is Zarr a plugin or built in?** *Suggested: a plugin that every full package
-   includes.* Its library then burdens nobody who builds without it. But the portable
-   server could not read Zarr, although it is meant to have all local formats. If Zarr
-   stores on old cluster hosts matter to you, it has to be built in.
+- **A plugin may not replace a built-in reader** (2026-12-30), so that installing one
+  never changes how FITS files are read. This differs from other plugins, where a user's
+  copy wins over the bundled one.
+- **Zarr is a plugin** (2026-12-30), included in every full package. Its library then
+  burdens nobody who builds without it. The portable server cannot read Zarr, which is
+  little loss, as Zarr can be read over SSH without any server.

@@ -5534,9 +5534,11 @@ Steps:
   else. What is there: every format is already read through one interface
   (`io::ImageFile`), blocks from elsewhere through another
   (`RemotePixels`), and one function (`openImageFile`) picks the reader. A
-  registry in its place is the small part. The proposal is
+  registry in its place is the small part. The design is in
   `docs/notes/format-plugins-design.md`. Decided
-  2026-12-30: files and services share that one interface, and
+  2026-12-30: a plugin may not replace a built-in reader; Zarr is a plugin,
+  in every full package, and also reads stores over SSH (SFTP), with nothing
+  installed on the other side; files and services share that one interface, and
   `io::ImageFile` is renamed `io::DataSource` before the registry is
   written (`ImageFileEntry` to `DataSourceEntry`, `openImageFile` to
   `openDataSource`). Until then this document uses today's names. To settle:
@@ -5550,7 +5552,8 @@ Steps:
     where a full build cannot be deployed, to get pixels from files stored
     there to a viewer elsewhere. So FITS, HDF5 (with MAT-files), NumPy and
     Archon are compiled in, as now, and any later reader of local files
-    must build statically too; services and other network sources (Tiled,
+    must build statically too, except Zarr, which is a plugin (decided
+    2026-12-30); services and other network sources (Tiled,
     archives, S3, `root://`) are left out. It is static (`FV_CORE_STATIC`)
     and loads no plugins. A `fvoyager-server` from a full build could load
     source plugins as the viewer does.
