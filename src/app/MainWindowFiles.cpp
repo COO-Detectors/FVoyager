@@ -48,6 +48,7 @@
 #include <QSettings>
 #include <QStatusBar>
 #include <QThread>
+#include <QTimer>
 #include <QUrl>
 
 #include <algorithm>
@@ -568,6 +569,7 @@ MainWindow::FileState& MainWindow::fileState(const std::string& path) {
     std::optional<fv::ViewMemory::Loaded> loaded = viewMemory_->load(fsPathOf(path));
     if (!loaded) return s;
     s.records = std::move(loaded->memory.entries);
+    s.rois = std::move(loaded->memory.rois);
     s.plugins = std::move(loaded->memory.plugins);
     s.profile = loaded->memory.profile;
     s.untrimmed = loaded->memory.untrimmed;
@@ -576,18 +578,35 @@ MainWindow::FileState& MainWindow::fileState(const std::string& path) {
 }
 
 void MainWindow::saveFileState(const std::string& path) {
+    unsavedFiles_.erase(path);
     if (!settings_.rememberFiles || !viewMemory_) return;
     const auto it = fileStates_.find(path);
     if (it == fileStates_.end() || !it->second.loaded) return;
     fv::FileMemory memory;
     memory.path = fsPathOf(path);
     memory.entries = it->second.records;
+    memory.rois = it->second.rois;
     memory.plugins = it->second.plugins;
     memory.profile = it->second.profile;
     memory.untrimmed = it->second.untrimmed;
     if (!viewMemory_->save(std::move(memory)))
         qWarning("Could not remember how %s was shown (in %s)", path.c_str(),
                  qPrintable(fv::toQString(viewMemory_->directory())));
+}
+
+void MainWindow::saveFileStateSoon(const std::string& path) {
+    unsavedFiles_.insert(path);
+    if (!saveFilesTimer_) {
+        saveFilesTimer_ = new QTimer(this);
+        saveFilesTimer_->setSingleShot(true);
+        saveFilesTimer_->setInterval(500);
+        connect(saveFilesTimer_, &QTimer::timeout, this, &MainWindow::saveChangedFileStates);
+    }
+    if (!saveFilesTimer_->isActive()) saveFilesTimer_->start();   // also in the middle of a long drag
+}
+
+void MainWindow::saveChangedFileStates() {
+    for (const std::string& path : std::exchange(unsavedFiles_, {})) saveFileState(path);
 }
 
 std::string MainWindow::entryKeyIn(const remote::HduListing& listing, int hdu) {
@@ -620,6 +639,17 @@ bool MainWindow::takeEntryMemory(const QString& name, LoadedTarget& loaded) {
     if (const auto slot = memorySlot(loaded.from.file, loaded.from.hdu, loaded.from.mosaicFiles)) {
         FileState& s = fileState(slot->path);
         changed = s.changed;
+        // Its ROIs, unless others are drawn on the target, or this entry's
+        // were put there before: deleted since, they stay deleted.
+        const remote::Target* before = remote_->store().find(name.toStdString());
+        const bool again = before && remote::TargetStore::sameFiles(*before, loaded.from);
+        RoiMemory& rois = roiMemory_[name.toStdString()];
+        if (!again) rois = {};
+        if (rois.shown.insert(slot->entry).second && (!again || before->rois.empty()))
+            if (const auto drawn = s.rois.find(slot->entry); drawn != s.rois.end()) {
+                loaded.from.rois = drawn->second;
+                rois.known = fv::roisToJson(drawn->second);
+            }
         if (const auto it = s.records.find(slot->entry); it != s.records.end()) {
             record = it->second;
             if (!record.visible) record.visible = loaded.record.visible;
@@ -644,9 +674,24 @@ bool MainWindow::takeEntryMemory(const QString& name, LoadedTarget& loaded) {
     return changed;
 }
 
+void MainWindow::rememberRois(const std::string& name) {
+    const remote::Target* t = remote_->store().find(name);
+    const auto slot = t ? memorySlot(*t) : std::nullopt;
+    if (!slot) return;
+    const QJsonArray now = fv::roisToJson(t->rois);
+    QJsonArray& known = roiMemory_[name].known;
+    if (now == known) return;   // the same as before: also when only the entry is another
+    known = now;
+    FileState& s = fileState(slot->path);
+    if (t->rois.empty()) s.rois.erase(slot->entry);
+    else s.rois[slot->entry] = t->rois;
+    saveFileStateSoon(slot->path);
+}
+
 void MainWindow::rememberEntry(const std::string& name, const fv::ViewRecord* current) {
     const remote::Target* t = remote_->store().find(name);
     if (!t) return;
+    rememberRois(name);
     const auto slot = memorySlot(*t);
     if (!slot) return;
     fv::ViewRecord record;
@@ -673,6 +718,7 @@ void MainWindow::rememberAll() {
             rememberEntry(t.name);
         }
     }
+    saveChangedFileStates();
 }
 
 std::optional<MainWindow::MemorySlot> MainWindow::shownMemory(bool suffixed) {
@@ -691,10 +737,12 @@ std::optional<MainWindow::MemorySlot> MainWindow::shownMemory(bool suffixed) {
 
 void MainWindow::forgetAllFileMemory() {
     if (viewMemory_) viewMemory_->forgetAll();
+    unsavedFiles_.clear();
     // This run's records of files go too; what is on screen is remembered
     // again once the window moves on.
     for (auto& [path, s] : fileStates_) {
         s.records.clear();
+        s.rois.clear();
         s.plugins.clear();
         s.profile.reset();
         s.untrimmed = false;

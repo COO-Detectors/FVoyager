@@ -264,6 +264,64 @@ ViewRecord viewRecordFromJson(const QJsonObject& o) {
     return r;
 }
 
+QJsonArray roisToJson(const std::vector<Region>& rois) {
+    QJsonArray out;
+    for (const Region& r : rois) {
+        QJsonObject o{{QStringLiteral("name"), q(r.name)}, {QStringLiteral("shape"), regionShapeName(r.shape)}};
+        if (r.shape == RegionShape::Rectangle) o[QStringLiteral("bounds")] = array({r.xMin, r.xMax, r.yMin, r.yMax});
+        else o[QStringLiteral("ellipse")] = array({r.cx, r.cy, r.rx, r.ry, r.angle});
+        const auto color = [](const Rgba& c) { return array({double(c.r), double(c.g), double(c.b), double(c.a)}); };
+        o[QStringLiteral("color")] = color(r.style.color);
+        if (r.style.filled()) o[QStringLiteral("fill")] = color(r.style.fill);
+        if (r.style.lineWidth > 0.0) o[QStringLiteral("lineWidth")] = r.style.lineWidth;
+        if (r.style.line != LineStyle::Default) o[QStringLiteral("line")] = lineStyleName(r.style.line);
+        if (!r.style.showLabel) o[QStringLiteral("label")] = false;
+        out.append(o);
+    }
+    return out;
+}
+
+std::vector<Region> roisFromJson(const QJsonArray& json) {
+    std::vector<Region> out;
+    for (const QJsonValue& v : json) {
+        const QJsonObject o = v.toObject();
+        const std::string name = o[QStringLiteral("name")].toString().toStdString();
+        const auto shape = parseRegionShape(o[QStringLiteral("shape")].toString().toStdString());
+        if (name.empty() || !shape) continue;
+        if (std::any_of(out.begin(), out.end(), [&](const Region& r) { return r.name == name; })) continue;
+        Region r;
+        if (*shape == RegionShape::Rectangle) {
+            const auto b = numbers(o[QStringLiteral("bounds")], 4);
+            if (!b || (*b)[0] >= (*b)[1] || (*b)[2] >= (*b)[3]) continue;
+            r.xMin = (*b)[0];
+            r.xMax = (*b)[1];
+            r.yMin = (*b)[2];
+            r.yMax = (*b)[3];
+        } else {
+            const auto e = numbers(o[QStringLiteral("ellipse")], 5);
+            if (!e || (*e)[2] <= 0.0 || (*e)[3] <= 0.0) continue;
+            if (*shape == RegionShape::Circle) r = Region::circle((*e)[0], (*e)[1], (*e)[2]);
+            else if (*shape == RegionShape::Ellipse) r = Region::ellipse((*e)[0], (*e)[1], (*e)[2], (*e)[3], (*e)[4]);
+            else continue;
+        }
+        r.name = name;
+        r.source = "roi";
+        const auto color = [&](const QString& key, Rgba& to) {
+            const auto c = numbers(o[key], 4);
+            if (!c || std::any_of(c->begin(), c->end(), [](double x) { return x < 0.0 || x > 255.0; })) return;
+            to = Rgba{static_cast<std::uint8_t>((*c)[0]), static_cast<std::uint8_t>((*c)[1]),
+                      static_cast<std::uint8_t>((*c)[2]), static_cast<std::uint8_t>((*c)[3])};
+        };
+        color(QStringLiteral("color"), r.style.color);
+        color(QStringLiteral("fill"), r.style.fill);
+        if (double w = 0; number(o[QStringLiteral("lineWidth")], w) && w > 0.0) r.style.lineWidth = w;
+        r.style.line = parseLineStyle(o[QStringLiteral("line")].toString().toStdString()).value_or(LineStyle::Default);
+        r.style.showLabel = o[QStringLiteral("label")].toBool(true);
+        out.push_back(std::move(r));
+    }
+    return out;
+}
+
 // --- the store ----------------------------------------------------------------------
 
 FileStamp FileStamp::of(const fs::path& file) {
@@ -308,6 +366,10 @@ std::optional<ViewMemory::Loaded> ViewMemory::load(const fs::path& file) const {
     const QJsonObject entries = (*o)[QStringLiteral("entries")].toObject();
     for (auto it = entries.begin(); it != entries.end(); ++it)
         if (it.value().isObject()) m.entries.emplace(it.key().toStdString(), viewRecordFromJson(it.value().toObject()));
+    const QJsonObject rois = (*o)[QStringLiteral("rois")].toObject();
+    for (auto it = rois.begin(); it != rois.end(); ++it)
+        if (std::vector<Region> list = roisFromJson(it.value().toArray()); !list.empty())
+            m.rois.emplace(it.key().toStdString(), std::move(list));
     const QJsonObject plugins = (*o)[QStringLiteral("plugins")].toObject();
     for (auto it = plugins.begin(); it != plugins.end(); ++it)
         if (it.value().isObject()) m.plugins.emplace(it.key().toStdString(), it.value().toObject());
@@ -327,7 +389,7 @@ std::optional<ViewMemory::Loaded> ViewMemory::load(const fs::path& file) const {
 
 bool ViewMemory::save(FileMemory memory) {
     memory.path = canonical(memory.path);
-    if (memory.entries.empty() && memory.plugins.empty() && !memory.profile && !memory.untrimmed) {
+    if (memory.entries.empty() && memory.rois.empty() && memory.plugins.empty() && !memory.profile && !memory.untrimmed) {
         forget(memory.path);
         return true;
     }
@@ -344,6 +406,11 @@ bool ViewMemory::save(FileMemory memory) {
     QJsonObject entries;
     for (const auto& [key, record] : memory.entries) entries[q(key)] = toJson(record);
     o[QStringLiteral("entries")] = entries;
+    if (!memory.rois.empty()) {
+        QJsonObject rois;
+        for (const auto& [key, list] : memory.rois) rois[q(key)] = roisToJson(list);
+        o[QStringLiteral("rois")] = rois;
+    }
     QJsonObject plugins;
     for (const auto& [id, values] : memory.plugins) plugins[q(id)] = values;
     o[QStringLiteral("plugins")] = plugins;

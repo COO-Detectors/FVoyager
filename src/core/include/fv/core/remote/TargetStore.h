@@ -78,7 +78,8 @@ struct FileTarget {
     std::optional<int> hdu;         ///< the entry shown; unset: several as one frame
     std::vector<std::string> mosaicFiles;   ///< Target::mosaicFiles
     FrameSettings settings;         ///< trims, turns and world (the profile's map included)
-    std::vector<Region> rois;       ///< source "roi"
+    /// Source "roi". A target that showed the same file and has some keeps those.
+    std::vector<Region> rois;
     std::vector<Region> regions;    ///< added regions (Target::remoteRegions)
     ProfileUse profile = {};        ///< Target::profile
 };
@@ -195,6 +196,9 @@ public:
     /// shows it if `display`. A target that already shows the same file(s),
     /// at whichever entry, keeps its own ROIs and regions instead. Throws
     /// RemoteError(BadRequest) for an empty name.
+    /// Whether a target made from `from` shows the file(s) `t` does, whichever
+    /// entry each shows: what was drawn on it then stays (addFileFrame).
+    static bool sameFiles(const Target& t, const FileTarget& from);
     virtual void addFileFrame(const std::string& name, Frame frame, FileTarget from, bool display = true);
     /// Gives target `from` the name `to`: TargetEvent::Removed for the old
     /// name, then Added (and Displayed, if it is shown) for the new one.

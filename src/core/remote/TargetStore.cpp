@@ -254,10 +254,7 @@ std::string TargetStore::freeName(const std::string& base, const std::string& fi
     return name;
 }
 
-namespace {
-/// Whether a target made from `from` shows the file(s) `t` does, whichever
-/// entry each shows.
-bool sameFiles(const Target& t, const FileTarget& from) {
+bool TargetStore::sameFiles(const Target& t, const FileTarget& from) {
     const auto files = [](const std::string& file, const std::vector<std::string>& mosaic) {
         return mosaic.empty() ? std::vector<std::string>{file} : mosaic;
     };
@@ -268,7 +265,6 @@ bool sameFiles(const Target& t, const FileTarget& from) {
         return x == y || std::filesystem::equivalent(x, y, e);
     });
 }
-} // namespace
 
 void TargetStore::addFileFrame(const std::string& name, Frame frame, FileTarget from, bool display) {
     if (name.empty()) throw badRequest("a target needs a name");
@@ -281,11 +277,12 @@ void TargetStore::addFileFrame(const std::string& name, Frame frame, FileTarget 
     t.mosaicFiles = std::move(from.mosaicFiles);
     t.profile = std::move(from.profile);
     t.settings = std::move(from.settings);
-    if (!again) {   // the same file, opened anew: what was drawn on it stays
+    // The same file, opened anew: what was drawn on it stays.
+    if (!again || t.rois.empty()) {
         for (Region& r : from.rois) r.source = kRoiSource;
         t.rois = std::move(from.rois);
-        t.remoteRegions = std::move(from.regions);
     }
+    if (!again) t.remoteRegions = std::move(from.regions);
     notifyEvent(name, TargetEvent::Settings);
     emitRegions(name);
     if (display) setDisplayed(name);

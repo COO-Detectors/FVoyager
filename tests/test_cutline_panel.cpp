@@ -952,5 +952,106 @@ int main(int argc, char** argv) {
         FV_CHECK(partsOn(line, "b", true).at(0).color == f.curves()[0].color);
     });
 
+    fv::test::run("lines are remembered with the entry shown", [] {
+        Fixture f;
+        const auto show = [&](const QString& entry) {
+            f.entry = entry;
+            f.host->notifyShownEntryChanged();
+        };
+        show("hdu:1");
+        f.draw({10, 5}, {20, 5});
+        f.draw({30, 10}, {30, 40});
+        Model& model = *f.plugin.findChild<Model*>();
+        CutLine l = *model.line(1);
+        l.name = "cut3";
+        l.width = 5;
+        l.reduce = ProfileReduce::Median;
+        l.color = QColor("#123456");
+        l.onImage = false;
+        l.inPlot = false;
+        l.everyLayer = true;
+        l.layerColors = true;
+        l.unplotted = {"right"};
+        model.set(1, l);
+
+        // Those drawn stay on another entry, which does not take them over
+        // until they change there.
+        show("hdu:2");
+        FV_CHECK(f.lines().size() == 2);
+        FV_CHECK(f.memory["cutline"]["entries"].toObject().size() == 1);
+
+        // The next run.
+        Fixture g;
+        g.memory = f.memory;
+        g.entry = "hdu:1";
+        g.dock->hide();
+        g.host->notifyShownEntryChanged();
+        FV_CHECK(g.lines().size() == 2 && g.isLine(0, 10, 5, 20, 5) && g.isLine(1, 30, 10, 30, 40));
+        FV_CHECK(!g.dock->isVisible());   // the panel is as it was left
+        const CutLine* back = g.plugin.findChild<Model*>()->line(1);
+        FV_CHECK(back && back->name == "cut3" && back->width == 5 && back->reduce == ProfileReduce::Median &&
+                 back->color == QColor("#123456") && !back->onImage && !back->inPlot && back->everyLayer &&
+                 back->layerColors && back->unplotted == std::set<QString>{"right"});
+        // A new one does not take the name of one that came back.
+        g.draw({40, 5}, {50, 5});
+        FV_CHECK(g.lines().size() == 3 && g.lines().at(2).toObject()["name"].toString() == "cut4");
+
+        // Deleted, they are forgotten, and do not come back in this run.
+        g.plugin.findChild<Model*>()->remove({0, 2});
+        FV_CHECK(g.memory["cutline"]["entries"].toObject()["hdu:1"].toObject()["lines"].toArray().size() == 1);
+        g.entry = "hdu:2";
+        g.host->notifyShownEntryChanged();
+        g.plugin.findChild<Model*>()->clear();
+        g.entry = "hdu:1";
+        g.host->notifyShownEntryChanged();
+        FV_CHECK(g.lines().isEmpty());
+
+        // Memory turned off, or nothing of a file shown: nothing is kept.
+        Fixture h;
+        h.host->notifyShownEntryChanged();
+        h.draw({10, 5}, {20, 5});
+        FV_CHECK(h.memory["cutline"].isEmpty());
+    });
+
+    fv::test::run("a line kept to a target is remembered on that one", [] {
+        const auto flat = [](double v) { return fv::test::makeImage(kWidth, kHeight, [v](int, int) { return v; }); };
+        Fixture f;
+        f.open("a", flat(1));
+        f.open("b", flat(2));
+        f.show("a");
+        f.entry = "hdu:0";
+        f.host->notifyShownEntryChanged();
+        f.draw({10, 5}, {20, 5});
+        const auto kept = [&] { return f.memory["cutline"]["entries"].toObject()["hdu:0"].toObject()["lines"].toArray(); };
+        FV_CHECK(kept().size() == 1);
+        f.keepTo("b");   // no longer on what is shown
+        FV_CHECK(kept().isEmpty());
+        f.keepTo("a");
+        FV_CHECK(kept().size() == 1);
+    });
+
+    fv::test::run("lines for region files, and from them", [] {
+        Fixture f;
+        f.draw({10, 5}, {20, 5});
+        const auto call = [&](const char* method, const std::string& params) {
+            return QJsonDocument::fromJson(QByteArray::fromStdString(f.host->callRemote("cutline", method, params).json)).object();
+        };
+        const QJsonObject l = call("lines", "{}")["lines"].toArray().at(0).toObject();
+        FV_CHECK(l["name"].toString() == "cut1" && l["x1"].toDouble() == 20 && l["width"].toInt() == 1 && l["here"].toBool());
+
+        // Ends go to pixel centres, widths to the nearest odd number.
+        const std::string lines = R"({"lines": [{"name": "cut1", "x0": 1.2, "y0": 2, "x1": 9, "y1": 2.4, "width": 5.02},
+                                               {"x0": 3, "y0": 3, "x1": 3, "y1": 9, "width": 4.2, "color": "#ff0000"}]})";
+        FV_CHECK(call("add", lines)["added"].toArray() == (QJsonArray{"cut1 (2)", "cut3"}));
+        FV_CHECK(f.isLine(1, 1, 2, 9, 2) && f.isLine(2, 3, 3, 3, 9));
+        FV_CHECK(f.lines().at(1).toObject()["width"].toInt() == 5 && f.lines().at(2).toObject()["width"].toInt() == 5);
+        FV_CHECK(f.lines().at(2).toObject()["color"].toString() == "#ff0000");
+        // Read again: the same line is not doubled.
+        const std::string same = R"({"lines": [{"name": "cut1", "x0": 10, "y0": 5, "x1": 20, "y1": 5}]})";
+        FV_CHECK(call("add", same)["added"].toArray().isEmpty() && f.lines().size() == 3);
+        FV_CHECK_THROWS(call("add", R"({"lines": [{"x0": 1, "y0": 2, "x1": 3}]})"), remote::RemoteError);
+        FV_CHECK(f.lines().size() == 3);
+    });
+
     return fv::test::report();
 }

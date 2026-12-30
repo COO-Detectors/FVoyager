@@ -13,6 +13,7 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace fv;
@@ -137,6 +138,81 @@ void testBadLines() {
     FV_CHECK(warned(read.warnings, "line 6: 'star' is not a point type"));
     FV_CHECK(warned(read.warnings, "line 7:"));
     FV_CHECK(warned(read.warnings, "line 9: 'wcsb' coordinates are not supported"));
+}
+
+Region cut(double x0, double y0, double x1, double y1, double across) {
+    Region r = Region::line(x0, y0, x1, y1, false, false);
+    r.name = "cut1";
+    r.across = across;
+    r.style.color = {255, 0, 0, 255};
+    return r;
+}
+
+/// The five numbers of the file's projection.
+std::vector<double> projectionIn(const std::string& text) {
+    std::vector<double> out;
+    std::size_t at = text.find("# projection(");
+    if (at == std::string::npos) return out;
+    at += 13;
+    const std::size_t end = text.find(')', at);
+    while (at < end) {
+        std::size_t used = 0;
+        out.push_back(std::stod(text.substr(at), &used));
+        at = text.find(',', at);
+        if (at == std::string::npos) break;
+        ++at;
+    }
+    return out;
+}
+
+/// A line with a width is ds9's projection. ds9 averages the pixels at
+/// p1 + j * left, j = 0 .. width - 1 (tksao/frame/frblt.C).
+void testProjection() {
+    const Ds9WriteResult level = writeDs9Regions(std::vector{cut(10, 20, 30, 20, 5)}, Ds9System::Image, {});
+    FV_CHECK(level.text.find("# projection(11,19,31,19,5) text={cut1} color=red\n") != std::string::npos);
+
+    // Whichever way it runs, the rows ds9 takes are ours: centred on the line.
+    for (const auto& [x1, y1] : {std::pair{40.0, 20.0}, {-20.0, 20.0}, {10.0, 50.0}, {10.0, -10.0}, {34.0, 38.0}}) {
+        const Region line = cut(10, 20, x1, y1, 7);
+        const Ds9WriteResult written = writeDs9Regions(std::vector{line}, Ds9System::Image, {});
+        const std::vector<double> p = projectionIn(written.text);
+        FV_CHECK(p.size() == 5);
+        if (p.size() != 5) continue;
+        const double dx = p[2] - p[0], dy = p[3] - p[1], length = std::hypot(dx, dy);
+        FV_CHECK_NEAR(length, 30.0, 1e-5);
+        double x = 0, y = 0;
+        for (int j = 0; j < 7; ++j) x += p[0] - dy / length * j - 1, y += p[1] + dx / length * j - 1;
+        FV_CHECK_NEAR(x / 7, 10.0, 1e-5);
+        FV_CHECK_NEAR(y / 7, 20.0, 1e-5);
+    }
+
+    // Read back where it was, also on an image turned or mirrored in its frame.
+    Ds9Coordinates turned, mirrored;
+    turned.imageToFrame = {0.0, -1.0, 1.0, 0.0, 99.0, 0.0};
+    mirrored.imageToFrame = {-1.0, 0.0, 0.0, 1.0, 99.0, 0.0};
+    for (const Ds9Coordinates& c : {Ds9Coordinates{}, turned, mirrored}) {
+        const Region line = cut(10, 20, 34, 38, 7);
+        const Ds9ReadResult back = readDs9Regions(writeDs9Regions(std::vector{line}, Ds9System::Image, c).text, c);
+        FV_CHECK(back.warnings.empty() && back.regions.size() == 1);
+        if (back.regions.empty()) continue;
+        const Region& r = back.regions[0];
+        FV_CHECK(r.shape == RegionShape::Line && r.name == "cut1" && r.style.color == line.style.color);
+        FV_CHECK_NEAR(r.across, 7.0, 1e-5);
+        for (std::size_t i = 0; i < 2; ++i) {
+            FV_CHECK_NEAR(r.points[i].first, line.points[i].first, 1e-5);
+            FV_CHECK_NEAR(r.points[i].second, line.points[i].second, 1e-5);
+        }
+    }
+
+    // As ds9 saves one with no width set: one pixel, on the line.
+    const Ds9ReadResult plain = readDs9Regions("image\n# projection(11,21,31,21,0)\nprojection(1,2)\n", {});
+    FV_CHECK(plain.regions.size() == 1 && warned(plain.warnings, "line 3: projection needs 5 values"));
+    if (!plain.regions.empty()) {
+        FV_CHECK(plain.regions[0].across == 1.0 && !plain.regions[0].style.showLabel);
+        FV_CHECK_NEAR(plain.regions[0].points[0].second, 20.0, 1e-9);
+    }
+    // A plain line stays one.
+    FV_CHECK(writeDs9Regions(std::vector{cut(1, 1, 5, 1, 0)}, Ds9System::Image, {}).text.find("\nline(") != std::string::npos);
 }
 
 void testPhysical() {
@@ -307,6 +383,21 @@ void testSky() {
     FV_CHECK(turned.regions.size() == 1);
     if (!turned.regions.empty()) FV_CHECK_NEAR(std::remainder(turned.regions[0].angle - 150.0, 360.0), 0.0, 1e-4);
 
+    // A line with a width: arcseconds, which ds9 turns into pixels and cuts
+    // down to a whole number.
+    for (const Ds9Coordinates* coordinates : {&c, &f}) {
+        const Region line = cut(40, 50, 64, 68, 5);
+        const Ds9WriteResult written = writeDs9Regions(std::vector{line}, Ds9System::Sky, *coordinates);
+        const std::vector<double> p = projectionIn(written.text);
+        FV_CHECK(p.size() == 5 && static_cast<int>(p[4] / 0.36) == 5 && written.text.find("\")") != std::string::npos);
+        const Ds9ReadResult back = readDs9Regions(written.text, *coordinates);
+        FV_CHECK(back.regions.size() == 1);
+        if (back.regions.empty()) continue;
+        FV_CHECK_NEAR(back.regions[0].across, 5.0, 0.02);
+        FV_CHECK_NEAR(back.regions[0].points[0].first, 40.0, 0.02);
+        FV_CHECK_NEAR(back.regions[0].points[1].second, 68.0, 0.02);
+    }
+
     // Written in the header's system and read back.
     for (const Ds9Coordinates* coordinates : {&c, &f}) {
         const std::vector<Region> rs = sample();
@@ -323,6 +414,7 @@ void testSky() {
 int main() {
     fv::test::run("image coordinates", testImage);
     fv::test::run("bad lines", testBadLines);
+    fv::test::run("lines with a width are projections", testProjection);
     fv::test::run("physical coordinates", testPhysical);
     fv::test::run("image round trip", testImageRoundTrip);
     fv::test::run("sky coordinates", testSky);

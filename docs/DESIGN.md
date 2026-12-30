@@ -1940,8 +1940,8 @@ settings survive the move.
   targets stay in the Targets panel.
 - *Between runs:* the arrangement, the lock settings and the blink
   interval are kept. Views are not: like targets, the window starts with
-  one view (a session file that restores views and targets could come
-  later).
+  one view (a session file that restores views, targets and what is drawn
+  on them could come after 0.1).
 
 **Linking** (Window ▸ Lock, ds9's Lock menu; each a checkable entry, all
 views or none):
@@ -4228,7 +4228,8 @@ For 0.1 (each is described in §12 unless another section is named):
 - *Viewer:* exporting data from every panel through one dialog; editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
   image moments (written, 2026-12-29); pixel values
-  written on the image when zoomed in far (added and written 2026-12-29); the interface
+  written on the image when zoomed in far (added and written 2026-12-29); ROIs
+  and cut lines remembered with each file (added and written 2026-12-30); the interface
   in other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (§7; added and written
@@ -5006,6 +5007,28 @@ Steps:
     - It does nothing while hidden. The dock starts under the left tabs, not
       among them, so that it can be seen together with any of them.
     - *Left out so far:* showing regions and ROIs in it.
+  - **ROIs and cut lines remembered with each file (asked for and written
+    2026-12-30):** they come back when the file is opened again, as zoom,
+    levels and trims do.
+    - Kept in the file's memory by entry: ROIs beside the records
+      (`FileMemory::rois`), cut lines by their plugin through `PluginMemory`.
+      Written when they change, at most twice a second while dragging
+      (`saveFileStateSoon`), so that a crash loses little.
+    - What is drawn stays when another entry or image is shown, as before.
+      So an entry's own are put back only when it is first shown on a target,
+      and only if none are drawn; and an entry shown with those of another
+      does not take them over until they are changed there. Deleted ones do
+      not come back within a run.
+    - A cut line kept to targets is remembered as following the view: names
+      of targets do not last between runs.
+    - *Cut lines in region files:* ds9's `projection` is its cut line, so
+      they are written and read as that (`Region::across`). No IVOA
+      standard for a line with a width was found: its STC regions are areas
+      (circle, box, polygon, ...) and positions. ds9 averages the rows from
+      the line to its left (`Base::markerAnalysisPlot2d`), so the line is
+      moved by (width - 1) / 2 on the way out and in.
+    - *Left out so far:* added regions; a session file with everything that is
+      open (after 0.1); files on a server.
   - **Pixel values on the image (asked for and written 2026-12-29):** zoomed
     in far enough, the pixels' values are written on them, with thin lines
     between the pixels: what ds9's pixel table is for, but in place rather

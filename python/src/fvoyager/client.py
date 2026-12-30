@@ -2530,7 +2530,8 @@ class Viewer:
 
         Positions in image, physical or sky coordinates are placed as ds9
         places them; sky coordinates need a celestial WCS in the image
-        header in the same system (fk5 and icrs count as one). Lines the
+        header in the same system (fk5 and icrs count as one). ds9's
+        projections become cut lines (cut_lines()). Lines the
         viewer cannot read (annuli, pandas, other sky systems, ...) are
         skipped, with a RegionFileWarning listing them. replace=True first
         removes the regions added earlier (from files or add_regions())."""
@@ -2543,8 +2544,8 @@ class Viewer:
 
     def save_regions(self, path: Union[str, Path, None] = None, *, system: str = "image") -> Optional[str]:
         """Writes the regions the viewer lists and shows (header sections,
-        ROIs, added and plugin regions) as a ds9 region file, written here,
-        on the client. Without a path, returns the file's text.
+        ROIs, added and plugin regions), and the cut lines on it as
+        projections, as a ds9 region file, written here, on the client. Without a path, returns the file's text.
 
         system="image" writes ds9 image coordinates (pixels counted from
         1); system="sky" writes the header WCS's own celestial system, in

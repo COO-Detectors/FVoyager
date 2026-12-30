@@ -295,6 +295,23 @@ Region mapRegion(Region r, const Affine2D& t) {
     return r.shape == RegionShape::Rectangle ? detail::mapBox(std::move(r), t) : transformed(std::move(r), t);
 }
 
+/// Moves a line with a width between ours, the middle of the pixels across
+/// it, and ds9's, the rightmost of them: it averages the rows at 0, 1, …
+/// width - 1 pixels to the left of the line (Base::markerAnalysisPlot2d).
+/// `r` is in image pixels, where "left" is ds9's.
+void moveAcross(Region& r, bool toDs9) {
+    if (r.points.size() != 2) return;
+    auto &a = r.points[0], &b = r.points[1];
+    const double dx = b.first - a.first, dy = b.second - a.second, length = std::hypot(dx, dy);
+    if (length == 0.0) return;
+    const double by = (toDs9 ? -1.0 : 1.0) * (r.across - 1.0) / 2.0;
+    for (auto* p : {&a, &b}) {
+        p->first += by * -dy / length;
+        p->second += by * dx / length;
+    }
+    r.updateBounds();
+}
+
 /// A box turned by a multiple of 90° (to rounding) as an unrotated one, so
 /// it can be an ROI or a trim.
 void squareUp(Region& r) {
@@ -512,8 +529,8 @@ private:
         Properties props = globals_;
         for (auto& [key, values] : parseProperties(propsText)) props[key] = values;
 
-        static const std::array<const char*, 9> unsupported{"annulus",    "panda",   "epanda",  "bpanda",   "cpanda",
-                                                             "projection", "segment", "ruler",   "compass"};
+        static const std::array<const char*, 8> unsupported{"annulus", "panda",   "epanda", "bpanda",
+                                                             "cpanda",  "segment", "ruler",  "compass"};
         if (name == "composite") throw ReadError{"composite regions are not supported"};
         if (std::find(unsupported.begin(), unsupported.end(), name) != unsupported.end())
             throw ReadError{name + " regions are not supported"};
@@ -672,6 +689,18 @@ private:
             }
             return Region::line(x0, y0, x1, y1, start, end);
         }
+        if (name == "projection") {
+            needArgs(name, args, 5, 5);
+            const auto [x0, y0] = vertex(args[0], args[1]);
+            const auto [x1, y1] = vertex(args[2], args[3]);
+            const Anchor a = anchor(args[0], args[1]);
+            Region r = Region::line(x0, y0, x1, y1, false, false);
+            r.across = size(args[4], a) * a.pixelsPerUnit;   // frame pixels
+            r = mapRegion(std::move(r), coordinates_.imageToFrame.inverse());
+            r.across = std::max(r.across, 1.0);   // ds9 takes 0 as one pixel
+            moveAcross(r, /*toDs9=*/false);
+            return mapRegion(std::move(r), coordinates_.imageToFrame);
+        }
         if (name == "vector") {
             needArgs(name, args, 4, 4);
             const Anchor a = anchor(args[0], args[1]);
@@ -769,7 +798,7 @@ class Writer {
 public:
     Writer(Ds9System system, const Ds9Coordinates& c)
         : system_(system), sky_(Sky::make(c)),
-          frameToFile_(Affine2D::translation(1.0, 1.0) * c.imageToFrame.inverse()) {}
+          imageToFrame_(c.imageToFrame), frameToFile_(Affine2D::translation(1.0, 1.0) * c.imageToFrame.inverse()) {}
 
     Ds9WriteResult write(std::span<const Region> regions) {
         std::string& out = result_.text;
@@ -785,7 +814,8 @@ public:
         } else {
             out += "image\n";
         }
-        for (const Region& r : regions) {
+        for (const Region& given : regions) {
+            const Region r = asDs9(given);
             const std::string label = r.name.empty() ? std::string(regionShapeName(r.shape)) : r.name;
             const std::optional<std::string> shape = system_ == Ds9System::Sky ? skyShape(r) : imageShape(r);
             if (!shape) {
@@ -807,6 +837,16 @@ private:
         return s;
     }
 
+    static bool isProjection(const Region& r) { return r.shape == RegionShape::Line && r.across > 0.0; }
+
+    /// A line with a width where ds9's projection has it.
+    Region asDs9(Region r) const {
+        if (!isProjection(r)) return r;
+        r = mapRegion(std::move(r), imageToFrame_.inverse());
+        moveAcross(r, /*toDs9=*/true);
+        return mapRegion(std::move(r), imageToFrame_);
+    }
+
     std::optional<std::string> imageShape(const Region& frameRegion) const {
         const Region r = mapRegion(frameRegion, frameToFile_);
         const auto c = [](double v) { return fixed(v, 6); };
@@ -826,6 +866,9 @@ private:
         case RegionShape::Point: return "point(" + join({c(r.cx), c(r.cy)}) + ")";
         case RegionShape::Line:
             if (r.points.size() != 2) return std::nullopt;
+            if (isProjection(r))
+                return "# projection(" + join({c(r.points[0].first), c(r.points[0].second), c(r.points[1].first),
+                                               c(r.points[1].second), c(r.across)}) + ")";
             return "line(" + join({c(r.points[0].first), c(r.points[0].second), c(r.points[1].first), c(r.points[1].second)}) + ")";
         case RegionShape::Text: return "text(" + join({c(r.cx), c(r.cy)}) + ")";
         case RegionShape::Vector:
@@ -885,11 +928,19 @@ private:
         case RegionShape::Polygon:
         case RegionShape::Line: {
             if (r.shape == RegionShape::Line && r.points.size() != 2) return std::nullopt;
-            std::string s = r.shape == RegionShape::Line ? "line(" : "polygon(";
+            std::string s = isProjection(r) ? "# projection(" : r.shape == RegionShape::Line ? "line(" : "polygon(";
             for (std::size_t i = 0; i < r.points.size(); ++i) {
                 const auto v = vertex(r.points[i].first, r.points[i].second);
                 if (!v) return std::nullopt;
                 s += (i ? "," : "") + *v;
+            }
+            if (isProjection(r)) {
+                const auto l = local(r.points[0].first, r.points[0].second);
+                if (!l) return std::nullopt;
+                // ds9 cuts the pixels down to a whole number: a little more,
+                // so that rounding does not lose one.
+                const double across = std::get<2>(*l).across;
+                s += "," + arcsec(across * (r.across + 0.01) / r.across);
             }
             return s + ")";
         }
@@ -928,17 +979,18 @@ private:
         if (r.shape == RegionShape::Point)
             p.push_back("point=" + std::string(pointMarkerName(r.marker)) + " " +
                         std::to_string(std::max(1L, std::lround(r.markerSize))));
-        if (r.shape == RegionShape::Line)
+        if (r.shape == RegionShape::Line && !isProjection(r))
             p.push_back(std::string("line=") + (r.arrowStart ? "1" : "0") + " " + (r.arrowEnd ? "1" : "0"));
         if (r.shape == RegionShape::Vector) p.push_back(std::string("vector=") + (r.arrowEnd ? "1" : "0"));
         if (p.empty()) return {};
-        std::string out = " #";
+        std::string out = isProjection(r) ? "" : " #";   // written as a comment already
         for (const std::string& item : p) out += " " + item;
         return out;
     }
 
     Ds9System system_;
     std::optional<Sky> sky_;
+    Affine2D imageToFrame_;
     Affine2D frameToFile_;   // Image: frame -> ds9 image coordinates
     Ds9WriteResult result_;
 };

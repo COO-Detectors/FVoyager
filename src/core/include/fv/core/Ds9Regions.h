@@ -54,9 +54,9 @@ struct Ds9ReadResult {
 
 /// Reads a ds9 region file's text (format 4.x, and older files whose
 /// shapes look the same). Shapes: circle, ellipse, box, polygon, point
-/// (with ds9's point types), line, vector and text; annuli, pandas,
-/// projections, rulers, compasses, segments and composites are skipped
-/// with a warning. Properties read: text, tag, color, width, dash, fill,
+/// (with ds9's point types), line, vector, text and projection (a line with
+/// Region::across); annuli, pandas, rulers, compasses, segments and
+/// composites are skipped with a warning. Properties read: text, tag, color, width, dash, fill,
 /// font (text size), textangle, point, line and vector. Regions get
 /// source "ds9"; a region without text is named after its tag, or its
 /// shape, with the label hidden.
@@ -76,6 +76,10 @@ struct Ds9WriteResult {
 
 /// Writes regions as a ds9 region file (format 4.1), one shape a line.
 /// Labels become text={...}; a hidden label's name becomes tag={...}.
+/// A line with Region::across is written as a projection. ds9 averages the
+/// rows from a projection's line towards its left, where ours are centred on
+/// it: the line is written (and read) moved over, so that both take the same
+/// pixels.
 /// Invisible regions are written too: the caller picks what to write.
 FV_CORE_EXPORT Ds9WriteResult writeDs9Regions(std::span<const Region> regions, Ds9System system,
                                               const Ds9Coordinates& coordinates);

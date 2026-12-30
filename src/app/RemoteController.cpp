@@ -412,6 +412,8 @@ void RemoteController::flush() {
     Store::Pending p = std::exchange(store_->pending, {});
     const std::string& displayed = store_->displayed();
 
+    for (const std::string& name : p.regions)
+        if (store_->find(name)) emit targetRegionsChanged(QString::fromStdString(name));
     if (displayed.empty()) {
         if (!shownTarget_.empty()) {   // the shown target was closed
             shownTarget_.clear();

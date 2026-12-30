@@ -154,6 +154,8 @@ signals:
     /// the store: connect queued.
     void targetSettingsChanged(const QString& target);
     void displayedRegionsChanged();
+    /// The ROIs or added regions of a target, on screen or not, changed.
+    void targetRegionsChanged(const QString& target);
     /// The displayed target was closed and no other remains.
     void displayedTargetClosed();
     /// Targets were added, removed or renamed (for the targets list).
