@@ -17,6 +17,9 @@ struct MetadataRecord {
     std::string key;
     std::string value;     ///< Unquoted value text ('' un-escaped for FITS strings)
     std::string comment;
+    /// The file holds the value as text, even if it reads as a number
+    /// ('0042' in quotes): kept so that it can be written as it was.
+    bool text = false;
 };
 
 /// Ordered list of metadata records. Order is preserved because it matters

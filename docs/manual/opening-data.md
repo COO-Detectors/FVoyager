@@ -361,3 +361,36 @@ effect and where each came from.
   folders in `profiles`.
 - **Crash reports:** the server sends none unless you turn that on; see
   [Crash reports](crash-reports.md#fvoyager-server).
+
+## Saving images
+
+File ▸ Export ▸ *Image Data…* saves the pixel values of the visible images,
+with their headers, as FITS (`.fits`) or HDF5 (`.h5`): a mosaic's trimmed
+outputs, an Image Math result, or an image sent from Python. The file name's
+ending chooses the format.
+
+- **Which images:** every layer that is not hidden. One image goes into the
+  FITS primary HDU; several become extensions named after their layers, and
+  open again as the same mosaic if their headers place them. In HDF5 each is
+  a dataset, with its header as attributes.
+- **Which pixels:** those shown. When some are trimmed off (overscan), a box in
+  the dialog lets you save them too. A trimmed image's header loses its
+  section keywords (`DATASEC`, `BIASSEC`, …), and its world coordinates move
+  with the pixels. `DETSEC` stays if the image was cut to its `DATASEC`.
+- **Values:** as FVoyager reads them, in their own number type. An instrument
+  profile's correction is included and noted in the header's `HISTORY`. The
+  levels, stretch and colours are not part of the data; for a picture, use
+  [Export ▸ *Image…*](canvas.md#exporting-the-image).
+- **Orientation:** as in the original file. Turns, flips and places on the
+  canvas are not saved; [Save Mosaic Layout](#saved-mosaics) keeps those.
+
+FITS cannot hold complex images; save them as HDF5. Characters that are not
+plain ASCII become `?` in a FITS header. A file open in FVoyager is never
+written over, and if saving fails, a file that was there stays as it was.
+
+Not possible yet: images on a server, tables, compressed files, and images
+too large to read whole (see the memory limits in
+[Settings](settings.md)).
+
+From Python: `viewer.save_data("/data/trimmed.fits")`, with `trim=False` for all
+pixels.

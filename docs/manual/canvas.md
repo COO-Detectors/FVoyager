@@ -116,11 +116,14 @@ the clipboard.
 From Python, `viewer.export_image(...)` does the same (see the Python
 guide).
 
+To save the pixel values rather than a picture, see
+[Saving images](opening-data.md#saving-images).
+
 ## Menus
 
 - **File:** opening files (Open, Open Mosaic, Open as Targets, Add Files
   as Layers, Open Whole Exposure), Connect to Server, *Export* (the image
-  as a file or to the clipboard), Settings,
+  as a picture or to the clipboard, or its [data](opening-data.md#saving-images)), Settings,
   [Keyboard Shortcuts](settings.md#keyboard-shortcuts).
 - **View:** Zoom to Fit, *Axes*, [Pixel Values](#pixel-values), Keep View and its parts, *Panels* (every
   panel, grouped: image, regions, data, analysis, devices; and folding

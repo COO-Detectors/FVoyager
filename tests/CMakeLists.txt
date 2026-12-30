@@ -164,6 +164,11 @@ add_executable(test_mosaic test_mosaic.cpp testing.h)
 target_link_libraries(test_mosaic PRIVATE fv::core fv::cfitsio fv::warnings)
 add_test(NAME core.mosaic COMMAND test_mosaic)
 
+# Saving images as FITS and HDF5: read back by the viewer's own readers.
+add_executable(test_image_writer test_image_writer.cpp testing.h)
+target_link_libraries(test_image_writer PRIVATE fv::core fv::cfitsio fv::warnings)
+add_test(NAME core.image_writer COMMAND test_image_writer)
+
 # Remote API: array codec, connection files, targets, server <-> client.
 # Uses ZeroMQ directly for raw-protocol checks, but never the generated
 # Protobuf code (fvcore already contains it; see src/core/remote/ProtoConvert.h).

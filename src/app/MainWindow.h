@@ -140,6 +140,11 @@ private:
     void saveMosaicAs();
     /// The same to `path`. Throws if it cannot.
     void saveMosaic(const QString& path);
+    /// Writes the visible images as FITS or HDF5 (io::writeImages), on
+    /// another thread behind a progress window; returns how many. Throws if
+    /// that cannot be done.
+    int saveImageData(const QString& path, bool shownOnly);
+    void saveImageDataAs();
     /// Adds these files to the shown file target's mosaic and shows it (in
     /// the background); false if no file target is shown.
     bool addFiles(const QStringList& paths);
@@ -739,6 +744,7 @@ private:
     QSet<QString> staleMirrors_;          // updated on their servers, refetch pending
     QString viewerName_;          // requested with --name
     bool remoteDisabled_ = false;   // --no-remote
+    bool savingData_ = false;       // saveImageData() is writing
     bool remoteExporting_ = false;  // viewer.export_image() is drawing
     bool remoteConfigured_ = false; // startRemote() was called
 
