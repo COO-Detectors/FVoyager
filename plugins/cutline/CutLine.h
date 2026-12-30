@@ -117,7 +117,8 @@ public:
     int selected() const { return selected_; }
     const std::set<int>& selection() const { return selection_; }
 
-    /// Adds a line (name "cutN" and a colour if unset); returns its index.
+    /// Adds a line (name "cutN" and a colour if unset; a name in use gets a
+    /// number after it); returns its index.
     int add(CutLine line);
     /// Replaces geometry and settings (not the profile).
     void set(int index, const CutLine& line);
@@ -305,6 +306,13 @@ public:
     void initialize(fv::ui::PluginHost& host) override;
 
 private:
+    /// The lines on what is shown, with its file's entry, so that they come
+    /// back when it is opened again. One kept to targets is remembered as
+    /// following the view: names of targets do not last between runs.
+    void remember();
+    /// Puts the remembered lines back the first time an entry is shown, if
+    /// none are drawn.
+    void recall();
     void scheduleProfiles();
     /// Where each line is measured: the copies of those repeated on every
     /// layer and of those with several targets.
@@ -325,6 +333,8 @@ private:
     Tool* tool_ = nullptr;
     QAction* action_ = nullptr;
     bool profilesQueued_ = false;
+    bool recalling_ = false;
+    std::map<QString, std::set<QString>> recalled_;   ///< by target: the entries it has shown
     std::map<QString, QByteArray> stamps_;   ///< of the targets lines are kept to, when last measured
     fv::ui::LatestTask* task_ = nullptr;   ///< server targets: sampled off the GUI thread
     std::vector<QString> seriesIds_;   // offered to other plugins

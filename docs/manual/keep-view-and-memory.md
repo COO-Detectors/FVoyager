@@ -44,14 +44,19 @@ stay each target's own.
 
 A file opened again comes back as you left it. Each HDU, and the mosaic, keeps its
 zoom and pan, plane, levels, stretch and colour map (with contrast and bias), layers
-shown, trims, flips and world coordinates.
+shown, trims, flips, world coordinates, [ROIs](regions-and-rois.md) and
+[cut lines](plugins/cut-lines.md).
 
+- **ROIs and cut lines** belong to the HDU, or the mosaic, on which you last changed
+  them. They come back when it is first shown, unless others are drawn already: those
+  stay as you go from one image to the next.
 - **If the file has changed** since (another size or modification time), its trims,
-  flips and world coordinates still apply, but the view and levels start afresh. The
+  flips, world coordinates, ROIs and cut lines still apply, but the view and levels start afresh. The
   status bar says so.
 - **Files are recognised by their path,** so a copy or a moved file starts afresh.
-- **Not remembered:** ROIs and added regions, targets from Python, and files on a
-  server.
+- **Not remembered:** added regions, targets from Python, and files on a server. To
+  pass ROIs and cut lines on, save them as a
+  [region file](regions-and-rois.md#region-files-ds9).
 - Up to 1000 files are kept, each for a year after it was last shown.
 
 File ▸ Settings ▸ Files ▸ *Remember how files were shown* turns this off. Beside it

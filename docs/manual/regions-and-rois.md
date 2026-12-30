@@ -151,14 +151,19 @@ to the overscan-corrected image.
 **Region ▸ Import Regions…** adds the regions of a ds9 region file (`.reg`)
 to the image shown, and **Region ▸ Export Regions…** saves the regions
 shown in the Regions panel (header sections, ROIs and added regions; not
-the ones you have hidden) as one. **Region ▸ Remove Added Regions** takes
+the ones you have hidden), and the [cut lines](plugins/cut-lines.md) on it, as one. **Region ▸ Remove Added Regions** takes
 off what was imported, and regions added from Python.
 
 - **Shapes:** circle, ellipse, box (turned or not), polygon, point (ds9's
   point types and sizes), line (with arrowheads), vector and text.
-  Annuli, pandas, projections, rulers, compasses, segments and composite
+  Annuli, pandas, rulers, compasses, segments and composite
   regions are skipped, and the lines skipped are listed when the import
   is done.
+- **Cut lines** are written as ds9's `projection`, with their name, colour and width,
+  and a file's projections become cut lines. ds9 measures a projection's width to one
+  side of its line, where FVoyager's is centred, so the line is shifted by half the
+  width in the file: ds9 then averages the same pixels. The mean or median, *Every
+  layer* and which targets a line is measured on are not in the file.
 - **As an ROI:** a rectangle, circle or ellipse can be made an ROI with
   *Convert “…” to ROI*. A box turned by a multiple of 90°, as many files have,
   counts as a rectangle.

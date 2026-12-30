@@ -9,6 +9,7 @@
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/TargetPicker.h"
 #include "fv/ui/plugin/PluginHost.h"
+#include "fv/ui/plugin/PluginSettings.h"
 
 #include <QAction>
 #include <QApplication>
@@ -116,7 +117,15 @@ const CutLine* Model::line(int index) const {
 }
 
 int Model::add(CutLine line) {
-    if (line.name.isEmpty()) line.name = QStringLiteral("cut%1").arg(nextNumber_);
+    const auto taken = [this](const QString& name) {
+        return std::any_of(lines_.begin(), lines_.end(), [&](const CutLine& l) { return l.name == name; });
+    };
+    if (line.name.isEmpty()) {
+        while (taken(QStringLiteral("cut%1").arg(nextNumber_))) ++nextNumber_;   // a remembered line's
+        line.name = QStringLiteral("cut%1").arg(nextNumber_);
+    }
+    const QString base = line.name;
+    for (int n = 2; taken(line.name); ++n) line.name = QStringLiteral("%1 (%2)").arg(base).arg(n);
     const std::vector<QColor>& colors = fv::ui::CurveList::colors();
     if (!line.color.isValid()) line.color = colors[static_cast<std::size_t>(nextNumber_ - 1) % colors.size()];
     ++nextNumber_;
@@ -1050,6 +1059,71 @@ bool Panel::eventFilter(QObject* watched, QEvent* event) {
 
 // --- Plugin ----------------------------------------------------------------
 
+namespace {
+
+const QString kLinesKey = QStringLiteral("lines");
+
+/// A line's geometry and settings, by the names of the Python API.
+QJsonObject lineToJson(const CutLine& l) {
+    QJsonObject o{{"name", l.name},
+                  {"x0", l.p0.x()},
+                  {"y0", l.p0.y()},
+                  {"x1", l.p1.x()},
+                  {"y1", l.p1.y()},
+                  {"width", l.width},
+                  {"reduce", reduceName(l.reduce)},
+                  {"color", l.color.name()},
+                  {"on_image", l.onImage},
+                  {"in_plot", l.inPlot},
+                  {"every_layer", l.everyLayer},
+                  {"color_by_layer", l.layerColors}};
+    if (!l.unplotted.empty()) o["unplotted"] = QJsonArray::fromStringList({l.unplotted.begin(), l.unplotted.end()});
+    return o;
+}
+
+/// nullopt without two ends; other parts that are missing are as for a new line.
+std::optional<CutLine> lineFromJson(const QJsonObject& o) {
+    for (const char* key : {"x0", "y0", "x1", "y1"})
+        if (!o.value(QLatin1String(key)).isDouble()) return std::nullopt;
+    CutLine l;
+    l.name = o.value("name").toString();
+    l.p0 = snap({o.value("x0").toDouble(), o.value("y0").toDouble()});
+    l.p1 = snap({o.value("x1").toDouble(), o.value("y1").toDouble()});
+    // The nearest odd number.
+    l.width = 2 * static_cast<int>(std::lround((std::clamp(o.value("width").toDouble(1.0), 1.0, 9999.0) - 1.0) / 2.0)) + 1;
+    if (o.value("reduce").toString() == reduceName(fv::ProfileReduce::Median)) l.reduce = fv::ProfileReduce::Median;
+    l.color = QColor(o.value("color").toString());   // invalid: one is chosen
+    l.onImage = o.value("on_image").toBool(true);
+    l.inPlot = o.value("in_plot").toBool(true);
+    l.everyLayer = o.value("every_layer").toBool(false);
+    l.layerColors = o.value("color_by_layer").toBool(false);
+    for (const QJsonValue& key : o.value("unplotted").toArray()) l.unplotted.insert(key.toString());
+    return l;
+}
+
+} // namespace
+
+void Plugin::remember() {
+    const fv::ui::PluginMemory memory = host_->memory(*this);
+    if (recalling_ || !memory.available()) return;
+    QJsonArray lines;
+    for (const CutLine& l : model_.lines())
+        if (l.targets.empty() || contains(l.targets, host_->shownTarget())) lines.append(lineToJson(l));
+    if (lines == memory.value(kLinesKey).toArray()) return;
+    if (lines.isEmpty()) memory.remove(kLinesKey);
+    else memory.setValue(kLinesKey, lines);
+}
+
+void Plugin::recall() {
+    const fv::ui::PluginMemory memory = host_->memory(*this);
+    if (!memory.available() || !recalled_[host_->shownTarget()].insert(memory.entry()).second) return;
+    if (!model_.lines().empty()) return;   // those drawn stay
+    recalling_ = true;
+    for (const QJsonValue& v : memory.value(kLinesKey).toArray())
+        if (auto l = lineFromJson(v.toObject())) model_.add(std::move(*l));
+    recalling_ = false;
+}
+
 void Plugin::initialize(fv::ui::PluginHost& host) {
     host_ = &host;
     model_.setParent(this);
@@ -1085,7 +1159,7 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     // finished: the panel takes room from the image, which would move under
     // the mouse.
     connect(&model_, &Model::changed, this, [this, dock, count = std::size_t{0}]() mutable {
-        if (model_.lines().size() > count && !tool_->isDrawing() && !dock->isVisible()) dock->show();
+        if (model_.lines().size() > count && !recalling_ && !tool_->isDrawing() && !dock->isVisible()) dock->show();
         count = model_.lines().size();
     });
     connect(tool_, &Tool::lineDrawn, dock, [dock] {
@@ -1093,6 +1167,8 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     });
 
     connect(&model_, &Model::changed, this, &Plugin::scheduleProfiles);
+    connect(&model_, &Model::changed, this, &Plugin::remember);
+    connect(&host, &fv::ui::PluginHost::shownEntryChanged, this, &Plugin::recall);
     const auto shown = [this] {
         tool_->setTarget(host_->shownTarget());
         scheduleProfiles();
@@ -1101,15 +1177,57 @@ void Plugin::initialize(fv::ui::PluginHost& host) {
     connect(&host, &fv::ui::PluginHost::currentViewChanged, this, shown);
     connect(&host, &fv::ui::PluginHost::axesChanged, this, &Plugin::refreshAxes);
     connect(&host, &fv::ui::PluginHost::targetsChanged, this, [this, panel] {
-        panel->setTargets(host_->targets());
+        const std::vector<QString> open = host_->targets();
+        std::erase_if(recalled_, [&](const auto& t) { return !contains(open, t.first); });   // closed: opened again, it is new
+        panel->setTargets(open);
         targetsChanged();
     });
     connect(&host, &fv::ui::PluginHost::targetRenamed, this, [this](const QString& from, const QString& to) {
+        if (auto node = recalled_.extract(from)) {
+            node.key() = to;
+            recalled_.insert(std::move(node));
+        }
         model_.renameTarget(from, to);
         targetsChanged();
     });
     panel->setTargets(host.targets());
     tool_->setTarget(host.shownTarget());
+
+    // The lines' settings alone, and more of them, for region files:
+    // "here" says whether a line is measured on what is shown.
+    host.addRemoteMethod("cutline", "lines", [this](const QJsonObject&) {
+        QJsonArray lines;
+        for (const CutLine& l : model_.lines()) {
+            QJsonObject o = lineToJson(l);
+            o["here"] = l.targets.empty() || contains(l.targets, host_->shownTarget());
+            lines.append(o);
+        }
+        fv::remote::PluginResult result;
+        result.json = fv::ui::jsonText(QJsonObject{{"lines", lines}});
+        return result;
+    });
+    host.addRemoteMethod("cutline", "add", [this](const QJsonObject& params) {
+        std::vector<CutLine> lines;
+        for (const QJsonValue& v : params.value("lines").toArray()) {
+            std::optional<CutLine> l = lineFromJson(v.toObject());
+            if (!l)
+                throw fv::remote::RemoteError(fv::remote::RemoteError::Code::BadRequest,
+                                              "cutline: a line needs numbers x0, y0, x1 and y1");
+            lines.push_back(std::move(*l));
+        }
+        QJsonArray names;
+        for (CutLine& l : lines) {
+            const auto& have = model_.lines();   // the same one again: a file read twice
+            if (std::any_of(have.begin(), have.end(), [&](const CutLine& h) {
+                    return h.name == l.name && h.p0 == l.p0 && h.p1 == l.p1 && h.width == l.width;
+                }))
+                continue;
+            names.append(model_.line(model_.add(std::move(l)))->name);
+        }
+        fv::remote::PluginResult result;
+        result.json = fv::ui::jsonText(QJsonObject{{"added", names}});
+        return result;
+    });
 
     // Python: viewer.call_plugin("cutline", "get") -> lines and their profiles.
     host.addRemoteMethod("cutline", "get", [this](const QJsonObject&) {

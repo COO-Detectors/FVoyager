@@ -4,10 +4,12 @@
 // entry the window showed and plugins' own per-file values. Qt Core only,
 // so it is tested headless.
 
+#include "fv/core/Region.h"
 #include "fv/core/ViewRecord.h"
 #include "fv/core/export.h"
 #include "fv/core/remote/RemoteApi.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 
 #include <chrono>
@@ -17,6 +19,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace fv {
 
@@ -28,6 +31,10 @@ FV_CORE_EXPORT QJsonObject toJson(const remote::FrameSettings& settings);
 FV_CORE_EXPORT remote::FrameSettings frameSettingsFromJson(const QJsonObject& json);
 FV_CORE_EXPORT QJsonObject toJson(const ViewRecord& record);
 FV_CORE_EXPORT ViewRecord viewRecordFromJson(const QJsonObject& json);
+/// ROIs: name, shape and style. Reading skips those that could not be ROIs,
+/// and a second one of a name.
+FV_CORE_EXPORT QJsonArray roisToJson(const std::vector<Region>& rois);
+FV_CORE_EXPORT std::vector<Region> roisFromJson(const QJsonArray& json);
 
 // --- the store ----------------------------------------------------------------------
 
@@ -47,6 +54,8 @@ struct FileMemory {
     FileStamp stamp;                              ///< set by ViewMemory::save
     std::int64_t lastShown = 0;                   ///< ms since the epoch; set by save
     std::map<std::string, ViewRecord> entries;    ///< by the window's record key: "hdu:<n>", "mosaic"
+    /// The ROIs drawn on each entry, by the same keys.
+    std::map<std::string, std::vector<Region>> rois;
     /// Plugins' values (PluginMemory) by plugin id: {"file": {...},
     /// "entries": {"<entry key>": {...}}}, kept as they wrote them.
     std::map<std::string, QJsonObject> plugins;
@@ -81,7 +90,7 @@ public:
         FileMemory memory;
         /// The file changed since (another size or time): the entries' view,
         /// plane and levels were dropped, as they may not fit; trims, turns,
-        /// world settings, stretch, colour map, layers shown and the
+        /// world settings, stretch, colour map, layers shown, ROIs and the
         /// plugins' values are kept.
         bool changed = false;
     };

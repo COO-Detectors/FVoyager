@@ -268,6 +268,7 @@ v.save_regions("out.reg", system="sky")      # or "image": pixels
 - **Read back,** `shape`, `cx`, `cy`, `rx`, `ry`, `angle` and `points` give the geometry,
   and `bounds` the bounding box (for a turned box, that of the box before it is turned).
   `region.contains(x, y)` tests points, arrays too.
+- **Cut lines** are saved with them, as ds9's projections, and drawn again by `load_regions`.
 - **ds9 files** are read and written on Python's machine, for what the window shows; see
   [Region files](../manual/regions-and-rois.md#region-files-ds9) for what is supported.
   `save_regions()` without a path returns the text. What cannot be read or written comes

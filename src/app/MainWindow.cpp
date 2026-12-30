@@ -319,6 +319,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         if (const remote::Target* t = remote_->displayedTarget()) applyRemoteDisplay(t->display);
     });
     connect(remote_, &RemoteController::displayedRegionsChanged, this, &MainWindow::refreshRegions);
+    connect(remote_, &RemoteController::targetRegionsChanged, this,
+            [this](const QString& name) { rememberRois(name.toStdString()); });
     connect(remote_, &RemoteController::displayedTargetClosed, this, &MainWindow::closeRemoteTarget);
     connect(remote_, &RemoteController::targetsChanged, this, &MainWindow::updateTargetList);
     connect(remote_, &RemoteController::targetRenamed, this, &MainWindow::targetRenamed);
@@ -690,6 +692,7 @@ void MainWindow::loadPlugins() {
         auto& plugins = fileState(slot->path).plugins;
         if (values.isEmpty()) plugins.erase(id.toStdString());
         else plugins[id.toStdString()] = values;
+        saveFileStateSoon(slot->path);
     };
     backend.memoryFileChanged = [this] {
         const auto slot = shownMemory(/*suffixed=*/false);
@@ -1950,6 +1953,10 @@ void MainWindow::targetRenamed(const QString& from, const QString& to) {
         for (QString* key : {&state.shownKey, &state.previousKey})
             if (*key == a) *key = b;
     }
+    if (auto node = roiMemory_.extract(from.toStdString())) {
+        node.key() = to.toStdString();
+        roiMemory_.insert(std::move(node));
+    }
     if (auto node = targetMemory_.extract(from.toStdString())) {
         node.key() = to.toStdString();
         targetMemory_.insert(std::move(node));
@@ -2179,6 +2186,57 @@ fv::Ds9Coordinates MainWindow::ds9Coordinates() const {
     return c;
 }
 
+std::vector<fv::Region> MainWindow::regionsToExport() const {
+    std::vector<fv::Region> out;
+    for (const fv::Region& r : regionList_->regions())
+        if (r.visible) out.push_back(r);
+    try {
+        const remote::PluginResult lines = pluginHost_->callRemote("cutline", "lines", "{}");
+        const QJsonObject o = QJsonDocument::fromJson(QByteArray::fromStdString(lines.json)).object();
+        for (const QJsonValue& v : o.value(QLatin1String("lines")).toArray()) {
+            const QJsonObject l = v.toObject();
+            if (!l.value(QLatin1String("on_image")).toBool() || !l.value(QLatin1String("here")).toBool()) continue;
+            const auto at = [&l](const char* key) { return l.value(QLatin1String(key)).toDouble(); };
+            fv::Region r = fv::Region::line(at("x0"), at("y0"), at("x1"), at("y1"), false, false);
+            r.across = std::max(at("width"), 1.0);
+            r.name = l.value(QLatin1String("name")).toString().toStdString();
+            const QColor c(l.value(QLatin1String("color")).toString());
+            r.style.color = {static_cast<std::uint8_t>(c.red()), static_cast<std::uint8_t>(c.green()),
+                             static_cast<std::uint8_t>(c.blue()), 255};
+            out.push_back(std::move(r));
+        }
+    } catch (const remote::RemoteError&) {
+        // the plugin is not loaded: no cut lines
+    }
+    return out;
+}
+
+int MainWindow::importCutLines(std::vector<fv::Region>& regions) {
+    QJsonArray lines;
+    for (const fv::Region& r : regions) {
+        if (r.across <= 0.0) continue;
+        const auto& [p0, p1] = std::pair{r.points[0], r.points[1]};
+        QJsonObject o{{QStringLiteral("x0"), p0.first},  {QStringLiteral("y0"), p0.second},
+                      {QStringLiteral("x1"), p1.first},  {QStringLiteral("y1"), p1.second},
+                      {QStringLiteral("width"), r.across}};
+        // One without a text or tag is named after its shape: it gets a name there.
+        if (r.style.showLabel || r.name != fv::regionShapeName(r.shape)) o[QStringLiteral("name")] = QString::fromStdString(r.name);
+        if (r.style.color != fv::RegionStyle{}.color)   // ds9's green: not chosen
+            o[QStringLiteral("color")] = QColor(r.style.color.r, r.style.color.g, r.style.color.b).name();
+        lines.append(o);
+    }
+    if (lines.isEmpty()) return 0;
+    try {
+        pluginHost_->callRemote("cutline", "add",
+                                QJsonDocument(QJsonObject{{QStringLiteral("lines"), lines}}).toJson(QJsonDocument::Compact).toStdString());
+    } catch (const remote::RemoteError&) {   // the plugin is not loaded
+        for (fv::Region& r : regions) r.across = 0.0;
+        return 0;
+    }
+    std::erase_if(regions, [](const fv::Region& r) { return r.across > 0.0; });
+    return static_cast<int>(lines.size());
+}
+
 void MainWindow::importRegions() {
     if (!remote_->displayedTarget()) {
         statusBar()->showMessage(tr("Open an image before importing regions."), 4000);
@@ -2207,13 +2265,15 @@ void MainWindow::importRegions() {
         return;
     }
     const int count = static_cast<int>(read.regions.size());
+    importCutLines(read.regions);
+    const bool any = !read.regions.empty();
     try {
-        remote_->addRegions(std::move(read.regions), false);
+        if (any) remote_->addRegions(std::move(read.regions), false);
     } catch (const remote::RemoteError& e) {
         QMessageBox::warning(this, tr("Import Regions"), QString::fromStdString(e.what()));
         return;
     }
-    regionDock_->show();
+    if (any) regionDock_->show();
     statusBar()->showMessage(tr("%n region(s) imported from %1.", "", count).arg(name), 5000);
     if (!read.warnings.empty())
         QMessageBox::information(this, tr("Import Regions"),
@@ -2222,11 +2282,9 @@ void MainWindow::importRegions() {
 }
 
 void MainWindow::exportRegions() {
-    std::vector<fv::Region> regions;
-    for (const fv::Region& r : regionList_->regions())
-        if (r.visible) regions.push_back(r);
+    const std::vector<fv::Region> regions = regionsToExport();
     if (regions.empty()) {
-        statusBar()->showMessage(tr("No regions are shown to export."), 4000);
+        statusBar()->showMessage(tr("No regions or cut lines are shown to export."), 4000);
         return;
     }
     const fv::Ds9Coordinates coordinates = ds9Coordinates();
@@ -2297,7 +2355,8 @@ remote::PluginResult MainWindow::remoteImportRegions(const QJsonObject& params) 
     fv::Ds9ReadResult read =
         fv::readDs9Regions(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())), ds9Coordinates());
     const int count = static_cast<int>(read.regions.size());
-    if (count > 0 || replace.toBool()) remote_->addRegions(std::move(read.regions), replace.toBool());
+    importCutLines(read.regions);
+    if (!read.regions.empty() || replace.toBool()) remote_->addRegions(std::move(read.regions), replace.toBool());
     const QJsonObject out{{QStringLiteral("count"), count}, {QStringLiteral("warnings"), jsonStrings(read.warnings)}};
     return {QJsonDocument(out).toJson(QJsonDocument::Compact).toStdString(), {}};
 }
@@ -2315,9 +2374,7 @@ remote::PluginResult MainWindow::remoteExportRegions(const QJsonObject& params) 
     if (system == fv::Ds9System::Sky)
         if (const auto why = fv::ds9SkyUnavailable(coordinates.world))
             throw RemoteError(RemoteError::Code::BadRequest, "export_ds9: no sky coordinates: " + *why);
-    std::vector<fv::Region> regions;
-    for (const fv::Region& r : regionList_->regions())
-        if (r.visible) regions.push_back(r);
+    const std::vector<fv::Region> regions = regionsToExport();
     const fv::Ds9WriteResult written = fv::writeDs9Regions(regions, system, coordinates);
     const QString writtenSystem = system == fv::Ds9System::Sky
                                       ? QString::fromStdString(coordinates.world->wcs()->celestialSystem())
@@ -2693,6 +2750,7 @@ void MainWindow::updateTargetList() {
     std::erase_if(records_, [&](const auto& entry) { return closed(entry.first); });
     if (closed(previousKey_)) previousKey_.clear();
     std::erase_if(targetMemory_, [this](const auto& entry) { return !remote_->store().find(entry.first); });
+    std::erase_if(roiMemory_, [this](const auto& entry) { return !remote_->store().find(entry.first); });
     const bool hadTargets = targetList_->count() > 0;
     targetList_->clear();
     const remote::Target* shown = remote_->displayedTarget();

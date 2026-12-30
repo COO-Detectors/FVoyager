@@ -103,6 +103,9 @@ struct FV_CORE_EXPORT Region {
     PointMarker marker = PointMarker::Circle;
     double markerSize = 11.0;    ///< Point: screen pixels; Text: font size in points, 0 = default
     bool arrowStart = false, arrowEnd = false;
+    /// Line: a cut line that many pixels across, centred on the line (ds9's
+    /// "projection"); 0: a plain line.
+    double across = 0.0;
 
     RegionStyle style;
     bool visible = true;

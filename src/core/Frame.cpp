@@ -68,8 +68,14 @@ Region transformed(Region region, const Affine2D& t) {
         region.angle = angle;
         break;
     }
-    case RegionShape::Polygon:
     case RegionShape::Line:
+        if (region.across > 0.0 && region.points.size() == 2) {
+            const auto [x0, y0] = region.points[0];
+            const auto [x1, y1] = region.points[1];
+            region.across *= mapDirection(t, std::atan2(y1 - y0, x1 - x0) / kDegree + 90.0).second;
+        }
+        [[fallthrough]];
+    case RegionShape::Polygon:
         for (auto& [x, y] : region.points) mapPoint(x, y);
         break;
     case RegionShape::Point: mapPoint(region.cx, region.cy); break;

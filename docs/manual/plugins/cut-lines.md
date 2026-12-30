@@ -26,7 +26,12 @@ every line. A curve has a gap where the image has no data.
 - **Copy** puts the profiles plotted on the clipboard as text; **Export…** saves them
   as CSV.
 
-Lines are not kept when FVoyager is closed.
+Lines are [remembered](../keep-view-and-memory.md#memory) with the file they are drawn
+on, and come back when you open it again. A line kept to targets is remembered with
+the one shown when you last changed it, and comes back following the view.
+
+**Region ▸ Export Regions…** writes them too, as ds9's *projection* regions, and
+importing such a file draws them again: see [Region files](../regions-and-rois.md#region-files-ds9).
 
 ## Distance or image axis
 

@@ -19,6 +19,7 @@
 #include "fv/core/remote/TargetStore.h"
 
 #include <QByteArray>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QMainWindow>
 #include <QPointer>
@@ -33,6 +34,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <optional>
 #include <utility>
@@ -170,6 +172,12 @@ private:
     /// How ds9 region files land on the frame shown: its world coordinates,
     /// and a single image's placement and LTM/LTV.
     fv::Ds9Coordinates ds9Coordinates() const;
+    /// The regions shown and, as lines with Region::across, the cut lines
+    /// drawn on the shown target: what a region file is written from.
+    std::vector<fv::Region> regionsToExport() const;
+    /// Takes the lines with a width out of `regions` and gives them to the
+    /// Cut Lines plugin; without it they stay, as plain lines. Returns how many went.
+    int importCutLines(std::vector<fv::Region>& regions);
     /// Python: viewer.load_regions() and save_regions() (regions.import_ds9,
     /// regions.export_ds9), for what the window shows.
     remote::PluginResult remoteImportRegions(const QJsonObject& params);
@@ -437,6 +445,7 @@ private:
     struct FileState {
         bool loaded = false;
         std::map<std::string, fv::ViewRecord> records;   // entry key ("hdu:2", "entry:AMPA", "mosaic")
+        std::map<std::string, std::vector<fv::Region>> rois;   // drawn on each entry
         std::map<std::string, QJsonObject> plugins;      // PluginMemory, by plugin id
         std::optional<std::string> profile;              // chosen by hand ("": none)
         bool untrimmed = false;
@@ -448,6 +457,9 @@ private:
     /// memory the first time.
     FileState& fileState(const std::string& path);
     void saveFileState(const std::string& path);
+    /// The same, soon: for what changes many times a second (dragging).
+    void saveFileStateSoon(const std::string& path);
+    void saveChangedFileStates();   ///< those waiting
     /// Where a file target's entry is kept: its file and entry key.
     struct MemorySlot {
         std::string path;
@@ -466,6 +478,8 @@ private:
     /// A file target's entry as shown (`current`, settings included), else
     /// as recorded, into its file's state, remembered between runs.
     void rememberEntry(const std::string& name, const fv::ViewRecord* current = nullptr);
+    /// A file target's ROIs, if they changed, with the entry it shows.
+    void rememberRois(const std::string& name);
     /// Every file target's entry, as the window goes.
     void rememberAll();
     /// The memory of what is shown (PluginMemory): a file target's entry,
@@ -744,6 +758,15 @@ private:
 
     int selectedHdu_ = -1;        // the shown file's entry last picked in the HDU list (for plugins), -1: none
     std::map<std::string, FileState> fileStates_;   // by path (fileState)
+    std::set<std::string> unsavedFiles_;            // saveFileStateSoon
+    QTimer* saveFilesTimer_ = nullptr;
+    // By target: its ROIs when last remembered, and the entries it has shown,
+    // whose remembered ROIs are not put back a second time.
+    struct RoiMemory {
+        QJsonArray known;
+        std::set<std::string> shown;
+    };
+    std::map<std::string, RoiMemory> roiMemory_;
     std::string pluginFilePath_;  // the file plugins were last told of (checkPluginFile)
     /// An entry of a file target: Swap with Previous goes back to it.
     struct EntryRef {

@@ -2012,7 +2012,13 @@ void testFileTargets() {
     store.addFileFrame("flat_001", frame, again);
     t = store.find("flat_001");
     FV_CHECK(t && t->fileHdu == 2 && t->rois.size() == 1 && t->remoteRegions.size() == 1);
+    // One with none drawn takes those it is given (remembered with that entry).
     store.addFileFrame("shared", frame, from, false);
+    store.removeRoi("shared", "");
+    FileTarget remembered = again;
+    remembered.rois = {roi};
+    store.addFileFrame("shared", frame, remembered, false);
+    FV_CHECK(store.find("shared")->rois.size() == 1 && store.find("shared")->rois[0].source == kRoiSource);
     again.file = "/data/dark_001.fits";
     store.addFileFrame("shared", frame, again, false);
     FV_CHECK(store.find("shared") && store.find("shared")->rois.empty() && store.find("shared")->remoteRegions.empty());

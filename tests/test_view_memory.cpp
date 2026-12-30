@@ -119,6 +119,54 @@ int main() {
         FV_CHECK(frameSettingsFromJson(toJson(remote::FrameSettings{})) == remote::FrameSettings{});
     });
 
+    fv::test::run("ROIs", [] {
+        QTemporaryDir tmp;
+        const fs::path root = path(tmp.path()), file = root / "a.fits";
+        writeFile(file, "data");
+        Region box = Region::pixelRect("box", 2, 9, 4, 5), circle = Region::circle(10.5, 20.25, 3.5),
+               ellipse = Region::ellipse(5, 6, 4, 2, 30.5);
+        circle.name = "spot";
+        circle.style.color = {1, 2, 3, 4};
+        circle.style.fill = {5, 6, 7, 96};
+        circle.style.lineWidth = 2.5;
+        circle.style.line = LineStyle::Dotted;
+        circle.style.showLabel = false;
+        ellipse.name = "galaxy";
+
+        ViewMemory memory(root / "store");
+        FileMemory m;
+        m.path = file;
+        m.rois = {{"hdu:1", {box, circle, ellipse}}, {"mosaic", {box}}};   // worth remembering alone
+        FV_CHECK(memory.save(m));
+        writeFile(file, "more data");   // the file changed: they are kept, as trims are
+        const auto loaded = memory.load(file);
+        FV_CHECK(loaded && loaded->changed && loaded->memory.rois.size() == 2);
+        if (!loaded || loaded->memory.rois.count("hdu:1") == 0) return;
+        const std::vector<Region>& back = loaded->memory.rois.at("hdu:1");
+        FV_CHECK(back.size() == 3);
+        if (back.size() != 3) return;
+        FV_CHECK(back[0].isAxisRectangle() && back[0].name == "box" && back[0].source == "roi");
+        FV_CHECK(back[0].xMin == box.xMin && back[0].xMax == box.xMax && back[0].yMin == box.yMin && back[0].yMax == box.yMax);
+        const Region& c = back[1];
+        FV_CHECK(c.shape == RegionShape::Circle && c.cx == 10.5 && c.cy == 20.25 && c.rx == 3.5 && c.xMax == circle.xMax);
+        FV_CHECK(c.style.color == circle.style.color && c.style.fill == circle.style.fill && c.style.lineWidth == 2.5 &&
+                 c.style.line == LineStyle::Dotted && !c.style.showLabel);
+        const Region& e = back[2];
+        FV_CHECK(e.shape == RegionShape::Ellipse && e.rx == 4 && e.ry == 2 && e.angle == 30.5 && e.style.showLabel);
+
+        // What could not be an ROI is skipped, and a name used twice.
+        const QJsonArray bad = QJsonDocument::fromJson(R"([
+            {"name": "", "shape": "circle", "ellipse": [1, 1, 1, 1, 0]},
+            {"name": "a", "shape": "polygon"},
+            {"name": "b", "shape": "rectangle", "bounds": [5, 1, 0, 2]},
+            {"name": "c", "shape": "circle", "ellipse": [1, 1, 0, 0, 0]},
+            {"name": "d", "shape": "circle", "ellipse": [1, 1, 2, 2, 0], "color": [300, 0, 0, 0], "line": "wavy"},
+            {"name": "d", "shape": "circle", "ellipse": [9, 9, 2, 2, 0]}, 7])").array();
+        const std::vector<Region> read = roisFromJson(bad);
+        FV_CHECK(read.size() == 1 && read[0].name == "d" && read[0].cx == 1.0);
+        FV_CHECK(read.size() == 1 && read[0].style.color == RegionStyle{}.color && read[0].style.line == LineStyle::Default);
+    });
+
     fv::test::run("malformed parts are skipped", [] {
         const QJsonObject o = QJsonDocument::fromJson(R"({
             "view": [5, 1, 0, 10],
