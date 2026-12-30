@@ -34,14 +34,19 @@ are all more widely used, supported, and possibly tailored to your domain better
   astronomical image viewer with a bajillion useful features. Lacks several modern conveniences, and some specific
   detector engineering features. Really only opens raster graphics and FITS files
 
-- [ginga](https://ginga.readthedocs.io/en/stable/) extremely good modern astronomical image viewer.
+- [ginga](https://ginga.readthedocs.io/en/stable/) extremely good modern astronomical image viewer. Only opens FITS files
 
 - [argos](https://github.com/titusjan/argos) very useful image viewer for HDF5 and similar files, with many similarities
-  to this project
+  to this project. Does not have built in FITS support.
 
 - [pyqtgraph](https://www.pyqtgraph.org/) python library for drawing plots and images, rather than a separate
   application. In my opinion, has the absolute best most useful image viewer widget for the type of work I do, and
   FVoyager's main viewer widget is modelled on its interface.
+
+- [napari](https://napari.org) full featured python based image viewer with lots of plugins, and some network
+  transparency stuff like we are aiming for with FVoyager. Allows opening FITS and HDF5 through plugins. Very nice
+  interface in particular with the built in python console features. A lot of inspiration taken from this for FVoyager's
+  design. Very high community support so likely a good one to try out
 
 - [firefly](https://github.com/Caltech-IPAC/firefly) very powerful and useful. Takes a bit of setup, and rather
   astronomy focused for what I wanted. Also I'm biased against web stuff for some reason
