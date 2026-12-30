@@ -26,10 +26,18 @@ namespace {
 
 constexpr int kColorRole = Qt::UserRole + 1;   // the ROI's colour, on the name cell
 
-enum Column { Name, XRange, YRange, Size, Count, Mean, Median, StdDev, Mad, Skew, Kurt, Min, Max, Sum, ColumnCount };
+enum Column {
+    Name, XRange, YRange, Size, Count, Mean, Median, StdDev, Mad, Skew, Kurt, Min, Max, Sum,
+    Centroid, Widths, Angle, Ellipticity, ColumnCount
+};
 
 QString number(double v) {
     return std::isnan(v) ? QStringLiteral("—") : QString::number(v, 'g', 7);
+}
+
+QString pair(double a, double b, const QString& between, int decimals) {
+    if (std::isnan(a) || std::isnan(b)) return QStringLiteral("—");
+    return QString::number(a, 'f', decimals) + between + QString::number(b, 'f', decimals);
 }
 
 QIcon swatch(const fv::Region& roi) { return regionSwatch(roi.style, 12); }
@@ -39,7 +47,8 @@ QIcon swatch(const fv::Region& roi) { return regionSwatch(roi.style, 12); }
 RoiPanel::RoiPanel(QWidget* parent) : QWidget(parent) {
     table_ = new QTableWidget(0, ColumnCount, this);
     table_->setHorizontalHeaderLabels({tr("ROI"), tr("x"), tr("y"), tr("Size"), tr("N"), tr("Mean"), tr("Median"),
-                                       tr("Std"), tr("σ MAD"), tr("Skew"), tr("Kurt"), tr("Min"), tr("Max"), tr("Sum")});
+                                       tr("Std"), tr("σ MAD"), tr("Skew"), tr("Kurt"), tr("Min"), tr("Max"), tr("Sum"),
+                                       tr("Centroid"), tr("σ a × b"), tr("Angle"), tr("Ellipticity")});
     table_->horizontalHeaderItem(XRange)->setToolTip(tr("First and last pixel column (0-based, inclusive)"));
     table_->horizontalHeaderItem(YRange)->setToolTip(tr("First and last pixel row (0-based, inclusive; 0 = bottom)"));
     table_->horizontalHeaderItem(Count)->setToolTip(tr("Valid pixels (not NaN, Inf or BLANK) on the shown plane"));
@@ -49,6 +58,13 @@ RoiPanel::RoiPanel(QWidget* parent) : QWidget(parent) {
     table_->horizontalHeaderItem(Skew)->setToolTip(tr("Skewness (population): 0 for symmetric data"));
     table_->horizontalHeaderItem(Kurt)->setToolTip(
         tr("Excess kurtosis (population): 0 for Gaussian noise, positive for heavy tails (e.g. hot pixels)"));
+    const QString of = tr("\nOf the pixels more than 3σ above the background, which is taken from the ROI's edge:\n"
+                          "draw the ROI around a star or spot, with some background at its edge");
+    table_->horizontalHeaderItem(Centroid)->setToolTip(tr("Centre of the light, x, y (0-based)") + of);
+    table_->horizontalHeaderItem(Widths)->setToolTip(
+        tr("Standard deviation along the longest axis and across it, in pixels (× 2.355: FWHM of a Gaussian)") + of);
+    table_->horizontalHeaderItem(Angle)->setToolTip(tr("The longest axis, in degrees from x towards y") + of);
+    table_->horizontalHeaderItem(Ellipticity)->setToolTip(tr("1 − b/a: 0 for a round spot") + of);
     table_->verticalHeader()->hide();
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -134,6 +150,12 @@ void RoiPanel::fillRow(int row, const fv::Region& roi, const fv::RoiStats& stats
         number(stats.min),
         number(stats.max),
         number(stats.sum),
+        pair(stats.moments.x, stats.moments.y, QStringLiteral(", "), 2),
+        pair(stats.moments.major(), stats.moments.minor(), QStringLiteral(" × "), 2),
+        std::isnan(stats.moments.angle()) ? QStringLiteral("—")
+                                          : QStringLiteral("%1°").arg(stats.moments.angle(), 0, 'f', 1),
+        std::isnan(stats.moments.ellipticity()) ? QStringLiteral("—")
+                                                : QString::number(stats.moments.ellipticity(), 'f', 3),
     };
     for (int c = 0; c < ColumnCount; ++c) {
         QTableWidgetItem* item = table_->item(row, c);

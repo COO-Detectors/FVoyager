@@ -211,6 +211,8 @@ roi = now.add_roi(100, 149, 200, 239, "star")   # pixels x 100–149, y 200–23
 print(roi.pixels, roi.size, roi.bounds)      # (100, 149, 200, 239) (50, 40) edges
 print(roi.stats().mean)                      # also count, median, std, mad, mad_std, skew,
                                              # kurtosis, min, max, sum
+m = roi.stats().moments                      # of a star or spot: m.x, m.y, m.major, m.minor,
+                                             # m.angle, m.ellipticity, m.flux, m.background
 cut = roi.data()                             # numpy cut-out ({layer: array} for mosaics)
 for r in now.rois():                         # those drawn in the viewer too
     print(r.name, r.pixels)

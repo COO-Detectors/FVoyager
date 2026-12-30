@@ -354,6 +354,8 @@ def test_rois(viewer):
     assert s.kurtosis == pytest.approx((d**4).mean() / m2**2 - 3)
     assert (s.min, s.max, s.sum) == (block.min(), block.max(), pytest.approx(block.sum()))
 
+    assert s.moments is not None and s.moments.background == np.median(np.delete(block, 4))
+
     # Edit: move keeps name and colour; set_roi with a Region; ROIs listed.
     r.move_to(0, 0, 0, 1)
     assert r.pixels == (0, 0, 0, 1)
@@ -893,3 +895,19 @@ def test_ssh_checks_the_protocol(server, monkeypatch):
     with pytest.raises(ConnectionError, match="protocol -1"):
         fv.connect(ssh="somewhere")
     assert Tunnel.closed
+
+
+def test_moments(viewer):
+    y, x = np.mgrid[0:60, 0:80]
+    u, v = (x - 41.3) * 0.8 + (y - 25.6) * 0.6, -(x - 41.3) * 0.6 + (y - 25.6) * 0.8
+    img = 50 + 400 * np.exp(-(u**2) / (2 * 5**2) - v**2 / (2 * 2.5**2))
+    m = viewer.show(img, "spot").add_roi(5, 75, 3, 50).stats().moments
+    assert (m.x, m.y) == pytest.approx((41.3, 25.6), abs=1e-3)
+    assert (m.major, m.minor) == pytest.approx((5, 2.5), rel=1e-3)
+    assert m.angle == pytest.approx(np.degrees(np.arctan2(0.6, 0.8)), abs=0.05)
+    assert m.ellipticity == pytest.approx(0.5, abs=1e-3)
+    assert m.background == pytest.approx(50, abs=1e-3)
+    assert m.flux == pytest.approx((img - 50).sum(), rel=1e-3)
+
+    none = viewer.show(np.ones((9, 9)), "flat").add_roi(1, 7, 1, 7).stats().moments
+    assert none.count == 0 and np.isnan([none.x, none.major, none.minor, none.angle, none.ellipticity]).all()

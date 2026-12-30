@@ -27,6 +27,7 @@ __all__ = [
     "FVoyagerError",
     "Region",
     "Roi",
+    "ImageMoments",
     "RoiStats",
     "TargetInfo",
     "View",
@@ -443,6 +444,55 @@ class Region:
 
 
 @dataclass
+class ImageMoments:
+    """Where the light in an ROI is and how it is spread, e.g. of a star or a
+    spot: the moments of the pixels more than 3 `noise` above `background`,
+    each weighted by its height above it. `background` and `noise` are the
+    median and the scaled MAD of the ROI's outermost pixels, so draw the ROI
+    around the source with some background at its edge. The faint outskirts
+    are cut off, so the widths of a faint source come out somewhat small.
+
+    `count` pixels stand out, with `flux` their sum above the background;
+    (`x`, `y`) is the centroid (0-based, pixel centres at integers) and `xx`,
+    `yy`, `xy` the second central moments. NaN if no pixel stands out."""
+
+    background: float
+    noise: float
+    count: int
+    flux: float
+    x: float
+    y: float
+    xx: float
+    yy: float
+    xy: float
+
+    @property
+    def major(self) -> float:
+        """Standard deviation along the longest axis, in pixels."""
+        return math.sqrt((self.xx + self.yy) / 2 + math.hypot((self.xx - self.yy) / 2, self.xy))
+
+    @property
+    def minor(self) -> float:
+        """Standard deviation across the longest axis, in pixels."""
+        v = (self.xx + self.yy) / 2 - math.hypot((self.xx - self.yy) / 2, self.xy)
+        return v if math.isnan(v) else math.sqrt(max(v, 0.0))
+
+    @property
+    def ellipticity(self) -> float:
+        """1 - minor / major: 0 for a round source."""
+        return 1 - self.minor / self.major if self.major > 0 else math.nan
+
+    @property
+    def angle(self) -> float:
+        """The longest axis, in degrees from x towards y, in (-90, 90]; NaN
+        if the source is round."""
+        if not math.hypot(self.xx - self.yy, 2 * self.xy) > 1e-9 * (self.xx + self.yy):
+            return math.nan
+        degrees = math.degrees(math.atan2(2 * self.xy, self.xx - self.yy) / 2)
+        return 90.0 if degrees <= -90 else degrees
+
+
+@dataclass
 class RoiStats:
     """Statistics of the valid pixels (not NaN, Inf or BLANK) inside an ROI on
     one plane, as shown in the viewer's ROI panel. `pixels` counts all pixels
@@ -452,7 +502,8 @@ class RoiStats:
     a robust estimate of the standard deviation of Gaussian noise (the ROI
     panel's σ MAD). `skew` is the population skewness and `kurtosis` the
     excess kurtosis (0 for Gaussian noise; scipy.stats' defaults); both are
-    NaN when every value is the same, or from an older server."""
+    NaN when every value is the same, or from an older server. `moments` are
+    the centroid and widths of the light inside (ImageMoments)."""
 
     pixels: int
     count: int
@@ -466,13 +517,18 @@ class RoiStats:
     mad_std: float = math.nan
     skew: float = math.nan
     kurtosis: float = math.nan
+    moments: Optional[ImageMoments] = field(default=None, compare=False)   # NaNs are never equal
 
     @classmethod
     def _from_pb(cls, s: "pb.RoiStats") -> "RoiStats":
+        m = s.moments
+        moments = (ImageMoments(m.background, m.noise, int(m.count), m.flux, m.x, m.y, m.xx, m.yy, m.xy)
+                   if s.HasField("moments") else None)
         return cls(int(s.pixels), int(s.count), s.sum, s.mean, s.median, s.stddev, s.min, s.max, s.mad,
                    s.mad * 1.482602218505602,
                    s.skewness if s.HasField("skewness") else math.nan,
-                   s.kurtosis if s.HasField("kurtosis") else math.nan)
+                   s.kurtosis if s.HasField("kurtosis") else math.nan,
+                   moments)
 
 
 @dataclass

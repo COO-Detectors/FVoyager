@@ -63,6 +63,7 @@ class HduList;
 class ImageView;
 class LayerPanel;
 class MetadataTable;
+class OverviewPanel;
 enum class PanelGroup;
 class PluginManager;
 struct PluginInfo;
@@ -620,6 +621,8 @@ private:
     QLabel* pixelInfo_ = nullptr;
     QLabel* valuesInfo_ = nullptr;   // the profile's expression, applied or not
     ui::HduList* hduList_ = nullptr;
+    ui::OverviewPanel* overviewPanel_ = nullptr;
+    QDockWidget* overviewDock_ = nullptr;
     QDockWidget* hduDock_ = nullptr;
     ui::RegionList* regionList_ = nullptr;
     QDockWidget* regionDock_ = nullptr;

@@ -17,6 +17,7 @@
 #include "fv/ui/LayerPanel.h"
 #include "fv/ui/MetadataTable.h"
 #include "fv/ui/RegionList.h"
+#include "fv/ui/OverviewPanel.h"
 #include "fv/ui/RoiPanel.h"
 #include "fv/ui/plugin/PluginHost.h"
 
@@ -220,6 +221,7 @@ void MainWindow::viewSwitched(ViewPane* previous, ViewPane* current) {
     }
     // And take the new one's out.
     imageView_ = current->imageView();
+    overviewPanel_->setView(imageView_);
     ViewState next;
     if (const auto it = viewStates_.find(current); it != viewStates_.end()) {
         next = std::move(it->second);

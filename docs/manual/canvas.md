@@ -161,6 +161,18 @@ front.
 own. *Reset Panel Layout* puts every panel back in its starting place, folded if they
 start so, and keeps the open ones open.
 
+## Overview
+
+View ▸ Panels ▸ Overview shows the whole image small, in the levels, colours and
+orientation of the current view, with the area you are looking at outlined.
+
+- **Drag the outline** to pan. Click outside it to go there.
+- **The wheel** zooms the image about the centre of the view.
+- **Double-click** to fit the whole image.
+
+It works for images on a server too, from their zoomed-out tiles. The panel starts at
+the left, under the others; drag it anywhere, or out into a window of its own.
+
 ## Cubes
 
 For an image with several planes, a slider appears under the canvas. The levels stay

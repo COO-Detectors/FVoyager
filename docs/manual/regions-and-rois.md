@@ -47,6 +47,16 @@ pixels are skipped.
 | Std | The population standard deviation |
 | σ MAD | The median absolute deviation × 1.4826: an estimate of the noise that hot pixels and cosmic rays barely move |
 | Skew, Kurt | The population skewness and the excess kurtosis, both 0 for Gaussian noise. A positive kurtosis means heavy tails, such as hot pixels |
+| Centroid | The centre of the light, *x, y* in pixels |
+| σ a × b | How far it spreads along its longest axis and across it, as standard deviations in pixels. For a Gaussian spot, the FWHM is 2.355 times that |
+| Angle | The longest axis, in degrees from *x* towards *y* |
+| Ellipticity | 1 − b/a: 0 for a round spot |
+
+The last four measure **a star or a spot**: draw the ROI around it, with some
+background at the edge. The ROI's outermost pixels give the background and its noise,
+and the pixels more than 3σ above that are measured. So the faint outskirts are left
+out, and a faint spot comes out a little small. *—* means that nothing stands out, or,
+for the angle, that the spot is round.
 
 They follow as you drag an ROI. For ROIs over 4 million pixels, and for images on a
 server, they are updated when you let go.
