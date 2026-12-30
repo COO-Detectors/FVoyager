@@ -8,6 +8,9 @@ tools, regions, targets, data series and methods for the Python API. The
 bundled plugins in `plugins/` are complete examples, and `examples/plugin` is
 a small one to start from.
 
+To open another kind of file, write a [format plugin](format-plugins.md) instead: a
+smaller interface, which `fvoyager-server` loads as well.
+
 ## The class and its metadata
 
 ```cpp

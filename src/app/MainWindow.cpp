@@ -24,6 +24,7 @@
 #include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
+#include "fv/core/io/FormatPlugins.h"
 #include "fv/core/io/HeaderSections.h"
 #include "fv/core/io/Mosaic.h"
 #include "fv/core/FrameServer.h"
@@ -701,6 +702,9 @@ void MainWindow::loadPlugins() {
     connect(remote_, &RemoteController::targetRenamed, pluginHost_, &ui::PluginHost::notifyTargetRenamed);
     pluginManager_ = std::make_unique<ui::PluginManager>(*pluginHost_);
     pluginManager_->loadAll(ui::PluginManager::defaultSearchPaths());
+    std::vector<std::filesystem::path> folders;
+    for (const QString& dir : ui::PluginManager::defaultSearchPaths()) folders.push_back(fv::toPath(dir));
+    io::FormatPlugins::shared().add(folders);
     // Python: viewer.call_plugin(...), viewer.histogram(...).
     remote_->setPluginHandler([this](const std::string& plugin, const std::string& method, const std::string& params) {
         return pluginHost_->callRemote(plugin, method, params);
@@ -732,8 +736,18 @@ void MainWindow::loadPlugins() {
 
 void MainWindow::showPlugins() {
     QString text;
-    if (plugins().empty()) text = tr("<p>No plugins were found.</p>");
-    for (const ui::PluginInfo& p : plugins()) {
+    std::vector<ui::PluginInfo> all = plugins();
+    for (const io::FormatPluginInfo& f : io::FormatPlugins::shared().list()) {
+        QStringList endings;
+        for (const io::FileType& type : f.fileTypes)
+            for (const std::string& ending : type.extensions) endings << QLatin1Char('*') + QString::fromStdString(ending);
+        const auto shown = [](const std::string& s) { return QString::fromStdString(s); };
+        all.push_back({fv::toQString(f.path), shown(f.id), shown(f.name), shown(f.version),
+                       tr("File format (%1). %2").arg(endings.join(QStringLiteral(", ")), shown(f.description)), f.loaded,
+                       shown(f.error)});
+    }
+    if (all.empty()) text = tr("<p>No plugins were found.</p>");
+    for (const ui::PluginInfo& p : all) {
         text += QStringLiteral("<p><b>%1</b> %2<br>%3<br><small>%4</small>")
                     .arg(p.name.toHtmlEscaped(), p.version.toHtmlEscaped(), p.description.toHtmlEscaped(),
                          QDir::toNativeSeparators(p.path).toHtmlEscaped());

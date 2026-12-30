@@ -3109,6 +3109,14 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     viewer was built with is refused, as the stamp only repeats what the
     package says and such a plugin would load, and might crash. Another
     compiler gives a warning.
+  - *File formats* (written 2026-12-30) have a kind of their own,
+    `io::FormatPlugin`, built with `fv_add_format_plugin()` against `fvcore`
+    alone (`examples/format`), so that `fvoyager-server` loads them too. Their
+    stamp is a hash of `fvcore`'s headers and the DIPlib version only.
+    `io::FormatPlugins` finds them in the folder `formats` of each plugin
+    folder (`fv::pluginFolders()`, shared by viewer and server), reads their
+    metadata, and loads a library when a file comes that no built-in format
+    recognises. The reasons are in `docs/notes/format-plugins-design.md`.
   - *Every public header is installed* but `ConfigCli.h`, which needs CLI11.
     So plugins can use `CanvasView` and `ImageView`, which `PluginHost` hands
     out, but these stay outside the promised surface
@@ -4117,7 +4125,7 @@ src/server/           fvoyager-server (headless, fvcore only)
 plugins/              cutline, histogram, fft, table, plot, overscan, spacenav, ccdregions, split, archon
 profiles/             shipped instrument profiles (TOML)
 python/src/fvoyager/  Python client package (tests, tools, examples beside it)
-examples/plugin/      a plugin built outside the tree, with the installed SDK
+examples/             a plugin and a file format built outside the tree, with the installed SDK
 tests/                ctest tests, fvoyager-test-server
 ```
 Planned and not there yet: the processing graph and the embedded Python
@@ -5561,7 +5569,8 @@ Steps:
   else. What is there: every format is already read through one interface
   (`io::DataSource`), blocks from elsewhere through another
   (`RemotePixels`), and a registry (`FormatRegistry`, written 2026-12-30) picks the
-  reader; plugins cannot add to it yet. The design is in
+  reader, and plugins add file formats to it (§7); addresses of services are
+  still to come. The design is in
   `docs/notes/format-plugins-design.md`. Decided
   2026-12-30: a plugin may not replace a built-in reader; Zarr is a plugin,
   in every full package, and also reads stores over SSH (SFTP), with nothing

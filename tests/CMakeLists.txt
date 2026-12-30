@@ -98,6 +98,26 @@ add_executable(test_data_format test_data_format.cpp testing.h)
 target_link_libraries(test_data_format PRIVATE fv::core fv::warnings)
 add_test(NAME core.data_format COMMAND test_data_format)
 
+# Format plugins, stamped for this build, for another one, and not at all.
+# Without a QCoreApplication, as in fvoyager-server. The static server has none.
+if(NOT FV_CORE_STATIC)
+  foreach(stamp this other none)
+    set(target test_format_${stamp})
+    set(dir "${CMAKE_CURRENT_BINARY_DIR}/format_plugins/${stamp}/formats$<0:>")
+    add_library(${target} MODULE format_plugin.h format_plugin.cpp format_plugin.json)
+    set_target_properties(${target} PROPERTIES AUTOMOC ON PREFIX ""
+      LIBRARY_OUTPUT_DIRECTORY "${dir}" RUNTIME_OUTPUT_DIRECTORY "${dir}")
+    target_link_libraries(${target} PRIVATE fv::core fv::warnings)
+  endforeach()
+  fv_stamp_plugin(test_format_this INTERFACE "${FV_FORMAT_INTERFACE}")
+  fv_stamp_plugin(test_format_other VERSION 9.8.7 INTERFACE 0123456789ab)
+  add_executable(test_format_plugins test_format_plugins.cpp testing.h)
+  target_link_libraries(test_format_plugins PRIVATE fv::core fv::warnings)
+  add_dependencies(test_format_plugins test_format_this test_format_other test_format_none)
+  add_test(NAME core.format_plugins
+           COMMAND test_format_plugins "${CMAKE_CURRENT_BINARY_DIR}/format_plugins")
+endif()
+
 # World coordinates from FITS headers (wcslib; without it, only the refusals).
 add_executable(test_wcs test_wcs.cpp testing.h)
 target_link_libraries(test_wcs PRIVATE fv::core fv::warnings)

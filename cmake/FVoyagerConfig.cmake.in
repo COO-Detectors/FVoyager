@@ -3,6 +3,7 @@
 #
 #   fv::ui, fv::core                the libraries, with Qt, Qwt and DIPlib
 #   fv_add_plugin()                 builds a plugin (FVoyagerPlugin.cmake)
+#   fv_add_format_plugin()          builds one that reads a file format
 #   FVoyager_FULL_VERSION           the version, e.g. 0.1.0.post3+gabc1234
 #   FV_PLUGIN_INSTALL_DIR           where this FVoyager looks for plugins,
 #                                   relative to its prefix; with the option
@@ -14,6 +15,7 @@ include(CMakeFindDependencyMacro)
 set(FVoyager_FULL_VERSION "@FV_VERSION@")
 set(FV_VERSION "${FVoyager_FULL_VERSION}")
 set(FV_PLUGIN_INTERFACE "@FV_PLUGIN_INTERFACE@")
+set(FV_FORMAT_INTERFACE "@FV_FORMAT_INTERFACE@")
 
 find_dependency(Qt6 6.4 COMPONENTS Core Gui Widgets)
 
@@ -63,7 +65,7 @@ option(FV_PLUGIN_FOR_USER "Install plugins in your own folder, not with FVoyager
 if(NOT DEFINED FV_PLUGIN_INSTALL_DIR)
   if(NOT FV_PLUGIN_FOR_USER)
     set(FV_PLUGIN_INSTALL_DIR "@FV_PLUGIN_INSTALL_DIR@")
-  else()   # as PluginManager::userDirectory() has it
+  else()   # as fv::pluginUserFolder() has it
     if(WIN32)
       set(fv_data "$ENV{LOCALAPPDATA}")
     elseif(APPLE)

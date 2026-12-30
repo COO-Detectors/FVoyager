@@ -96,6 +96,9 @@ instrument profiles. It needs only Qt Core.
 ```{doxygenfile} DataFormat.h
 ```
 
+```{doxygenfile} FormatPlugin.h
+```
+
 ```{doxygenfile} MosaicFile.h
 ```
 

@@ -82,8 +82,6 @@ target_include_directories(fvui PUBLIC
   "$<BUILD_INTERFACE:${FV_UI_GENERATED_INCLUDE}>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/fvoyager>")
 
-target_compile_definitions(fvui PRIVATE FV_PLUGIN_RELATIVE_DIRS="${FV_PLUGIN_RELATIVE_DIRS}")
-
 # Only for the file that compares it: it changes with every edited header.
 set_property(SOURCE plugin/PluginManager.cpp APPEND PROPERTY
   COMPILE_DEFINITIONS FV_PLUGIN_INTERFACE="${FV_PLUGIN_INTERFACE}")

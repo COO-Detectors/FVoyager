@@ -66,25 +66,34 @@ endif()
 # release. The viewer refuses a plugin with another hash (PluginManager.cpp).
 # The version from git would not do: it changes with commits that leave
 # plugins alone, and stays the same while headers are edited.
-if(FV_BUILD_VIEWER)
-  file(GLOB_RECURSE fv_plugin_headers RELATIVE "${PROJECT_SOURCE_DIR}"
-    "${PROJECT_SOURCE_DIR}/src/core/include/*.h" "${PROJECT_SOURCE_DIR}/src/ui/include/*.h")
-  if(DIPlib_FOUND)
-    set(fv_plugin_interface "DIPlib ${DIPlib_VERSION}\n")
-  else()
-    set(fv_plugin_interface "DIPlib ${FV_DIPLIB_GIT_TAG}\n")   # built from source
-  endif()
-  string(APPEND fv_plugin_interface "Qwt ${Qwt_VERSION}\n")
-  foreach(header IN LISTS fv_plugin_headers)
+function(_fv_interface_hash out)   # (<variable> <text> <header folders...>)
+  set(text "${ARGV1}")
+  set(patterns ${ARGN})
+  list(POP_FRONT patterns)
+  list(TRANSFORM patterns REPLACE "(.+)" "${PROJECT_SOURCE_DIR}/\\1/*.h")
+  file(GLOB_RECURSE headers RELATIVE "${PROJECT_SOURCE_DIR}" ${patterns})
+  foreach(header IN LISTS headers)
     file(SHA256 "${PROJECT_SOURCE_DIR}/${header}" hash)
-    string(APPEND fv_plugin_interface "${header} ${hash}\n")
+    string(APPEND text "${header} ${hash}\n")
     # An edited header reconfigures, which stamps the viewer and the plugins again.
     set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY
       CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/${header}")
   endforeach()
-  string(SHA256 FV_PLUGIN_INTERFACE "${fv_plugin_interface}")
-  string(SUBSTRING "${FV_PLUGIN_INTERFACE}" 0 12 FV_PLUGIN_INTERFACE)
-  message(STATUS "FVoyager plugin interface ${FV_PLUGIN_INTERFACE}")
+  string(SHA256 hash "${text}")
+  string(SUBSTRING "${hash}" 0 12 hash)
+  set(${out} "${hash}" PARENT_SCOPE)
+endfunction()
+
+if(DIPlib_FOUND)
+  set(fv_plugin_libraries "DIPlib ${DIPlib_VERSION}\n")
+else()
+  set(fv_plugin_libraries "DIPlib ${FV_DIPLIB_GIT_TAG}\n")   # built from source
+endif()
+# File formats see fvcore alone, and so outlive changes to fvui.
+_fv_interface_hash(FV_FORMAT_INTERFACE "${fv_plugin_libraries}" src/core/include)
+if(FV_BUILD_VIEWER)
+  _fv_interface_hash(FV_PLUGIN_INTERFACE "${fv_plugin_libraries}Qwt ${Qwt_VERSION}\n" src/core/include src/ui/include)
+  message(STATUS "FVoyager plugin interface ${FV_PLUGIN_INTERFACE}, for file formats ${FV_FORMAT_INTERFACE}")
 endif()
 
 include(FVoyagerPlugin)

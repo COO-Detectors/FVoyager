@@ -2,6 +2,8 @@
 # this build in an empty folder, builds examples/plugin against that with
 # find_package(FVoyager), and has the installed viewer load it. Also compiles
 # tools/plugin_surface.h, so that every header plugins may rely on is there.
+# Then the same for a file format, examples/format, which the installed viewer
+# and server both load.
 #
 #   cmake -D SOURCE=... -D BUILD=... -D WORK=... -D CONFIG=... -D BINDIR=...
 #         -D CXX=... -D GENERATOR=... [-D PLATFORM=...] [-D TOOLCHAIN=...]
@@ -34,7 +36,7 @@ if(NOT count EQUAL 2)   # so that the check above looks for the right files
 endif()
 
 # Away from the source tree, so that nothing is found there by accident.
-file(COPY "${SOURCE}/examples/plugin" DESTINATION "${WORK}")
+file(COPY "${SOURCE}/examples/plugin" "${SOURCE}/examples/format" DESTINATION "${WORK}")
 file(COPY "${SOURCE}/tools/plugin_surface.h" DESTINATION "${WORK}/plugin")
 file(APPEND "${WORK}/plugin/CMakeLists.txt" [[
 
@@ -93,4 +95,29 @@ run("Loading the installed example plugin"
 if(NOT output MATCHES "loaded example ")
   message(FATAL_ERROR "The viewer did not find the installed example plugin:\n${output}")
 endif()
+message(STATUS "${output}")
+
+run("Configuring the example format"
+  "${CMAKE_COMMAND}" -C "${WORK}/cache.cmake" -S "${WORK}/format" -B "${WORK}/build-format" -G "${GENERATOR}" ${options})
+run("Building the example format" "${CMAKE_COMMAND}" --build "${WORK}/build-format" --config "${CONFIG}")
+set(plugins "${WORK}/build-format/plugins")
+if(EXISTS "${plugins}/${CONFIG}")   # Visual Studio
+  string(APPEND plugins "/${CONFIG}")
+endif()
+foreach(program fvoyager fvoyager-server)
+  run("Loading the example format in ${program}"
+    "${CMAKE_COMMAND}" -E env "FV_PLUGIN_PATH=${plugins}" "${prefix}/${BINDIR}/${program}" --list-plugins)
+  if(NOT output MATCHES "loaded pgm ")
+    message(FATAL_ERROR "${program} did not load the example format:\n${output}")
+  endif()
+endforeach()
+run("Installing the example format"
+  "${CMAKE_COMMAND}" --install "${WORK}/build-format" --config "${CONFIG}" --prefix "${prefix}")
+foreach(program fvoyager fvoyager-server)
+  run("Loading the installed example format in ${program}"
+    "${CMAKE_COMMAND}" -E env --unset=FV_PLUGIN_PATH "${prefix}/${BINDIR}/${program}" --list-plugins)
+  if(NOT output MATCHES "loaded pgm ")
+    message(FATAL_ERROR "${program} did not find the installed example format:\n${output}")
+  endif()
+endforeach()
 message(STATUS "${output}")

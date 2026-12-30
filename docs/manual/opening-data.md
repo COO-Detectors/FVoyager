@@ -16,6 +16,7 @@ lists them.
 | NumPy `.npy` | Look as they do with `fv.show(a)`: the last axis is x, row 0 is at the bottom, further axes are planes. Bool, integer, float32, float64 and complex arrays work; float16, float128 and structured arrays do not |
 | Archon GUI `.raw` | Named `name_WxH_N.raw`, as the size is only in the name. Opened as uint16, or uint32 for HDR frames, the same way up as the GUI's FITS files, so the [Archon panel](plugins/archon.md) splits them the same way |
 | `.fvmosaic` | A [saved mosaic](#saved-mosaics) of images in other files |
+| Others | With a [plugin](plugins/index.md) that reads them |
 
 ### From the command line
 
