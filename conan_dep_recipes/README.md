@@ -237,7 +237,8 @@ which brings the compile definitions (`WITH_BLOSC`...) and the libraries.
 **Patch:** `patches/3.0.2.20261225-0001-short-chunks.patch` refuses chunks
 that are cut off, as a failed copy leaves them. z5 kept the pixels that were
 in the buffer before (uncompressed and empty zstd chunks), or read past the
-end of the data and crashed (Blosc). Not offered to z5 yet.
+end of the data and crashed (Blosc). `docs/notes/upstream.md` tracks offering
+it to z5.
 
 | Option | Default | Compression |
 |---|---|---|
