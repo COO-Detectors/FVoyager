@@ -72,6 +72,8 @@ signals:
     void targetActivated(ServerConnection* connection, const QString& target);
     /// A target on a connected server changed (from its events).
     void serverTargetChanged(ServerConnection* connection, const QString& target, remote::TargetEvent event);
+    /// The ROIs or added regions of a target on a connected server changed.
+    void serverRegionsChanged(ServerConnection* connection, const QString& target);
     /// A connection is about to be closed (Disconnect): drop what uses it.
     void disconnecting(ServerConnection* connection);
     /// A dropped tunnel is back; `restarted`: the server is a new process.

@@ -240,7 +240,8 @@ vals = ring.data()[ring.mask()]              # the pixels inside
   geometry and style as they are now.
 - **`now.wait_for_roi(timeout=60)`** waits until somebody draws, moves or resizes one, and returns
   it once the mouse button is released. On `v.frame()`, as with `fv.wait_for_roi()`, it can be on
-  any target. `TimeoutError` says that nobody did; Ctrl+C stops waiting.
+  any target. `TimeoutError` says that nobody did; Ctrl+C stops waiting. Connected to a
+  `fvoyager-server`, it waits for an ROI drawn in any viewer that shows the target from there.
 - **An existing name** moves that ROI. A new one gets a colour of its own unless you give
   one.
 - **Colours,** here and for regions, are a name ("red", "orange", …), `"#ffaa00"`,

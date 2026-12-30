@@ -707,9 +707,9 @@ void RemoteServer::Impl::serve(const Envelope& env, const fvpb::Request& req, st
             });
             break;
         case fvpb::Request::kSetRoi:
-            hostCall(env, id, [a, target = req.set_roi().target(), roi = fromPb(req.set_roi().roi())](
-                                  fvpb::Reply& r, std::vector<zmq::message_t>&) {
-                toPb(a->setRoi(target, roi), r.mutable_regions()->add_regions());
+            hostCall(env, id, [a, target = req.set_roi().target(), roi = fromPb(req.set_roi().roi()),
+                               replace = req.set_roi().replace_style()](fvpb::Reply& r, std::vector<zmq::message_t>&) {
+                toPb(replace ? a->replaceRoi(target, roi) : a->setRoi(target, roi), r.mutable_regions()->add_regions());
             });
             break;
         case fvpb::Request::kRemoveRoi:

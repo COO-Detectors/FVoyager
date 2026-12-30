@@ -9,6 +9,7 @@
 #include "fv/core/remote/ConnectionFile.h"
 #include "fv/core/remote/InternalError.h"
 #include "fv/core/remote/RemoteClient.h"
+#include "fv/core/remote/RoiSync.h"
 #include "fv/core/remote/RemoteServer.h"
 #include "fv/core/remote/RemoteTileSource.h"
 #include "fv/core/remote/TargetStore.h"
@@ -990,6 +991,127 @@ void testServerRefusesNonLocal() {
     options.publishConnectionFile = false;
     options.bindHost = "0.0.0.0";
     FV_CHECK_THROWS(RemoteServer(store, {}, options), std::runtime_error);
+}
+
+// --- ROIs of a server's target kept in step (RoiSync.h) ----------------------
+
+Region styledRoi(const char* name, double x0, double x1, Rgba color = {200, 0, 0, 255}) {
+    Region r = Region::pixelRect(name, x0, x1, 0, 1);
+    r.source = kRoiSource;
+    r.style.color = color;
+    return r;
+}
+
+/// "name:xMin ..." of a list in order of name, to compare lists by.
+std::string roiText(std::vector<Region> rois) {
+    std::sort(rois.begin(), rois.end(), [](const Region& a, const Region& b) { return a.name < b.name; });
+    std::string out;
+    for (const Region& r : rois) out += (out.empty() ? "" : " ") + r.name + ":" + std::to_string(static_cast<int>(r.xMin + 0.5));
+    return out;
+}
+
+void testRoiMerge() {
+    const Region a = styledRoi("a", 1, 5), a2 = styledRoi("a", 2, 5), a3 = styledRoi("a", 3, 5);
+    const Region b = styledRoi("b", 7, 9);
+    using Rois = std::vector<Region>;
+    const auto merged = [](const std::optional<Rois>& known, const Rois& here, const Rois& there) {
+        return roiText(mergedRois(known, here, there));
+    };
+    // One side changed: its change is taken, whichever side it is.
+    FV_CHECK(merged(Rois{a}, {a2}, {a}) == "a:2");
+    FV_CHECK(merged(Rois{a}, {a}, {a2}) == "a:2");
+    FV_CHECK(merged(Rois{a}, {a, b}, {a}) == "a:1 b:7");
+    FV_CHECK(merged(Rois{a}, {a}, {b, a}) == "a:1 b:7");
+    FV_CHECK(merged(Rois{a, b}, {a}, {a, b}) == "a:1");
+    FV_CHECK(merged(Rois{a, b}, {a, b}, {b}) == "b:7");
+    FV_CHECK(merged(Rois{a}, {}, {}).empty());
+    // Both: the change here wins, but a changed ROI is not deleted.
+    FV_CHECK(merged(Rois{a}, {a2}, {a3}) == "a:2");
+    FV_CHECK(merged(Rois{a}, {a2}, {}) == "a:2");
+    FV_CHECK(merged(Rois{a}, {}, {a3}) == "a:3");
+    // Never agreed: everything of both; the same one once, two of one name both.
+    FV_CHECK(merged(std::nullopt, {a}, {b}) == "a:1 b:7");
+    FV_CHECK(merged(std::nullopt, {a}, {a}) == "a:1");
+    const Region mine = styledRoi("roi1", 1, 5), theirs = styledRoi("roi1", 4, 5);
+    FV_CHECK(merged(std::nullopt, {mine}, {theirs}) == "roi1:4 roi2:1");
+    FV_CHECK(merged(Rois{}, {mine, styledRoi("roi2", 6, 9)}, {theirs}) == "roi1:4 roi2:6 roi3:1");
+
+    // A change of look only is one too; the order of a list is not.
+    const Region blue = styledRoi("a", 1, 5, {0, 0, 200, 255});
+    FV_CHECK(!sameRoi(a, blue) && sameRoi(a, a));
+    FV_CHECK(roiChanges({a, b}, {b, a}).empty());
+    const RoiChanges change = roiChanges({a, b}, {blue});
+    FV_CHECK(change.set.size() == 1 && change.set[0].style.color == blue.style.color);
+    FV_CHECK(change.removed == std::vector<std::string>{"b"});
+    Region circle = Region::circle(5, 5, 2), wider = Region::circle(5, 5, 3);
+    circle.name = wider.name = "c";
+    FV_CHECK(!sameRoi(circle, wider));
+}
+
+void testRoiExchange() {
+    TargetStore store;
+    ServerOptions options;
+    options.runtimeDir = tempDir("roi-exchange");
+    std::mutex hostMutex;
+    RemoteServer server(store, [&](std::function<void()> task) {
+        const std::lock_guard lock(hostMutex);
+        task();
+    }, options);
+    const auto there = [&] {
+        const std::lock_guard lock(hostMutex);
+        return store.rois("t");
+    };
+    const auto onServer = [&](auto fn) {
+        const std::lock_guard lock(hostMutex);
+        fn();
+    };
+    RemoteClient client(server.connection(), std::chrono::milliseconds(5000));
+    ShowCommand show;
+    show.target = "t";
+    show.layers.push_back(layer("", ramp(20, 10, 0)));
+    client.show(show);
+    client.addRegions({"t", {styledRoi("marker", 0, 1)}, false});   // not an ROI: left alone
+    onServer([&] { store.setRoi("t", styledRoi("script", 10, 12)); });
+
+    // The first time both sides' ROIs are put together.
+    std::vector<Region> here{styledRoi("drawn", 1, 5)};
+    here[0].style.fill = {200, 0, 0, 60};
+    here[0].style.line = LineStyle::Dashed;
+    here[0].style.lineWidth = 3;
+    std::vector<Region> known = exchangeRois(client, "t", std::nullopt, here);
+    FV_CHECK(roiText(known) == "drawn:1 script:10");
+    FV_CHECK(roiText(there()) == roiText(known) && roiChanges(there(), known).empty());
+
+    // Moved here, deleted there, and the look put back to the default here:
+    // an ordinary set_roi would keep the old fill and line.
+    here = known;
+    here.erase(std::find_if(here.begin(), here.end(), [](const Region& r) { return r.name == "script"; }));
+    here[0].xMin = 2.5;
+    here[0].style.fill = {0, 0, 0, 0};
+    here[0].style.line = LineStyle::Default;
+    here[0].style.lineWidth = 0;
+    here.push_back(known[0].name == "script" ? known[0] : known[1]);
+    onServer([&] { store.removeRoi("t", "script"); });
+    known = exchangeRois(client, "t", known, here);
+    FV_CHECK(roiText(known) == "drawn:3" && roiText(there()) == "drawn:3");
+    FV_CHECK(there().size() == 1 && !there()[0].style.filled() && there()[0].style.line == LineStyle::Default &&
+             there()[0].style.lineWidth == 0);
+
+    // Deleted here.
+    known = exchangeRois(client, "t", known, {});
+    FV_CHECK(known.empty() && there().empty());
+    const std::vector<Region> left = client.regions("t");   // the marker, though it was sent tagged as an ROI
+    FV_CHECK(left.size() == 1 && left[0].name == "marker" && left[0].source == "remote");
+
+    // Nothing to do: nothing sent, so no event that would start another exchange.
+    int events = 0;
+    known = exchangeRois(client, "t", known, {styledRoi("a", 1, 2)});
+    onServer([&] { store.setRegionsListener([&](const std::string&) { ++events; }); });
+    known = exchangeRois(client, "t", known, known);
+    FV_CHECK(events == 0 && roiText(known) == "a:1");
+
+    FV_CHECK(errorCode([&] { exchangeRois(client, "closed", std::nullopt, {}); }) == RemoteError::Code::NotFound);
+    onServer([&] { store.setRegionsListener({}); });
 }
 
 } // namespace
@@ -2429,6 +2551,8 @@ int main() {
     fv::test::run("build frame", testBuildFrame);
     fv::test::run("target store", testTargetStore);
     fv::test::run("rois", testRois);
+    fv::test::run("merging ROIs", testRoiMerge);
+    fv::test::run("exchanging ROIs with a server", testRoiExchange);
     fv::test::run("planes and view", testPlanesAndView);
     fv::test::run("frame settings", testFrameSettings);
     fv::test::run("frame settings over the server", testFrameSettingsOverServer);

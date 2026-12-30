@@ -420,6 +420,9 @@ public:
     /// the next free "roiN". Edges are snapped to whole pixels. Returns the
     /// stored ROI.
     virtual Region setRoi(const std::string& target, Region roi) = 0;
+    /// The same, but an existing ROI's line style, width and fill become
+    /// those of `roi` also where it has the defaults.
+    virtual Region replaceRoi(const std::string& target, Region roi) = 0;
     /// Removes the ROI named `name`, or all ROIs if `name` is empty.
     virtual void removeRoi(const std::string& target, const std::string& name) = 0;
     /// The ROI's pixels: one cut-out per layer it covers (all planes, or

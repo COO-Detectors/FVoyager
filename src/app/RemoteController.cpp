@@ -243,12 +243,20 @@ fv::Region RemoteController::setRoiStyle(const QString& name, const fv::RegionSt
     return store_->setRoiStyle("", name.toStdString(), style);
 }
 
+void RemoteController::changeRois(const std::string& target, const remote::RoiChanges& changes) {
+    for (const std::string& name : changes.removed) store_->removeRoi(target, name);
+    for (const fv::Region& roi : changes.set) store_->replaceRoi(target, roi);
+}
+
 void RemoteController::removeRoi(const QString& name) {
     store_->removeRoi("", name.toStdString());
 }
 
 remote::TargetStore::RoiCopy RemoteController::copyRoiToAll(const QString& name, bool dryRun) {
-    return store_->copyRoiToAll("", name.toStdString(), dryRun);
+    remote::TargetStore::RoiCopy copy = store_->copyRoiToAll("", name.toStdString(), dryRun);
+    if (!dryRun)
+        for (const std::string& target : copy.copied) store_->markRegions(target);
+    return copy;
 }
 
 void RemoteController::addRegions(std::vector<fv::Region> regions, bool replace) {
