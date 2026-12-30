@@ -4,6 +4,7 @@
 // with PlotNavigator's mouse navigation. Every panel that plots uses it.
 
 #include "fv/core/Series.h"
+#include "fv/core/Table.h"
 #include "fv/ui/export.h"
 
 #include <QColor>
@@ -11,6 +12,8 @@
 #include <Qt>
 #include <qwt_plot.h>
 
+#include <memory>
+#include <string>
 #include <vector>
 
 class QAction;
@@ -96,8 +99,11 @@ public:
     /// Empty: nothing.
     QString note() const;
 
-    /// The visible curves as text, one line per point under a line of
-    /// column names: tab-separated, or CSV with `separator` ','.
+    /// The visible curves as a table, a row for each point, to export
+    /// (PluginHost::addExports); null if none is visible.
+    std::shared_ptr<fv::MemoryTable> table(const std::string& title = "curves") const;
+    /// The same as text, under a line of column names: tab-separated, or CSV
+    /// with `separator` ','.
     QString text(QChar separator) const;
 
     PlotNavigator* navigator() const { return navigator_; }   ///< null without navigation
@@ -131,9 +137,5 @@ private:
     bool titlesFromCurves_ = true;
     bool tracking_ = false;
 };
-
-/// Asks where to save `text` as a CSV file, by default `fileName`, and says
-/// so if it cannot be written. `title`: of the dialog.
-FV_UI_EXPORT void saveCsv(QWidget* parent, const QString& title, const QString& fileName, const QString& text);
 
 } // namespace fv::ui

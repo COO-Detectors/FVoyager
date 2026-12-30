@@ -3,6 +3,8 @@
 // plugin's dock and a PluginHost. For tests of the bundled plugins' panels,
 // built from the plugins' sources and run offscreen.
 
+#include "exported.h"
+
 #include "fv/core/Frame.h"
 #include "fv/core/ImageDocument.h"
 #include "fv/core/Region.h"
@@ -113,6 +115,7 @@ struct PanelFixture {
     std::map<QString, ui::PluginHost::TargetView> targets;   ///< open; the one shown is as the view shows it
     std::vector<std::pair<ui::ImageView*, QString>> otherViews;
     std::map<QString, std::vector<Region>> pluginRegions;    ///< by owner
+    std::vector<std::pair<QString, QStringList>> exportsAsked;   ///< openExport()
     std::unique_ptr<ui::PluginHost> host;
     P plugin;
     std::string id;
@@ -172,6 +175,7 @@ struct PanelFixture {
             }
             return t;
         };
+        b.openExport = [this](QWidget*, const QString& source, const QStringList& keys) { exportsAsked.emplace_back(source, keys); };
         b.otherViews = [this] { return otherViews; };
         b.memoryEntry = [this] { return entry; };
         b.pluginMemory = [this](const QString& name) { return memory[name]; };
@@ -244,6 +248,7 @@ struct PanelFixture {
     remote::PluginResult call(const QJsonObject& params = {}) {
         return host->callRemote(id, "get", QJsonDocument(params).toJson().toStdString());
     }
+    QStringList exported(const QString& key) const { return test::exported(*host, QString::fromStdString(id), key); }
     QJsonObject json(const QJsonObject& params = {}) {
         return QJsonDocument::fromJson(QByteArray::fromStdString(call(params).json)).object();
     }

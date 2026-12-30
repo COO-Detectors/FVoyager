@@ -169,6 +169,11 @@ add_executable(test_image_writer test_image_writer.cpp testing.h)
 target_link_libraries(test_image_writer PRIVATE fv::core fv::cfitsio fv::warnings)
 add_test(NAME core.image_writer COMMAND test_image_writer)
 
+# Saving tables: read back by the viewer's own readers, or compared as bytes.
+add_executable(test_table_writer test_table_writer.cpp testing.h)
+target_link_libraries(test_table_writer PRIVATE fv::core fv::cfitsio fv::warnings)
+add_test(NAME core.table_writer COMMAND test_table_writer)
+
 # Remote API: array codec, connection files, targets, server <-> client.
 # Uses ZeroMQ directly for raw-protocol checks, but never the generated
 # Protobuf code (fvcore already contains it; see src/core/remote/ProtoConvert.h).
@@ -324,6 +329,15 @@ if(FV_BUILD_VIEWER)
   target_link_libraries(test_shortcuts PRIVATE fv::ui fv::core fv::warnings)
   add_test(NAME ui.shortcuts COMMAND test_shortcuts)
   set_tests_properties(ui.shortcuts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  # Exporting the panels' tables, built from the app's source, offscreen.
+  add_executable(test_export_dialog test_export_dialog.cpp testing.h
+                 ${PROJECT_SOURCE_DIR}/src/app/ExportDataDialog.h ${PROJECT_SOURCE_DIR}/src/app/ExportDataDialog.cpp)
+  set_target_properties(test_export_dialog PROPERTIES AUTOMOC ON)
+  target_include_directories(test_export_dialog PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+  target_link_libraries(test_export_dialog PRIVATE fv::ui fv::core fv::warnings)
+  add_test(NAME ui.export_dialog COMMAND test_export_dialog)
+  set_tests_properties(ui.export_dialog PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
 # Crash reports: messages scrubbed, and nothing done unless started.

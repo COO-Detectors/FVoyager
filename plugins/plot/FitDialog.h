@@ -6,6 +6,7 @@
 // keeps the fits, with the curve they are of.
 
 #include "fv/ui/SeriesPlot.h"
+#include "fv/ui/plugin/PluginHost.h"
 #include "fv/ui/plugin/PluginSettings.h"
 
 #include <QDialog>
@@ -46,6 +47,9 @@ class FitDialog : public QDialog {
 
 public:
     FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent = nullptr);
+    /// The results of the curve's fits, and the points of the chosen one, for
+    /// the export dialog; none without a result.
+    std::vector<fv::ui::PluginHost::ExportItem> exports();
 
     /// Shows this curve of the panel's, with a first fit to set up if it has
     /// none, and chooses this fit of it if there is one.
@@ -77,8 +81,9 @@ private:
     void saveFormula();
     void forgetFormula();
     void storeFormulas();
-    QString text(QChar separator, bool withPoints) const;
-    void exportCsv();
+    QString text(QChar separator) const;
+    std::shared_ptr<fv::MemoryTable> resultsTable() const;
+    std::shared_ptr<fv::MemoryTable> pointsTable() const;
 
     Panel& panel_;
     fv::ui::PluginSettings store_;

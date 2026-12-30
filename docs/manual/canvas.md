@@ -123,7 +123,7 @@ To save the pixel values rather than a picture, see
 
 - **File:** opening files (Open, Open Mosaic, Open as Targets, Add Files
   as Layers, Open Whole Exposure), Connect to Server, *Export* (the image
-  as a picture or to the clipboard, or its [data](opening-data.md#saving-images)), Settings,
+  as a picture or to the clipboard, or its [pixel values](opening-data.md#saving-images), and [the panels' data](exporting-data.md)), Settings,
   [Keyboard Shortcuts](settings.md#keyboard-shortcuts).
 - **View:** Zoom to Fit, *Axes*, [Pixel Values](#pixel-values), Keep View and its parts, *Panels* (every
   panel, grouped: image, regions, data, analysis, devices; and folding

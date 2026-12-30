@@ -147,6 +147,10 @@ private:
     /// that cannot be done.
     int saveImageData(const QString& path, bool shownOnly);
     void saveImageDataAs();
+    /// The tables the panels offer (PluginHost::openExport).
+    void exportTables(QWidget* parent, const QString& id, const QStringList& keys);
+    /// `path` is open here: not to be written over.
+    bool isOpenHere(const QString& path);
     /// Adds these files to the shown file target's mosaic and shows it (in
     /// the background); false if no file target is shown.
     bool addFiles(const QStringList& paths);

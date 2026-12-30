@@ -11,6 +11,7 @@
 #include "fv/core/Series.h"
 #include "fv/core/Table.h"
 #include "fv/ui/plugin/Plugin.h"
+#include "fv/ui/plugin/PluginHost.h"
 
 #include <QJsonObject>
 #include <QObject>
@@ -45,6 +46,8 @@ class Panel : public QWidget {
 
 public:
     explicit Panel(fv::ui::PluginHost& host, QWidget* parent = nullptr);
+    /// The table shown and the plugins' others, for the export dialog.
+    std::vector<fv::ui::PluginHost::ExportItem> exports();
 
     /// Shows entry `entry` of the host's file if it is a table; true if shown.
     bool showEntry(int entry);
@@ -86,7 +89,6 @@ private:
     void applyFilter();
     void goToRow();
     void copySelection();
-    void exportCsv();
     void fftOfColumn(int modelColumn);
     /// Asks which columns to plot, starting from `y` (a reader column).
     void plotColumns(std::optional<std::size_t> y);

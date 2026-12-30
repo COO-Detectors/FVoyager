@@ -200,7 +200,7 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
     copy_ = new QPushButton(tr("Copy"));
     copy_->setToolTip(tr("Copy the results of all these fits as tab-separated text"));
     export_ = new QPushButton(tr("Export…"));
-    export_->setToolTip(tr("Save the results of all these fits, and each point's model and residual for the chosen one, as CSV"));
+    export_->setToolTip(tr("Save the results of all these fits, or each point's model and residual for the chosen one"));
     auto* close = new QPushButton(tr("Close"));
 
     const auto row = [](std::initializer_list<QWidget*> widgets) {
@@ -341,8 +341,9 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
     connect(run_, &QPushButton::clicked, this, [this] {
         if (formulaError_.isEmpty()) panel_.runFit(curve_, fit_);
     });
-    connect(copy_, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(text('\t', false)); });
-    connect(export_, &QPushButton::clicked, this, &FitDialog::exportCsv);
+    connect(copy_, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(text('\t')); });
+    connect(export_, &QPushButton::clicked, this,
+            [this] { panel_.openExport(this, {QStringLiteral("fits")}); });
     connect(close, &QPushButton::clicked, this, &QDialog::close);
 }
 
@@ -762,7 +763,7 @@ bool FitDialog::eventFilter(QObject* watched, QEvent* event) {
 
 // --- results as text -----------------------------------------------------------------
 
-QString FitDialog::text(QChar separator, bool withPoints) const {
+QString FitDialog::text(QChar separator) const {
     const Entry* e = entry();
     QString out;
     if (!e) return out;
@@ -791,20 +792,90 @@ QString FitDialog::text(QChar separator, bool withPoints) const {
         fact("high", full(r.high));
         fact("converged", r.converged ? QStringLiteral("yes") : QStringLiteral("no"));
     }
-    const Fit* f = current();
-    if (!withPoints || !f || !f->result || f->stale) return out;
-    const fv::Series& series = e->curve.series;
-    s << '\n';
-    write({"point", "x", "y", "x error", "y error", "model", f->result->errorsKnown ? "residual / error" : "residual"});
-    for (std::size_t k = 0; k < f->residuals.point.size(); ++k) {
-        const std::size_t i = f->residuals.point[k];
-        write({QString::number(i + 1), full(series.at(i)), full(series.values[i]),
-               series.xError.empty() ? QString() : full(series.xError[i]), series.error.empty() ? QString() : full(series.error[i]),
-               full(f->residuals.model[k]), full(f->residuals.residual[k])});
+    return out;
+}
+
+std::vector<fv::ui::PluginHost::ExportItem> FitDialog::exports() {
+    const Entry* e = entry();
+    if (!e || std::none_of(e->fits.begin(), e->fits.end(), [](const Fit& f) { return f.result.has_value(); })) return {};
+    fv::Metadata of;
+    of.append({"CURVE", e->title().toStdString(), "", true});
+    std::vector<fv::ui::PluginHost::ExportItem> out;
+    out.push_back({QStringLiteral("fits"), tr("Fit results"), [this] { return resultsTable(); }, of, {}, false, QStringLiteral("fit")});
+    if (const Fit* f = current(); f && f->result && !f->stale) {
+        of.append({"FUNCTION", str(f->result->model.formula).simplified().toStdString(), "", true});
+        out.push_back({QStringLiteral("points"), tr("Fitted points"), [this] { return pointsTable(); }, of, {}, true,
+                       QStringLiteral("fit-points")});
     }
     return out;
 }
 
-void FitDialog::exportCsv() { fv::ui::saveCsv(this, tr("Export Fit"), QStringLiteral("fit.csv"), text(',', true)); }
+std::shared_ptr<fv::MemoryTable> FitDialog::resultsTable() const {
+    const Entry* e = entry();
+    if (!e) return nullptr;
+    std::vector<std::int64_t> number;
+    std::vector<std::string> function, parameter, fixed;
+    std::vector<std::optional<double>> value, error, start;
+    std::int64_t n = 0;
+    for (const Fit& f : e->fits) {
+        ++n;
+        if (!f.result) continue;
+        const fv::CurveFitResult& r = *f.result;
+        const auto add = [&](const std::string& name, double v, std::optional<double> err = {}, const char* held = "",
+                             std::optional<double> from = {}) {
+            number.push_back(n);
+            function.push_back(str(r.model.formula).simplified().toStdString());
+            parameter.push_back(name);
+            value.emplace_back(v);
+            error.push_back(err);
+            fixed.emplace_back(held);
+            start.push_back(from);
+        };
+        for (std::size_t i = 0; i < r.values.size(); ++i)
+            add(r.model.parameters[i].name, r.values[i], r.errors[i], r.fixed[i] ? "yes" : "no", r.start[i]);
+        for (const auto& d : r.derived) add(d.name, d.value, d.error);
+        if (r.errorsKnown) add("chi2", r.chiSquare);
+        add("ndf", static_cast<double>(r.ndf));
+        add("scatter", r.scatter);
+        add("low", r.low);
+        add("high", r.high);
+        add("converged", r.converged ? 1.0 : 0.0);
+    }
+    auto out = std::make_shared<fv::MemoryTable>("fits");
+    out->addColumn("fit", std::move(number));
+    out->addColumn("function", std::move(function));
+    out->addColumn("parameter", std::move(parameter));
+    out->addNumbers("value", value);
+    out->addNumbers("error", error);
+    out->addColumn("fixed", std::move(fixed));
+    out->addNumbers("start", start);
+    return out;
+}
+
+std::shared_ptr<fv::MemoryTable> FitDialog::pointsTable() const {
+    const Entry* e = entry();
+    const Fit* f = current();
+    if (!e || !f || !f->result || f->stale) return nullptr;
+    const fv::Series& series = e->curve.series;
+    std::vector<std::int64_t> point;
+    std::vector<double> x, y, xError, yError;
+    for (const std::size_t i : f->residuals.point) {
+        point.push_back(static_cast<std::int64_t>(i) + 1);
+        x.push_back(series.at(i));
+        y.push_back(series.values[i]);
+        if (!series.xError.empty()) xError.push_back(series.xError[i]);
+        if (!series.error.empty()) yError.push_back(series.error[i]);
+    }
+    auto out = std::make_shared<fv::MemoryTable>("points");
+    out->addColumn("point", std::move(point));
+    out->addColumn("x", std::move(x), series.x.unit);
+    out->addColumn("y", std::move(y), series.y.unit);
+    if (!series.xError.empty()) out->addColumn("x error", std::move(xError), series.x.unit);
+    if (!series.error.empty()) out->addColumn("y error", std::move(yError), series.y.unit);
+    out->addColumn("model", f->residuals.model, series.y.unit);
+    if (f->result->errorsKnown) out->addColumn("residual / error", f->residuals.residual);
+    else out->addColumn("residual", f->residuals.residual, series.y.unit);
+    return out;
+}
 
 } // namespace fv::plugins::plot

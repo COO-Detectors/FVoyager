@@ -526,6 +526,12 @@ int main(int argc, char** argv) {
         FV_CHECK(rows.size() == 12);
         FV_CHECK(rows.value(0).startsWith("# source image, target test.fits, plane 0") && rows.value(0).contains("total 10000"));
         FV_CHECK(rows.value(1) == "low\thigh\tcount" && rows.value(2) == "-0.5\t0.5\t1000");
+        for (auto* b : f.panel->findChildren<QToolButton*>())
+            if (b->text() == "Export…") b->click();
+        FV_CHECK(f.exportsAsked == decltype(f.exportsAsked)({{"histogram", {"histograms"}}}));
+        const QStringList saved = f.exported("histograms");
+        FV_CHECK(saved.size() == 11 && saved.value(0) == "low,high,count" && saved.value(1) == "-0.5,0.5,1000");
+        FV_CHECK(f.exported("fit").isEmpty() && f.exported("allfits").isEmpty());   // nothing fitted yet
     });
 
     fv::test::run("settings it refuses, changing nothing", [] {
@@ -957,6 +963,18 @@ int main(int argc, char** argv) {
         press("Copy");
         const QStringList rows = QApplication::clipboard()->text().split('\n', Qt::SkipEmptyParts);
         FV_CHECK(rows.filter("main\tmu\t").size() == 1 && rows.filter(QStringLiteral("Kβ\tmu\t")).size() == 1);
+        press("Export…");
+        FV_CHECK(!f.exportsAsked.empty() && f.exportsAsked.back() == std::pair(QString("histogram"), QStringList{"fit"}));
+        const QStringList results = f.exported("fit");
+        FV_CHECK(results.value(0) == "fit,parameter,value,error,fixed,start" && results.size() == rows.size() - 3);
+        FV_CHECK(results.filter("main,mu,").size() == 1 && results.filter(QStringLiteral("Kβ,mu,")).size() == 1);
+        const QStringList bins = f.exported("bins");
+        FV_CHECK(bins.value(0) == "fit,low,high,count,model,residual" && bins.size() > 3);
+        for (const QString& row : bins.mid(1)) {   // each residual is (count - model) / √model
+            const QStringList v = row.split(',');
+            const double model = v.value(4).toDouble();
+            if (model > 0) FV_CHECK_NEAR(v.value(5).toDouble(), (v.value(3).toDouble() - model) / std::sqrt(model), 1e-6);
+        }
         press("Add");
         settle();
         FV_CHECK(list->topLevelItemCount() == 3);
@@ -1027,6 +1045,8 @@ int main(int argc, char** argv) {
         const QStringList rows = QApplication::clipboard()->text().split('\n', Qt::SkipEmptyParts);
         FV_CHECK(rows.size() == 7);   // two fits, the heading, four results
         for (int i = 3; i < rows.size(); ++i) FV_CHECK(rows[i].count('\t') == rows[2].count('\t'));
+        const QStringList saved = f.exported("allfits");
+        FV_CHECK(saved.size() == 5 && saved.value(0).startsWith("source,target,total,fit,") && saved.value(4).contains(QStringLiteral(",Kβ,")));
         dialog->close();
         const auto r = f.host->callRemote("histogram", "fit_all", "{}");
         const QJsonArray all = QJsonDocument::fromJson(QByteArray::fromStdString(r.json)).object()["fits"].toArray();

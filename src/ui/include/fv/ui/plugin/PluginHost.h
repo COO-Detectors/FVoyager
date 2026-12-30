@@ -4,6 +4,7 @@
 // docks, actions, canvas tools and remote-API methods.
 
 #include "fv/core/Frame.h"
+#include "fv/core/Metadata.h"
 #include "fv/core/Region.h"
 #include "fv/core/World.h"
 #include "fv/core/Series.h"
@@ -21,6 +22,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 
 #include <cstdint>
 #include <functional>
@@ -110,6 +112,8 @@ public:
         /// Before a plugin shows `target`: it is made from the entry shown
         /// (ofShown), or from nothing of the file.
         std::function<void(const QString& target, bool ofShown)> setTargetMemory;
+        /// openExport()'s dialog.
+        std::function<void(QWidget* parent, const QString& id, const QStringList& keys)> openExport;
     };
 
     PluginHost(ImageView* view, Backend backend, QObject* parent = nullptr);
@@ -263,6 +267,37 @@ public:
     /// table, or the Table plugin is not loaded.
     bool showTable(const QString& id);
 
+    // --- data to export ---------------------------------------------------------
+    /// A table a panel can save: File > Export > Data... lists it, and the
+    /// panel's Export... button opens the same dialog. The application asks
+    /// for the format and the columns and writes the file (io::writeTables).
+    struct ExportItem {
+        QString key;        ///< among its source's, e.g. "results"
+        QString name;       ///< for the user, and the table's name in a FITS or HDF5 file
+        std::function<std::shared_ptr<fv::TableReader>()> table;   ///< made when it is looked at; may throw
+        fv::Metadata notes;                 ///< what is known of the whole table, e.g. the image it is from
+        std::vector<std::size_t> columns;   ///< ticked at first; empty: all
+        bool unitsInNames = false;          ///< in CSV: "distance [px]" (io::TableEntry)
+        QString fileName;                   ///< to suggest, without an ending
+    };
+    /// What there is to export now; called whenever the dialog opens.
+    using ExportSource = std::function<std::vector<ExportItem>()>;
+    /// A source's items, under its heading.
+    struct ExportGroup {
+        QString id;
+        QString section;
+        std::vector<ExportItem> items;
+    };
+    /// Offers what `source` returns, under the heading `section` (usually the
+    /// panel's title). Re-adding an id replaces it.
+    void addExports(const QString& id, const QString& section, ExportSource source);
+    void removeExports(const QString& id);
+    /// Everything there is to export now, sources without any left out.
+    std::vector<ExportGroup> exports() const;
+    /// Opens the dialog above `parent` with items of the source `id` ticked:
+    /// those with `keys`, else its first.
+    void openExport(QWidget* parent, const QString& id, const QStringList& keys = {});
+
     // --- for the application ---------------------------------------------
     /// Runs a remote method; plugin "" + "list" lists them. Throws
     /// remote::RemoteError (NotFound, BadRequest).
@@ -350,6 +385,12 @@ private:
         std::shared_ptr<fv::TableReader> table;
     };
     std::vector<TableEntry> tables_;
+    struct ExportEntry {
+        QString id;
+        QString section;
+        ExportSource source;
+    };
+    std::vector<ExportEntry> exports_;
 };
 
 } // namespace fv::ui

@@ -236,11 +236,14 @@ void RoiPanel::contextMenuEvent(QContextMenuEvent* event) {
     for (QAction* a : {rename, colour, levels, remove, copy, toAll}) a->setEnabled(!name.isEmpty());
     menu.addSeparator();
     QAction* copyAll = menu.addAction(tr("Copy All Rows"), this, [this] { copyRows(true); });
+    QAction* save = menu.addAction(tr("Export…"), this, &RoiPanel::exportRequested);
+    save->setToolTip(tr("Save every ROI and its statistics as CSV, FITS, HDF5 or NumPy"));
     QAction* allToAll =
         menu.addAction(tr("Copy All ROIs to All Images"), this, [this] { emit copyToAllRequested(QString()); });
     QAction* removeAll = menu.addAction(tr("Delete All ROIs"), this, [this] { emit deleteAllRequested(); });
     allToAll->setEnabled(table_->rowCount() > 0);
     copyAll->setEnabled(table_->rowCount() > 0);
+    save->setEnabled(table_->rowCount() > 0);
     removeAll->setEnabled(table_->rowCount() > 0);
     menu.exec(event->globalPos());
 }

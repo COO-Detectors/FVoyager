@@ -8,9 +8,12 @@
 // results to copy or export. The panel keeps the settings and the result.
 
 #include "fv/core/Fit.h"
+#include "fv/core/Table.h"
+#include "fv/core/io/TableWriter.h"
 #include "fv/ui/FitWidgets.h"
 #include "fv/ui/PlotRange.h"
 #include "fv/ui/SeriesPlot.h"
+#include "fv/ui/plugin/PluginHost.h"
 
 #include <QColor>
 #include <QDialog>
@@ -35,7 +38,8 @@ namespace fv::plugins::histogram {
 class Panel;
 
 /// `text` as a CSV field, quoted if it has to be; as it is with another separator.
-QString csvField(QString text, QChar separator);
+/// Puts it on the clipboard as tab-separated text, under its notes.
+void copyTable(const fv::io::TableEntry& table);
 /// "D/ndf" (Poisson) or "χ²/ndf".
 QString fitStatisticLabel(fv::FitStatistic statistic);
 /// One line: the free parameters with errors, then the statistic per ndf.
@@ -66,6 +70,9 @@ class FitDialog : public QDialog {
 
 public:
     explicit FitDialog(Panel& panel, QWidget* parent = nullptr);
+    /// The results, and the bins with their models, for the export dialog;
+    /// none without a result.
+    std::vector<fv::ui::PluginHost::ExportItem> exports();
 
 private:
     void syncControls();      ///< from the panel's fit settings
@@ -77,9 +84,11 @@ private:
     void useResults();
     void clearParameters();
     void rangeFromLevels();
-    QString text(QChar separator, bool withBins) const;
     void copy();
-    void exportCsv();
+    std::shared_ptr<fv::MemoryTable> resultsTable() const;   ///< null without a result
+    std::shared_ptr<fv::MemoryTable> binsTable() const;
+    fv::Metadata notes() const;
+    void openExport();
 
     Panel& panel_;
     bool syncing_ = false;

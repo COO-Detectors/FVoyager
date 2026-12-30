@@ -352,6 +352,10 @@ int main(int argc, char** argv) {
         f.draw({10, 9}, {14, 9});
         f.button("Copy")->click();
         QStringList rows = QApplication::clipboard()->text().split('\n', Qt::SkipEmptyParts);
+        f.button("Export…")->click();
+        FV_CHECK(f.exportsAsked == decltype(f.exportsAsked)({{"cutline", {}}}));
+        const QStringList saved = f.exported("profiles");
+        FV_CHECK(saved.size() == 1 + 11 + 5 && saved.value(0) == "curve,distance along line [px],value");
         FV_CHECK(rows.size() == 1 + 11 + 5 && rows.value(0) == "curve\tdistance along line [px]\tvalue");
         FV_CHECK(rows.value(12).startsWith("Cut line cut2, test.fits\t0\t"));
         f.list()->topLevelItem(0)->setCheckState(2, Qt::Unchecked);   // only what is plotted
@@ -359,7 +363,7 @@ int main(int argc, char** argv) {
         rows = QApplication::clipboard()->text().split('\n', Qt::SkipEmptyParts);
         FV_CHECK(rows.size() == 6 && rows.value(0) == "distance along line [px]\tvalue");
         f.list()->topLevelItem(1)->setCheckState(2, Qt::Unchecked);
-        FV_CHECK(!f.button("Copy")->isEnabled());
+        FV_CHECK(!f.button("Copy")->isEnabled() && f.host->exports().empty());
     });
 
     fv::test::run("plotted against the image axis: the same whichever way it was drawn", [] {

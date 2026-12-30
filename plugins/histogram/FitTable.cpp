@@ -106,7 +106,7 @@ FitTable::FitTable(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pane
     auto* copy = new QPushButton(tr("Copy"));
     copy->setToolTip(tr("Copy the table as tab-separated text"));
     auto* save = new QPushButton(tr("Export…"));
-    save->setToolTip(tr("Save the table as CSV"));
+    save->setToolTip(tr("Save the table as CSV, FITS, HDF5 or NumPy"));
     auto* close = new QPushButton(tr("Close"));
     for (QPushButton* b : {model, again, copy, save, close}) b->setAutoDefault(false);
 
@@ -133,10 +133,8 @@ FitTable::FitTable(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pane
     });
     connect(model, &QPushButton::clicked, &panel_, &Panel::openFitDialog);
     connect(again, &QPushButton::clicked, &panel_, &Panel::openFitTable);
-    connect(copy, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(text('\t')); });
-    connect(save, &QPushButton::clicked, this, [this] {
-        fv::ui::saveCsv(this, tr("Export Fits"), QStringLiteral("histogram-fits.csv"), text(','));
-    });
+    connect(copy, &QPushButton::clicked, this, [this] { copyTable({"", table(), {}, exportItem().notes, false}); });
+    connect(save, &QPushButton::clicked, this, [this] { panel_.openExport(this, {QStringLiteral("allfits")}); });
     connect(close, &QPushButton::clicked, this, &QDialog::close);
 }
 
@@ -217,36 +215,56 @@ void FitTable::fill() {
     status_->setText(text);
 }
 
-QString FitTable::text(QChar separator) const {
-    const auto quoted = [separator](const QString& s) { return csvField(s, separator); };
-    const auto number = [](double v) { return std::isfinite(v) ? QString::number(v, 'g', 17) : QString(); };
-    QString out;
-    QTextStream s(&out);
+std::shared_ptr<fv::MemoryTable> FitTable::table() const {
     const Columns columns = columnsOf(panel_);
-    for (const Fit& f : panel_.namedFits())
-        s << "# fit " << f.name << ": model " << QString::fromStdString(f.settings.model) << ", statistic "
-          << fv::fitStatisticName(f.settings.statistic) << "\n";
-    s << "source" << separator << "target" << separator << "total" << separator << "fit";
-    for (const fv::FitParameterInfo& p : columns.parameters)
-        s << separator << QString::fromStdString(p.name) << separator << QString::fromStdString(p.name) << "_error";
-    for (const std::string& name : columns.derived) s << separator << quoted(QString::fromStdString(name));
-    s << separator << "statistic" << separator << "ndf" << separator << "low" << separator << "high" << separator << "note\n";
-    for (const ListedFit& f : panel_.fits()) {
-        s << quoted(f.source) << separator << quoted(f.target) << separator << f.total << separator << quoted(f.name);
-        for (const fv::FitParameterInfo& p : columns.parameters) {
-            const std::size_t i = f.fit ? indexOf(*f.fit, p.name) : 0;
-            const bool has = f.fit && i < f.fit->values.size();
-            s << separator << (has ? number(f.fit->values[i]) : QString()) << separator
-              << (has ? number(f.fit->errors[i]) : QString());
+    const std::vector<ListedFit>& fits = panel_.fits();
+    auto out = std::make_shared<fv::MemoryTable>("fits");
+    const auto text = [&](const char* name, const auto& of) {
+        std::vector<std::string> v;
+        for (const ListedFit& f : fits) v.push_back(of(f).toStdString());
+        out->addColumn(name, std::move(v));
+    };
+    using Number = std::optional<double>;
+    const auto number = [&](const std::string& name, const auto& of) {
+        std::vector<Number> v;
+        for (const ListedFit& f : fits) {
+            const Number n = of(f);
+            v.push_back(n && std::isfinite(*n) ? n : std::nullopt);
         }
-        for (const std::string& name : columns.derived) s << separator << number(derivedOf(f, name));
-        if (f.fit)
-            s << separator << number(f.fit->statisticValue) << separator << f.fit->ndf << separator << number(f.fit->low)
-              << separator << number(f.fit->high);
-        else s << separator << separator << separator << separator;
-        s << separator << quoted(f.fit && !f.fit->converged ? QStringLiteral("did not converge") : f.error) << "\n";
+        std::string unique = name;
+        for (int n = 2; out->findColumn(unique); ++n) unique = name + "_" + std::to_string(n);
+        out->addNumbers(unique, v);
+    };
+    text("source", [](const ListedFit& f) { return f.source; });
+    text("target", [](const ListedFit& f) { return f.target; });
+    number("total", [](const ListedFit& f) { return Number(static_cast<double>(f.total)); });
+    text("fit", [](const ListedFit& f) { return f.name; });
+    for (const fv::FitParameterInfo& p : columns.parameters) {
+        const auto value = [&p](const std::vector<double> fv::FitResult::*which) {
+            return [&p, which](const ListedFit& f) {
+                const std::size_t i = f.fit ? indexOf(*f.fit, p.name) : 0;
+                return f.fit && i < f.fit->values.size() ? Number(((*f.fit).*which)[i]) : Number();
+            };
+        };
+        number(p.name, value(&fv::FitResult::values));
+        number(p.name + "_error", value(&fv::FitResult::errors));
     }
+    for (const std::string& name : columns.derived) number(name, [&](const ListedFit& f) { return Number(derivedOf(f, name)); });
+    number("statistic", [](const ListedFit& f) { return f.fit ? Number(f.fit->statisticValue) : Number(); });
+    number("ndf", [](const ListedFit& f) { return f.fit ? Number(static_cast<double>(f.fit->ndf)) : Number(); });
+    number("low", [](const ListedFit& f) { return f.fit ? Number(f.fit->low) : Number(); });
+    number("high", [](const ListedFit& f) { return f.fit ? Number(f.fit->high) : Number(); });
+    text("note", [](const ListedFit& f) { return f.fit && !f.fit->converged ? QStringLiteral("did not converge") : f.error; });
     return out;
+}
+
+fv::ui::PluginHost::ExportItem FitTable::exportItem() const {
+    fv::Metadata notes;
+    for (const Fit& f : panel_.namedFits())
+        notes.append({"COMMENT", "", "fit " + f.name.toStdString() + ": model " + f.settings.model + ", statistic " +
+                                         fv::fitStatisticName(f.settings.statistic)});
+    return {QStringLiteral("allfits"), tr("Fits of all histograms"), [this] { return table(); }, notes, {}, false,
+            QStringLiteral("histogram-fits")};
 }
 
 } // namespace fv::plugins::histogram

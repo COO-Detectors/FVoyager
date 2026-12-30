@@ -44,8 +44,8 @@ any. These stay as they are when another table is shown.
 - **Reading values:** the curve's name and the values of the point under the
   mouse are given below the plot.
 - **Copy** puts the curves shown on the clipboard as tab-separated text,
-  **Export…** saves them as CSV: one line for each point, with the curve's
-  name when there are several.
+  **Export…** [saves them](../exporting-data.md): one row for each point, with the
+  curve's name when there are several.
 
 (fitting-a-curve)=
 ## Fitting
@@ -100,9 +100,9 @@ If the points cannot tell some parameters apart, as `a` and `b` in `a*b*x`,
 the results name them and their errors are *unknown*.
 
 *Copy* puts the results of all the curve's fits on the clipboard. *Export…*
-saves them as CSV, with the model and residual at each point for the fit
-chosen. *Copy* and *Export…* in the Plot panel give the curves without their
-fits.
+[saves them](../exporting-data.md), or the *Fitted points*: the model and
+residual at each point for the fit chosen. *Copy* and *Export…* in the Plot
+panel give the curves without their fits.
 
 From Python, `viewer.fit_curve()` fits any arrays the same way; see the
 [Python guide](../../python/guide.md). For the peaks of a histogram use the

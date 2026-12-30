@@ -10,6 +10,7 @@
 #include "fv/ui/PlotRange.h"
 #include "fv/ui/SeriesPlot.h"
 #include "fv/ui/plugin/Plugin.h"
+#include "fv/ui/plugin/PluginHost.h"
 #include "fv/ui/plugin/PluginSettings.h"
 
 #include <QObject>
@@ -99,6 +100,10 @@ class Panel : public QWidget {
 
 public:
     Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, QWidget* parent = nullptr);
+    /// The curves shown, and the fits of the Fit window, for the export dialog.
+    std::vector<fv::ui::PluginHost::ExportItem> exports();
+    /// Opens the dialog above `parent` with those of `keys` ticked.
+    void openExport(QWidget* parent, const QStringList& keys);
 
     /// Adds a curve under the heading `section`, shows everything and selects it.
     void add(const fv::Series& series, const QString& section);
@@ -166,7 +171,6 @@ private:
     void updateControls();
     void showPoint(int curve, qsizetype point);
     void copy();
-    void exportCsv();
     QColor freshColor() const;
     std::vector<std::size_t> selected() const;   ///< the curves: indices of entries_
     std::set<int> selectedKeys() const;

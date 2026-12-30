@@ -96,6 +96,19 @@ void MemoryTable::addColumn(TableColumn column, ColumnValues values, std::vector
     data_.push_back({std::move(values), std::move(null)});
 }
 
+void MemoryTable::addNumbers(std::string name, const std::vector<std::optional<double>>& values, std::string unit) {
+    TableColumn column;
+    column.name = std::move(name);
+    column.unit = std::move(unit);
+    std::vector<double> numbers;
+    std::vector<bool> null;
+    for (const std::optional<double>& v : values) {
+        numbers.push_back(v.value_or(std::numeric_limits<double>::quiet_NaN()));
+        null.push_back(!v);
+    }
+    addColumn(std::move(column), std::move(numbers), std::move(null));
+}
+
 ColumnBlock MemoryTable::read(std::size_t column, std::uint64_t first, std::uint64_t count) {
     if (column >= columns_.size()) throw InvalidInput("no column " + std::to_string(column));
     first = std::min(first, rows_);

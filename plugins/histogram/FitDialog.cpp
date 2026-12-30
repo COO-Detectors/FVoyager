@@ -41,9 +41,9 @@ const QColor kStartColour(170, 170, 170);
 
 } // namespace
 
-QString csvField(QString text, QChar separator) {
-    if (separator != ',' || !(text.contains(',') || text.contains('"'))) return text;
-    return '"' + text.replace('"', QStringLiteral("\"\"")) + '"';
+void copyTable(const fv::io::TableEntry& table) {
+    QApplication::clipboard()->setText(QString::fromStdString(
+        fv::io::tableText(table, *fv::io::findTableFormat("tsv"), {.notesInText = true, .progress = {}})));
 }
 
 QString fitStatisticLabel(fv::FitStatistic statistic) {
@@ -386,7 +386,7 @@ FitDialog::FitDialog(Panel& panel, QWidget* parent) : QDialog(parent), panel_(pa
     connect(fitButton, &QPushButton::clicked, &panel_, &Panel::runFit);
     connect(clearButton, &QPushButton::clicked, &panel_, &Panel::clearFits);
     connect(copyButton, &QPushButton::clicked, this, &FitDialog::copy);
-    connect(exportButton, &QPushButton::clicked, this, &FitDialog::exportCsv);
+    connect(exportButton, &QPushButton::clicked, this, &FitDialog::openExport);
     connect(closeButton, &QPushButton::clicked, this, &QDialog::close);
 
     connect(overlay_, &fv::ui::RangeOverlay::rangeChosen, this, [this](double lo, double hi) {
@@ -664,69 +664,108 @@ void FitDialog::updatePlot() {
                                       : tr("No histogram to fit."));
 }
 
-QString FitDialog::text(QChar separator, bool withBins) const {
-    QString out;
-    QTextStream s(&out);
+fv::Metadata FitDialog::notes() const {
+    fv::Metadata out;
     const Result& result = panel_.shownResult();
-    std::vector<const Fit*> fits;
-    for (const Fit& f : panel_.namedFits())
-        if (f.result) fits.push_back(&f);
-    if (fits.empty()) return out;
-    const auto name = [separator](const Fit& f) { return csvField(f.name, separator); };
-    s << "# source " << result.source << ", target " << result.target << ", plane " << result.plane << "\n";
-    for (const Fit* f : fits) {
-        const fv::FitResult& r = *f->result;
-        s << "# fit " << f->name << ": model " << QString::fromStdString(r.model) << ", statistic "
-          << fv::fitStatisticName(r.statistic) << ", range " << QString::number(r.low, 'g', 17) << " to "
-          << QString::number(r.high, 'g', 17) << ", bins " << r.bins << ", ndf " << r.ndf << ", statistic value "
-          << QString::number(r.statisticValue, 'g', 10) << ", iterations " << r.iterations << ", converged "
-          << (r.converged ? "yes" : "no") << "\n";
-    }
-    s << "fit" << separator << "parameter" << separator << "value" << separator << "error" << separator << "fixed"
-      << separator << "start" << "\n";
-    for (const Fit* f : fits) {
-        const fv::FitResult& r = *f->result;
-        for (std::size_t i = 0; i < r.names.size(); ++i)
-            s << name(*f) << separator << QString::fromStdString(r.names[i]) << separator
-              << QString::number(r.values[i], 'g', 17) << separator << QString::number(r.errors[i], 'g', 17) << separator
-              << (r.fixed[i] ? "yes" : "no") << separator << QString::number(r.start[i], 'g', 17) << "\n";
-        for (const auto& [derived, value] : r.derived)
-            s << name(*f) << separator << QString::fromStdString(derived) << separator << QString::number(value, 'g', 17)
-              << separator << separator << separator << "\n";
-    }
-    if (!withBins) return out;
-    const fv::ValueHistogram& h = result.histogram;
-    s << "\nfit" << separator << "low" << separator << "high" << separator << "count" << separator << "model" << separator
-      << "residual" << "\n";
-    for (const Fit* f : fits) {
-        const fv::FitResult& r = *f->result;
-        for (std::size_t i = 0; i < h.counts.size() && !h.cumulative; ++i) {
-            const double centre = 0.5 * (h.edges[i] + h.edges[i + 1]);
-            if (centre < r.low || centre > r.high) continue;
-            const double m = fitExpected(r.model, r.values, h.edges[i], h.edges[i + 1], f->integrated);
-            s << name(*f) << separator << QString::number(h.edges[i], 'g', 17) << separator
-              << QString::number(h.edges[i + 1], 'g', 17) << separator << QString::number(h.counts[i], 'g', 17) << separator
-              << QString::number(m, 'g', 17) << separator
-              << (m > 0.0 ? QString::number((h.counts[i] - m) / std::sqrt(m), 'g', 10) : QString()) << "\n";
-        }
+    const auto add = [&](const QString& line) { out.append({"COMMENT", "", line.toStdString()}); };
+    const auto number = [](double v) { return QString::number(v, 'g', QLocale::FloatingPointShortest); };
+    add(QStringLiteral("source %1, target %2, plane %3").arg(result.source, result.target).arg(result.plane));
+    for (const Fit& f : panel_.namedFits()) {
+        if (!f.result) continue;
+        const fv::FitResult& r = *f.result;
+        add(QStringLiteral("fit %1: model %2, statistic %3, range %4 to %5, bins %6, ndf %7, statistic value %8, iterations %9, converged ")
+                .arg(f.name, QString::fromStdString(r.model), fv::fitStatisticName(r.statistic), number(r.low), number(r.high))
+                .arg(r.bins)
+                .arg(r.ndf)
+                .arg(number(r.statisticValue))
+                .arg(r.iterations) +
+            (r.converged ? QStringLiteral("yes") : QStringLiteral("no")));
     }
     return out;
 }
 
-void FitDialog::copy() {
-    if (text('\t', false).isEmpty()) {
-        status_->setText(tr("Nothing to copy: Fit first"));
-        return;
+std::shared_ptr<fv::MemoryTable> FitDialog::resultsTable() const {
+    std::vector<std::string> fit, parameter, fixed;
+    std::vector<double> value;
+    std::vector<std::optional<double>> error, start;
+    for (const Fit& f : panel_.namedFits()) {
+        if (!f.result) continue;
+        const fv::FitResult& r = *f.result;
+        const auto add = [&](const std::string& name, double v) {
+            fit.push_back(f.name.toStdString());
+            parameter.push_back(name);
+            value.push_back(v);
+        };
+        for (std::size_t i = 0; i < r.names.size(); ++i) {
+            add(r.names[i], r.values[i]);
+            error.emplace_back(r.errors[i]);
+            fixed.emplace_back(r.fixed[i] ? "yes" : "no");
+            start.emplace_back(r.start[i]);
+        }
+        for (const auto& [name, v] : r.derived) {
+            add(name, v);
+            error.emplace_back();
+            fixed.emplace_back();
+            start.emplace_back();
+        }
     }
-    QApplication::clipboard()->setText(text('\t', false));
+    if (fit.empty()) return nullptr;
+    auto out = std::make_shared<fv::MemoryTable>("fit");
+    out->addColumn("fit", std::move(fit));
+    out->addColumn("parameter", std::move(parameter));
+    out->addColumn("value", std::move(value));
+    out->addNumbers("error", error);
+    out->addColumn("fixed", std::move(fixed));
+    out->addNumbers("start", start);
+    return out;
 }
 
-void FitDialog::exportCsv() {
-    if (text('\t', false).isEmpty()) {
-        status_->setText(tr("Nothing to export: Fit first"));
-        return;
+std::shared_ptr<fv::MemoryTable> FitDialog::binsTable() const {
+    const fv::ValueHistogram& h = panel_.shownResult().histogram;
+    std::vector<std::string> fit;
+    std::vector<double> low, high, count, model;
+    std::vector<std::optional<double>> residual;
+    for (const Fit& f : panel_.namedFits()) {
+        if (!f.result || h.cumulative) continue;
+        const fv::FitResult& r = *f.result;
+        for (std::size_t i = 0; i < h.counts.size(); ++i) {
+            const double centre = 0.5 * (h.edges[i] + h.edges[i + 1]);
+            if (centre < r.low || centre > r.high) continue;
+            const double m = fitExpected(r.model, r.values, h.edges[i], h.edges[i + 1], f.integrated);
+            fit.push_back(f.name.toStdString());
+            low.push_back(h.edges[i]);
+            high.push_back(h.edges[i + 1]);
+            count.push_back(h.counts[i]);
+            model.push_back(m);
+            residual.push_back(m > 0.0 ? std::optional((h.counts[i] - m) / std::sqrt(m)) : std::nullopt);
+        }
     }
-    fv::ui::saveCsv(this, tr("Export Fit"), QStringLiteral("histogram-fit.csv"), text(',', true));
+    auto out = std::make_shared<fv::MemoryTable>("fitted bins");
+    out->addColumn("fit", std::move(fit));
+    out->addColumn("low", std::move(low));
+    out->addColumn("high", std::move(high));
+    out->addColumn("count", std::move(count));
+    out->addColumn("model", std::move(model));
+    out->addNumbers("residual", residual);
+    return out;
+}
+
+std::vector<fv::ui::PluginHost::ExportItem> FitDialog::exports() {
+    if (!resultsTable()) return {};
+    return {{QStringLiteral("fit"), tr("Fit results"), [this] { return resultsTable(); }, notes(), {}, false,
+             QStringLiteral("histogram-fit")},
+            {QStringLiteral("bins"), tr("Fitted bins"), [this] { return binsTable(); }, notes(), {}, false,
+             QStringLiteral("histogram-fit-bins")}};
+}
+
+void FitDialog::copy() {
+    if (const auto table = resultsTable()) copyTable({"", table, {}, notes(), false});
+    else status_->setText(tr("Nothing to copy: Fit first"));
+}
+
+void FitDialog::openExport() {
+    if (resultsTable()) panel_.openExport(this, {QStringLiteral("fit")});
+    else status_->setText(tr("Nothing to export: Fit first"));
 }
 
 } // namespace fv::plugins::histogram

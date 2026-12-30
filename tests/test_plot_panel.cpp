@@ -1,6 +1,7 @@
 // The Plot panel: curves sent to it, the list in sections, and following
 // what other panels offer. Offscreen.
 
+#include "exported.h"
 #include "testing.h"
 
 #include "FitDialog.h"
@@ -56,6 +57,7 @@ struct Fixture {
     plugins::plot::Plugin plugin;
     Panel* panel = nullptr;
     QDockWidget* dock = nullptr;
+    std::vector<std::pair<QString, QStringList>> exportsAsked;
 
     Fixture() {
         window.setCentralWidget(view);
@@ -64,6 +66,7 @@ struct Fixture {
             dock = d;
             window.addDockWidget(area, d);
         };
+        backend.openExport = [this](QWidget*, const QString& id, const QStringList& keys) { exportsAsked.emplace_back(id, keys); };
         host = std::make_unique<ui::PluginHost>(view, backend);
         window.resize(900, 700);
         window.show();
@@ -72,6 +75,7 @@ struct Fixture {
         plugin.initialize(*host);
         panel = dock->findChild<Panel*>();
     }
+    QStringList exported(const QString& key) const { return fv::test::exported(*host, "plot", key); }
     QTreeWidget* list() const { return panel->findChild<QTreeWidget*>(); }
     /// Entry i of the list, not counting the headings.
     QTreeWidgetItem* item(int i) const {
@@ -416,6 +420,19 @@ int main(int argc, char** argv) {
         f.press<QPushButton>("Copy")->click();
         const QString copied = QApplication::clipboard()->text();
         FV_CHECK(copied.startsWith("fit\tparameter\tvalue") && copied.contains("1\tb\t2.0") && copied.contains("1\tchi2\t"));
+
+        f.press<QPushButton>("Export…")->click();
+        FV_CHECK(!f.exportsAsked.empty() && f.exportsAsked.back() == std::pair(QString("plot"), QStringList{"fits"}));
+        const QStringList results = f.exported("fits");
+        FV_CHECK(results.value(0) == "fit,function,parameter,value,error,fixed,start");
+        FV_CHECK(results.filter("1,a + b*x,b,2.0").size() == 1 && results.filter(",chi2,").size() == 1);
+        const QStringList points = f.exported("points");
+        FV_CHECK(points.size() == 11 && points.value(0) == "point,x,y [Jy],y error [Jy],model [Jy],residual / error");
+        for (const QString& row : points.mid(1)) {   // y = model + residual, in units of the error
+            const QStringList v = row.split(',');
+            FV_CHECK_NEAR(v.value(4).toDouble() + v.value(5).toDouble() * v.value(3).toDouble(), v.value(2).toDouble(), 1e-9);
+        }
+        FV_CHECK(f.exported("curves").size() == 11);   // the points alone, without the fit
 
         f.tick(0, false);   // a hidden curve hides its fits
         FV_CHECK(f.curves().size() == 1);

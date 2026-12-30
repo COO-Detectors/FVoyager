@@ -183,6 +183,21 @@ id wins.
   When the data changes, offer a new table under the same id rather than
   changing the old one. For more rows than fit in memory, derive your own
   class from `fv::TableReader`, which reads some rows of a column at a time.
+- **Data to export:** `addExports(id, section, source)` puts your tables in File ▸
+  Export ▸ *Data…*, which lets the user choose columns and format and writes the
+  file. `source` returns what there is now, and each table is only made when the
+  user looks at it. Your panel's own *Export…* button opens the same dialog:
+
+  ```cpp
+  host.addExports("myplugin", tr("My plugin"), [this] {
+      std::vector<fv::ui::PluginHost::ExportItem> items;
+      if (events_) items.push_back({.key = "events", .name = tr("Events"), .table = [this] { return events_; }});
+      return items;
+  });
+  connect(button, &QPushButton::clicked, this, [this] { host_->openExport(this, "myplugin", {"events"}); });
+  ```
+
+  A table offered with `addTable` can already be exported from the Table panel.
 - **Settings and memory:** `settings(plugin)` for settings kept between
   runs, and `memory(plugin)` for what is remembered per file.
 - **Work off the GUI thread:** `fv::ui::LatestTask` runs a job in the

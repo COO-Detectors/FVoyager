@@ -65,7 +65,7 @@ Double-click a name to change its colour. Right-click a row for the rest:
 
 - **Rename, recolour, restyle** (line style, width, fill and opacity), **delete**.
 - ***Copy Row* and *Copy All Rows*** put the statistics on the clipboard as
-  tab-separated text.
+  tab-separated text. ***Export…*** [saves them](exporting-data.md) to a file.
 - ***Set Levels from ROI*** sets the [levels](levels.md#levels) from its pixels, by
   the *Auto* method. This happens once: moving the ROI later leaves the levels.
   With levels per layer, only the layers it covers change.

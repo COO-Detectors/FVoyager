@@ -6,7 +6,6 @@
 #include "fv/core/io/DataSource.h"
 #include "fv/core/remote/RemoteApi.h"
 #include "fv/ui/RemoteReply.h"
-#include "fv/ui/plugin/PluginHost.h"
 
 #include <QAction>
 #include <QApplication>
@@ -100,14 +99,6 @@ std::vector<double> numbers(fv::TableReader& reader, std::size_t column, std::ui
     return values;
 }
 
-QString csvField(const QString& text) {
-    static const QRegularExpression special(QStringLiteral("[,\"\\r\\n]|^\\s|\\s$"));
-    if (!text.contains(special)) return text;
-    QString quoted = text;
-    quoted.replace('"', QStringLiteral("\"\""));
-    return '"' + quoted + '"';
-}
-
 QJsonValue jsonNumber(const fv::ColumnBlock& block, std::size_t element) {
     if (block.isNull(element)) return QJsonValue::Null;
     return std::visit(
@@ -153,7 +144,7 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     plotButton_->setToolTip(tr("Plot a column against the row number or another column, with error bars if there are columns for them"));
     exportButton_ = new QToolButton;
     exportButton_->setText(tr("Export…"));
-    exportButton_->setToolTip(tr("Save the table (the columns shown) as CSV"));
+    exportButton_->setToolTip(tr("Save the table (the columns shown) as CSV, FITS, HDF5 or NumPy"));
 
     view_ = new QTableView;
     view_->setModel(model_);
@@ -199,7 +190,7 @@ Panel::Panel(fv::ui::PluginHost& host, QWidget* parent) : QWidget(parent), host_
     connect(copyButton_, &QToolButton::clicked, this, &Panel::copySelection);
     connect(copy, &QAction::triggered, this, &Panel::copySelection);
     connect(plotButton_, &QToolButton::clicked, this, [this] { plotColumns(seriesColumn_); });
-    connect(exportButton_, &QToolButton::clicked, this, &Panel::exportCsv);
+    connect(exportButton_, &QToolButton::clicked, this, [this] { host_.openExport(this, QStringLiteral("table"), {QStringLiteral("shown")}); });
     connect(view_, &QWidget::customContextMenuRequested, this, [this](const QPoint& p) { showContextMenu(p, false); });
     connect(view_->horizontalHeader(), &QWidget::customContextMenuRequested, this,
             [this](const QPoint& p) { showContextMenu(p, true); });
@@ -504,59 +495,22 @@ void Panel::copySelection() {
     QApplication::clipboard()->setText(text);
 }
 
-void Panel::exportCsv() {
-    const std::shared_ptr<fv::TableReader> reader = model_->reader();
-    if (!reader) return;
-    QString base = QString::fromStdString(reader->title());
-    base.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_.-]+")), QStringLiteral("_"));
-    const QString path = QFileDialog::getSaveFileName(this, tr("Export Table"), base + QStringLiteral(".csv"),
-                                                      tr("CSV (*.csv);;All files (*)"));
-    if (path.isEmpty()) return;
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, tr("Export Table"), tr("Cannot write %1: %2").arg(path, file.errorString()));
-        return;
+std::vector<fv::ui::PluginHost::ExportItem> Panel::exports() {
+    std::vector<fv::ui::PluginHost::ExportItem> out;
+    const std::shared_ptr<fv::TableReader> shown = model_->reader();
+    const auto offer = [&](const QString& key, const std::shared_ptr<fv::TableReader>& reader, std::vector<std::size_t> columns) {
+        const QString title = QString::fromStdString(reader->title());
+        out.push_back({key, title, [reader] { return reader; }, {}, std::move(columns), false, title});
+    };
+    if (shown) {   // the columns shown, in the order shown
+        std::vector<std::size_t> columns;
+        for (int v = 0; v < model_->columnCount(); ++v)
+            columns.push_back(static_cast<std::size_t>(model_->readerColumn(view_->horizontalHeader()->logicalIndex(v))));
+        offer(QStringLiteral("shown"), shown, std::move(columns));
     }
-    // Columns in the order shown.
-    std::vector<std::size_t> columns;
-    for (int v = 0; v < model_->columnCount(); ++v)
-        columns.push_back(static_cast<std::size_t>(model_->readerColumn(view_->horizontalHeader()->logicalIndex(v))));
-
-    QTextStream out(&file);
-    const auto& cols = reader->columns();
-    for (std::size_t i = 0; i < columns.size(); ++i)
-        out << (i ? "," : "") << csvField(QString::fromStdString(cols[columns[i]].name));
-    out << "\n";
-
-    const std::uint64_t rows = reader->rowCount();
-    constexpr std::uint64_t kChunk = 4096;
-    QProgressDialog progress(tr("Exporting %L1 rows…").arg(static_cast<qint64>(rows)), tr("Cancel"), 0, 1000, this);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setMinimumDuration(500);
-    try {
-        for (std::uint64_t first = 0; first < rows; first += kChunk) {
-            progress.setValue(static_cast<int>(1000.0 * double(first) / double(rows)));
-            if (progress.wasCanceled()) break;
-            std::vector<fv::ColumnBlock> blocks;
-            for (std::size_t c : columns) blocks.push_back(reader->read(c, first, kChunk));
-            const std::size_t n = blocks.empty() ? 0 : blocks.front().rowCount();
-            for (std::size_t r = 0; r < n; ++r) {
-                for (std::size_t i = 0; i < columns.size(); ++i) {
-                    const fv::TableColumn& col = cols[columns[i]];
-                    const int precision = TableModel::displayPrecision(col) == 7 ? 9 : 17;
-                    if (i) out << ",";
-                    out << csvField(QString::fromStdString(fv::formatCell(col, blocks[i], r, 0, precision)));
-                }
-                out << "\n";
-            }
-        }
-    } catch (const std::exception& e) {
-        QMessageBox::warning(this, tr("Export Table"), tr("Reading the table failed: %1").arg(QString::fromLocal8Bit(e.what())));
-    }
-    progress.setValue(1000);
-    out.flush();   // or a full disk shows only when the file is closed
-    if (out.status() != QTextStream::Ok || !file.flush())
-        QMessageBox::warning(this, tr("Export Table"), tr("Cannot write %1: %2").arg(path, file.errorString()));
+    for (const fv::ui::PluginHost::TableInfo& t : host_.tables())
+        if (const auto reader = host_.table(t.id); reader && reader != shown) offer(t.id, reader, {});
+    return out;
 }
 
 void Panel::fftOfColumn(int modelColumn) {
@@ -832,6 +786,7 @@ fv::remote::PluginResult Panel::get(const QJsonObject& params) const {
 
 void Plugin::initialize(fv::ui::PluginHost& host) {
     panel_ = new Panel(host);
+    host.addExports(QStringLiteral("table"), tr("Tables"), [this] { return panel_->exports(); });
     QDockWidget* dock = host.addDock(panel_, tr("Table"), QStringLiteral("tableDock"), ui::PanelGroup::Data);
     QAction* action = dock->toggleViewAction();
     action->setText(tr("&Table"));

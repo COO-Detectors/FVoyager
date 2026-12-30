@@ -371,6 +371,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             [this](const QString& name) { imageView_->canvas()->selectRoi(name); });
     connect(roiPanel_, &ui::RoiPanel::deleteRequested, this, &MainWindow::removeRois);
     connect(roiPanel_, &ui::RoiPanel::deleteAllRequested, this, [this] { removeRois(QString()); });
+    connect(roiPanel_, &ui::RoiPanel::exportRequested, this, [this] { exportTables(this, QStringLiteral("rois"), {}); });
     connect(roiPanel_, &ui::RoiPanel::copyToAllRequested, this, &MainWindow::copyRoisToAll);
     connect(roiPanel_, &ui::RoiPanel::renameRequested, this, &MainWindow::renameRoi);
     connect(roiPanel_, &ui::RoiPanel::levelsRequested, this,
@@ -694,11 +695,30 @@ void MainWindow::loadPlugins() {
         else plugins[id.toStdString()] = values;
         saveFileStateSoon(slot->path);
     };
+    backend.openExport = [this](QWidget* parent, const QString& id, const QStringList& keys) { exportTables(parent, id, keys); };
     backend.memoryFileChanged = [this] {
         const auto slot = shownMemory(/*suffixed=*/false);
         return slot && fileState(slot->path).changed;
     };
     pluginHost_ = new ui::PluginHost(imageView_, std::move(backend), this);
+    pluginHost_->addExports(QStringLiteral("rois"), tr("ROIs"), [this] {
+        std::vector<ui::PluginHost::ExportItem> out;
+        const std::vector<fv::Region> rois = remote_->currentRois();
+        if (rois.empty()) return out;
+        fv::Metadata notes;
+        notes.append({"IMAGE", shownName().toStdString(), "", true});
+        notes.append({"PLANE", std::to_string(imageView_->plane()), "", false});
+        const auto table = [rois, shown = roiStatsShown_] {
+            std::vector<fv::RoiStats> stats;
+            for (const fv::Region& roi : rois) {
+                const auto it = std::find_if(shown.begin(), shown.end(), [&](const auto& p) { return p.first == roi.name; });
+                stats.push_back(it != shown.end() ? it->second : fv::RoiStats{});
+            }
+            return fv::roiTable(rois, stats);
+        };
+        out.push_back({QStringLiteral("statistics"), tr("ROI statistics"), table, notes, {}, false, QStringLiteral("rois")});
+        return out;
+    });
     // After the window's own connections: the views are up to date then.
     connect(remote_, &RemoteController::targetsChanged, pluginHost_, &ui::PluginHost::notifyTargetsChanged);
     connect(remote_, &RemoteController::targetSettingsChanged, pluginHost_, &ui::PluginHost::notifyTargetsChanged);
@@ -899,9 +919,12 @@ void MainWindow::createMenus() {
     exportImage->setObjectName(QStringLiteral("file.exportImage"));
     exportImage->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_E));
     exportImage->setToolTip(tr("Save the image as shown (PNG, JPEG, TIFF, PDF…), drawn again at any size"));
-    QAction* exportData = exportMenu->addAction(tr("Image &Data…"), this, &MainWindow::saveImageDataAs);
+    QAction* exportData = exportMenu->addAction(tr("I&mage Data…"), this, &MainWindow::saveImageDataAs);
     exportData->setObjectName(QStringLiteral("file.exportData"));
     exportData->setToolTip(tr("Save the pixel values of the visible images, with their headers, as FITS or HDF5"));
+    QAction* exportTable = exportMenu->addAction(tr("&Data…"), this, [this] { exportTables(this, {}, {}); });
+    exportTable->setObjectName(QStringLiteral("file.exportTables"));
+    exportTable->setToolTip(tr("Save cut lines, histograms, curves, fits, ROI statistics and tables as CSV, FITS, HDF5 or NumPy"));
     QAction* copyImage = exportMenu->addAction(tr("&Copy Image"), this, [this] {
         if (auto image = ExportImageDialog::renderVisible(*imageView_->canvas(), this))
             QApplication::clipboard()->setImage(*image);
