@@ -255,7 +255,8 @@ Metadata parseCards(const char* header, int nkeys) {
             metadata.append({key, {}, trim(card)});
             continue;
         }
-        metadata.append({key, unquote(trim(value)), trim(comment)});
+        const std::string held = trim(value);
+        metadata.append({key, unquote(held), trim(comment), held.starts_with('\'')});
     }
     return metadata;
 }
