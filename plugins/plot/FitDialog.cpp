@@ -14,7 +14,6 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
-#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -85,6 +84,12 @@ QString modelName(const std::string& model) {
     return str(model).simplified();
 }
 
+QString fitName(const Fit& fit) {
+    if (!fit.result) return modelName(fit.settings.model);
+    const fv::CurveModel& m = fit.result->model;
+    return modelName(m.id.empty() ? m.formula : m.id);
+}
+
 QString fitSummary(const Fit& fit) {
     if (!fit.result) return {};
     const fv::CurveFitResult& r = *fit.result;
@@ -96,8 +101,7 @@ QString fitSummary(const Fit& fit) {
                   : !std::isfinite(r.errors[i]) ? FitDialog::tr("%1 = %2 (error unknown)").arg(label, value)
                              : QStringLiteral("%1 = %2").arg(label, fv::ui::fitValueText(r.values[i], r.errors[i])));
     }
-    QString text = modelName(r.model.id.empty() ? r.model.formula : r.model.id) + QStringLiteral(": ") +
-                   parts.join(QStringLiteral(", "));
+    QString text = fitName(fit) + QStringLiteral(": ") + parts.join(QStringLiteral(", "));
     if (r.errorsKnown && r.ndf > 0) text += QStringLiteral("; χ²/ndf = ") + chiSquareText(r);
     else if (std::isfinite(r.scatter)) text += FitDialog::tr("; scatter %1").arg(QString::number(r.scatter, 'g', 4));
     if (!r.converged) text += FitDialog::tr(" — did not converge");
@@ -223,9 +227,10 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
     auto* side = new QWidget;
     auto* s = new QVBoxLayout(side);
     s->setContentsMargins(0, 0, 0, 0);
-    auto* form = new QFormLayout;
-    form->addRow(tr("Curve"), curves_);
-    s->addLayout(form);
+    auto* curve = new QHBoxLayout;   // not a form: in some styles its fields do not grow
+    curve->addWidget(new QLabel(tr("Curve")));
+    curve->addWidget(curves_, 1);
+    s->addLayout(curve);
     s->addWidget(list_);
     s->addLayout(row({add, remove_, color_, nullptr, robust_, autoRefit_}));
     auto* function = new QHBoxLayout;
@@ -257,6 +262,9 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
     connect(curves_, &QComboBox::activated, this, [this] { showCurve(curves_->currentData().toInt()); });
     connect(&panel_, &Panel::curveSelected, this, [this](int key) {
         if (const Entry* e = panel_.entry(key); isVisible() && e && e->shown() && key != curve_) showCurve(key);
+    });
+    connect(&panel_, &Panel::fitSelected, this, [this](int key, int fit) {
+        if (const Entry* e = panel_.entry(key); isVisible() && e && e->shown()) showCurve(key, fit);
     });
     connect(&panel_, &Panel::curvesChanged, this, &FitDialog::sync);
     connect(&panel_, &Panel::fitsChanged, this, &FitDialog::sync);
@@ -341,7 +349,7 @@ FitDialog::FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent
 const Entry* FitDialog::entry() const { return panel_.entry(curve_); }
 const Fit* FitDialog::current() const { return panel_.fit(curve_, fit_); }
 
-void FitDialog::showCurve(int key) {
+void FitDialog::showCurve(int key, int fit) {
     const Entry* e = panel_.entry(key);
     if (!e) return;
     const bool other = key != curve_;
@@ -351,6 +359,10 @@ void FitDialog::showCurve(int key) {
         fit_ = -1;
         formulaError_.clear();
         plot_->navigator()->reset();   // the view of another curve
+    }
+    if (fit != fit_ && panel_.fit(key, fit)) {
+        fit_ = fit;
+        formulaError_.clear();
     }
     sync();
 }

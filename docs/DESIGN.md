@@ -4202,8 +4202,9 @@ histograms of a table column, with the same fits (§12; 2026-12-29); Image Math
 on histograms, cut lines and table columns (§12); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
-and S3, xrootd and the Keck Observatory Archive; and an MCP server, so that
-AI assistants can use the viewer (§12).
+and S3, xrootd and the Keck Observatory Archive; an MCP server, so that
+AI assistants can use the viewer (§12); and thumbnails of FITS files in file
+managers (§12).
 
 Developed separately, once the plugin SDK is a CMake package, and so not tied
 to a release of the viewer: a plugin that masks cosmic rays and extracts them
@@ -5294,7 +5295,8 @@ Steps:
       They run on the host's thread, so points are limited to 100 000.
     - The Plot panel keeps the fits with the curve they are of (`Entry`,
       `Fit` in `Plot.h`), so they follow it, are copied with it and go with
-      it; the window (`FitDialog`) only shows and changes them. Fits and the
+      it; the window (`FitDialog`) only shows and changes them, and the
+      panel's list has those fitted in a section of their own. Fits and the
       curve at the start values are computed off the GUI thread
       (`LatestTask`), so there is no limit on points there.
     - Points can be left out only of curves that follow no other: of one that
@@ -5589,6 +5591,60 @@ Steps:
     display, but writes no files, and opens only folders the user allows.
     Text in headers is not to be trusted: it could hold instructions for
     the model.
+- **Thumbnails in file managers (asked for 2026-12-30; after 0.1, not
+  started).** Files FVoyager opens, shown as small pictures in the desktop's
+  own file manager. They come from two places: the viewer, for files that have
+  been opened in it, and a small helper that the file manager runs for the
+  rest. Suggested order: the shared function and the viewer's thumbnails on
+  Linux; the helper and its `.thumbnailer` file; Windows and macOS only if
+  other tools turn out not to be enough.
+  - *One function in `fvcore`* makes the picture for both, so that a file
+    looks the same whichever made it: the first HDU with 2-D image data, or
+    the whole mosaic where a profile or the header gives its layout; one
+    plane of a cube; a standard automatic stretch (zscale type), not the
+    user's current levels, so that the files of a folder can be compared.
+  - *From the viewer:* written in the background after a load, from the
+    pyramid, so it costs little. It covers every format the viewer reads,
+    and replaces a thumbnail another tool made, which may show one amplifier
+    of many. A setting turns it off, as the pictures stay after the file is
+    closed. The same pictures could be shown in the viewer's own list of
+    recent files, on every platform.
+  - *Where, on Linux:* the freedesktop.org shared cache
+    (`~/.cache/thumbnails/`): a PNG named by the MD5 of the file's URI, with
+    the URI and modification time inside, written under another name and
+    renamed. In a Flatpak this needs permission for the host's folder, and
+    the file's path on the host. Files on `fvoyager-server` have no local
+    path, so they get none.
+  - *The helper:* `fvoyager-thumbnail in.fits out.png --size 256`, separate
+    from `fvoyager` so that it starts fast and loads no plugins or widgets.
+    Files are opened without the user choosing to, so they are not to be
+    trusted. It reads a subsample where it can and gives up after a few
+    seconds (AstroThumbs allows four).
+  - *Linux file managers:* one `.thumbnailer` file in `share/thumbnailers/`,
+    naming the helper and the MIME types, does for GNOME Files, Nemo, Caja,
+    Thunar and Dolphin, the last from KDE Frameworks 6.6 (according to
+    AstroThumbs' manual; KIO has the code). No KDE plugin is needed. Dolphin
+    may ignore even a thumbnail already in the cache when nothing is
+    registered for the type (KDE bug 441090; to check), so the viewer's
+    thumbnails may need this file too.
+  - *Limits there:* GNOME runs thumbnailers in a sandbox that cannot read the
+    home folder, so a portable build in `$HOME` probably cannot be used, and
+    settings for the helper would have to be system-wide. Dolphin skips
+    files on network mounts until its size limit for remote files is raised.
+    To check: whether Flatpak can export a `.thumbnailer` (believed not).
+  - *Windows and macOS:* no way is known for an application to add to the
+    system's own thumbnail cache, so an adapter is needed: a COM DLL with
+    `IThumbnailProvider` on Windows (registered by the installer, and running
+    the helper with a time limit, so that a crash in CFITSIO stays out of
+    Explorer), a sandboxed Quick Look extension on macOS (which probably has
+    to wait until the packages are signed). To show the viewer's own
+    thumbnails, they would read a cache that FVoyager keeps.
+  - *Other tools (looked at 2026-12-30, from their documentation, not
+    tried):* Tenmon (GPL-3.0; Windows, macOS, Linux) may do for plain FITS
+    files, on Windows and macOS above all. AstroThumbs (all three) is
+    closed source, and its ordinary licence excludes use at work; its manuals
+    do not mention multi-extension or tile-compressed files, or cubes.
+    Neither knows FVoyager's profiles and mosaics.
 - Remote API: CURVE encryption + `authorized_keys` for direct remote
   connections; polygon ROIs; ship the Python client on PyPI.
   The SSH tunnel to a real host is in use (first tried 2026-12-17; in
