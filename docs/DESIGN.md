@@ -5535,7 +5535,7 @@ Steps:
   (`io::ImageFile`), blocks from elsewhere through another
   (`RemotePixels`), and one function (`openImageFile`) picks the reader. A
   registry in its place is the small part. The proposal is
-  [format-plugins-design.md](notes/format-plugins-design.md). Decided
+  `docs/notes/format-plugins-design.md`. Decided
   2026-12-30: files and services share that one interface, and
   `io::ImageFile` is renamed `io::DataSource` before the registry is
   written (`ImageFileEntry` to `DataSourceEntry`, `openImageFile` to
