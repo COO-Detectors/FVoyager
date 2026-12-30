@@ -259,6 +259,12 @@ if(FV_BUILD_VIEWER)
   add_test(NAME ui.pixel_values COMMAND test_pixel_values)
   set_tests_properties(ui.pixel_values PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+  # The ROIs panel's cells, offscreen.
+  add_executable(test_roi_panel test_roi_panel.cpp testing.h)
+  target_link_libraries(test_roi_panel PRIVATE fv::ui fv::core fv::warnings)
+  add_test(NAME ui.roi_panel COMMAND test_roi_panel)
+  set_tests_properties(ui.roi_panel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   # The overview panel following an image view, offscreen.
   add_executable(test_overview_panel test_overview_panel.cpp testing.h)
   target_link_libraries(test_overview_panel PRIVATE fv::ui fv::core fv::warnings)
