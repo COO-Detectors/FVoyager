@@ -21,6 +21,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 class QCheckBox;
@@ -125,7 +126,7 @@ public:
     /// Leaves a point out of the fits; only of a curve that follows no other.
     void setExcluded(int key, std::size_t point, bool excluded);
     void includeAll(int key);
-    /// Opens the Fit window for the selected curve, else the first one shown.
+    /// Opens the Fit window for the selected curve or fit, else the first curve shown.
     void openFits();
 
 signals:
@@ -133,12 +134,16 @@ signals:
     void curvesChanged();
     /// A fit was added, removed, set up otherwise, or is done.
     void fitsChanged();
+    /// One curve, or one fit, was selected in the list.
     void curveSelected(int key);
+    void fitSelected(int key, int fit);
 
 protected:
     void showEvent(QShowEvent* event) override;
 
 private:
+    using FitKeys = std::set<std::pair<int, int>>;   // a curve's key and its fit's
+
     Entry* find(int key);
     Fit* find(int key, int fit);
     void pointsChanged(Entry& entry);
@@ -151,8 +156,9 @@ private:
     void insert(Entry entry);
     void keepCopy();
     void removeSelected();
-    void rebuildList(const std::set<int>& selectedKeys);
+    void rebuildList(const std::set<int>& selectedKeys, const FitKeys& selectedFits = {});
     void syncList();
+    void syncFitItems(const FitKeys& selected);
     void updatePlot();
     void itemChanged(QTreeWidgetItem* item);
     void styleChosen();
@@ -162,12 +168,14 @@ private:
     void copy();
     void exportCsv();
     QColor freshColor() const;
-    std::vector<std::size_t> selected() const;   ///< indices of entries_
+    std::vector<std::size_t> selected() const;   ///< the curves: indices of entries_
     std::set<int> selectedKeys() const;
+    FitKeys selectedFits() const;
 
     fv::ui::PluginHost& host_;
     fv::ui::SeriesPlot* plot_ = nullptr;
     fv::ui::CurveList* list_ = nullptr;
+    QTreeWidgetItem* fitSection_ = nullptr;   // of the list, the last; null: no fits
     QTimer* timer_ = nullptr;
     fv::ui::PluginSettings store_;
     fv::ui::LatestTask* fitter_ = nullptr;

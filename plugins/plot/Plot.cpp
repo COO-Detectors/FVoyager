@@ -42,9 +42,26 @@ namespace {
 
 constexpr int kReadDelayMs = 30;     // several changes at once (a line dragged) are read together
 constexpr int kEntryRole = Qt::UserRole;   // an item's index in entries_
+// Of a fit's item instead: the keys of its curve and of itself.
+constexpr int kFitCurveRole = Qt::UserRole + 1;
+constexpr int kFitRole = Qt::UserRole + 2;
 constexpr int kLineSamples = 400;    // of a fitted curve
 constexpr int kFitsListed = 5;       // below the plot
 const char* const kAutoRefitKey = "autoRefit";
+
+bool isFit(const QTreeWidgetItem* item) { return item->data(0, kFitRole).isValid(); }
+std::pair<int, int> fitKeys(const QTreeWidgetItem* item) {
+    return {item->data(0, kFitCurveRole).toInt(), item->data(0, kFitRole).toInt()};
+}
+
+QTreeWidgetItem* addSection(QTreeWidget* list, const QString& title) {
+    auto* section = new QTreeWidgetItem(list, {title});
+    section->setFlags(Qt::ItemIsEnabled);
+    QFont font = list->font();
+    font.setBold(true);
+    section->setFont(0, font);
+    return section;
+}
 
 QString value(double v, double error) {
     QString out = QString::number(v, 'g', 8);
@@ -96,10 +113,10 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, QWidget* pa
         return b;
     };
     keep_ = button(tr("Keep Copy"), tr("Add the selected curves again as they are now, to compare them with later ones"));
-    remove_ = button(tr("Remove"), tr("Remove the selected table plots and copies (Delete). What another panel plots "
+    remove_ = button(tr("Remove"), tr("Remove the selected table plots, copies and fits (Delete). What another panel plots "
                                       "can only be unticked"));
     fit_ = button(tr("Fit…"), tr("Fit a function to the selected curve: a straight line, a peak, a formula of your own…"));
-    color_ = button(tr("Colour…"), tr("The colour of the selected curves"));
+    color_ = button(tr("Colour…"), tr("The colour of the selected curves and fits"));
     copy_ = button(tr("Copy"), tr("Copy the curves shown as tab-separated text"));
     export_ = button(tr("Export…"), tr("Save the curves shown as CSV"));
     style_ = new QComboBox;
@@ -155,7 +172,10 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, QWidget* pa
     connect(&host_, &fv::ui::PluginHost::seriesChanged, this, &Panel::sourceChanged);
     fitter_ = new fv::ui::LatestTask(this);
     connect(fitter_, &fv::ui::LatestTask::busyChanged, this, &Panel::fitsChanged);
-    connect(this, &Panel::fitsChanged, this, &Panel::showFits);
+    connect(this, &Panel::fitsChanged, this, [this] {
+        syncFitItems(selectedFits());
+        showFits();
+    });
     connect(fit_, &QToolButton::clicked, this, &Panel::openFits);
     connect(keep_, &QToolButton::clicked, this, &Panel::keepCopy);
     connect(remove_, &QToolButton::clicked, this, &Panel::removeSelected);
@@ -169,7 +189,10 @@ Panel::Panel(fv::ui::PluginHost& host, fv::ui::PluginSettings store, QWidget* pa
         plot_->setSelected(selected());
         updateControls();
         showFits();
-        if (const auto rows = selected(); rows.size() == 1) emit curveSelected(entries_[rows.front()].key);
+        const auto rows = selected();
+        const FitKeys fits = selectedFits();
+        if (rows.size() == 1 && fits.empty()) emit curveSelected(entries_[rows.front()].key);
+        if (rows.empty() && fits.size() == 1) emit fitSelected(fits.begin()->first, fits.begin()->second);
     });
     connect(list_, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) { collapsed_.insert(item->text(0)); });
     connect(list_, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) { collapsed_.erase(item->text(0)); });
@@ -190,7 +213,8 @@ QString Entry::title() const {
 
 std::vector<std::size_t> Panel::selected() const {
     std::vector<std::size_t> out;
-    for (const QTreeWidgetItem* item : list_->selectedItems()) out.push_back(item->data(0, kEntryRole).toULongLong());
+    for (const QTreeWidgetItem* item : list_->selectedItems())
+        if (!isFit(item)) out.push_back(item->data(0, kEntryRole).toULongLong());
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -198,6 +222,13 @@ std::vector<std::size_t> Panel::selected() const {
 std::set<int> Panel::selectedKeys() const {
     std::set<int> keys;
     for (std::size_t i : selected()) keys.insert(entries_[i].key);
+    return keys;
+}
+
+Panel::FitKeys Panel::selectedFits() const {
+    FitKeys keys;
+    for (const QTreeWidgetItem* item : list_->selectedItems())
+        if (isFit(item)) keys.insert(fitKeys(item));
     return keys;
 }
 
@@ -240,7 +271,7 @@ void Panel::refreshOffered() {
         insert(std::move(e));
     }
     updatePlot();
-    rebuildList(keys);
+    rebuildList(keys, selectedFits());
 }
 
 void Panel::sourceChanged(const QString& id) {
@@ -444,6 +475,7 @@ void Panel::startFits() {
             for (Job& job : *jobs) {
                 Fit* f = find(job.key, job.fit);
                 if (!f) continue;
+                if (!f->result && f->error.isEmpty()) collapsed_.erase(tr("Fits"));   // its first result
                 f->result = std::move(job.result);
                 f->residuals = std::move(job.residuals);
                 f->line = std::move(job.line);
@@ -461,11 +493,17 @@ void Panel::openFits() {
     const Entry* chosen = nullptr;
     for (std::size_t i : selected())
         if (!chosen && entries_[i].shown()) chosen = &entries_[i];
+    int fit = -1;
+    if (const FitKeys fits = selectedFits(); !chosen && !fits.empty())
+        if (const Entry* e = entry(fits.begin()->first); e && e->shown()) {
+            chosen = e;
+            fit = fits.begin()->second;
+        }
     for (const Entry& e : entries_)
         if (!chosen && e.shown()) chosen = &e;
     if (!chosen) return;
     if (!dialog_) dialog_ = new FitDialog(*this, store_, this);
-    dialog_->showCurve(chosen->key);
+    dialog_->showCurve(chosen->key, fit);
     dialog_->show();
     dialog_->raise();
     dialog_->activateWindow();
@@ -473,13 +511,15 @@ void Panel::openFits() {
 
 void Panel::showFits() {
     const std::set<int> keys = selectedKeys();
-    // Those of the selected curves, else of every one shown.
+    const FitKeys chosen = selectedFits();
+    // The selected ones and those of the selected curves, else every one shown.
     const auto collect = [&](bool every) {
         QStringList lines;
         for (const Entry& e : entries_)
-            if (e.shown() && (every || keys.count(e.key) > 0))
+            if (e.shown())
                 for (const Fit& f : e.fits)
-                    if (f.visible && f.result) lines << tr("%1: %2").arg(e.title(), fitSummary(f));
+                    if (f.visible && f.result && (every || keys.count(e.key) > 0 || chosen.count({e.key, f.key}) > 0))
+                        lines << tr("%1: %2").arg(e.title(), fitSummary(f));
         return lines;
     };
     QStringList lines = collect(false);
@@ -548,6 +588,11 @@ void Panel::keepCopy() {
 void Panel::removeSelected() {   // what another panel plots stays listed
     std::vector<std::size_t> rows = selected();
     std::erase_if(rows, [this](std::size_t i) { return entries_[i].follows(); });
+    if (const FitKeys fits = selectedFits(); !fits.empty()) {
+        for (Entry& e : entries_) std::erase_if(e.fits, [&](const Fit& f) { return fits.count({e.key, f.key}) > 0; });
+        updatePlot();
+        emit fitsChanged();
+    }
     if (rows.empty()) return;
     for (auto r = rows.rbegin(); r != rows.rend(); ++r) entries_.erase(entries_.begin() + static_cast<std::ptrdiff_t>(*r));
     std::set<int> keys;
@@ -579,20 +624,15 @@ void Panel::updatePlot() {
 
 // --- the list ------------------------------------------------------------------------
 
-void Panel::rebuildList(const std::set<int>& keys) {
+void Panel::rebuildList(const std::set<int>& keys, const FitKeys& fits) {
     {
         const QSignalBlocker blocker(list_);
         list_->clear();
+        fitSection_ = nullptr;
         QTreeWidgetItem* section = nullptr;
         for (std::size_t i = 0; i < entries_.size(); ++i) {
             const Entry& e = entries_[i];
-            if (!section || section->text(0) != e.section) {
-                section = new QTreeWidgetItem(list_, {e.section});
-                section->setFlags(Qt::ItemIsEnabled);
-                QFont font = list_->font();
-                font.setBold(true);
-                section->setFont(0, font);
-            }
+            if (!section || section->text(0) != e.section) section = addSection(list_, e.section);
             auto* item = new QTreeWidgetItem(section);
             item->setData(0, kEntryRole, static_cast<qulonglong>(i));
             item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable | Qt::ItemIsEditable);
@@ -606,6 +646,7 @@ void Panel::rebuildList(const std::set<int>& keys) {
             item->setExpanded(collapsed_.count(item->text(0)) == 0);
         }
     }
+    syncFitItems(fits);
     plot_->setSelected(selected());
     syncList();
     updateControls();
@@ -617,18 +658,62 @@ void Panel::syncList() {
     for (int s = 0; s < list_->topLevelItemCount(); ++s)
         for (int i = 0; i < list_->topLevelItem(s)->childCount(); ++i) {
             QTreeWidgetItem* item = list_->topLevelItem(s)->child(i);
+            if (isFit(item)) continue;
             const Entry& e = entries_[item->data(0, kEntryRole).toULongLong()];
             item->setText(0, e.title());
             item->setToolTip(0, e.title());
             item->setIcon(0, CurveList::swatch(e.curve.color));
             item->setCheckState(0, e.curve.visible ? Qt::Checked : Qt::Unchecked);
         }
+    syncFitItems(selectedFits());   // they are named after their curves
     showFits();
     emit curvesChanged();
 }
 
+void Panel::syncFitItems(const FitKeys& selected) {
+    const QSignalBlocker blocker(list_);
+    // Those that have been fitted; one still being set up is in the Fit window only.
+    std::vector<std::pair<const Entry*, const Fit*>> fits;
+    for (const Entry& e : entries_)
+        for (const Fit& f : e.fits)
+            if (f.result || !f.error.isEmpty()) fits.emplace_back(&e, &f);
+    bool same = (fitSection_ ? static_cast<std::size_t>(fitSection_->childCount()) : 0) == fits.size();
+    for (std::size_t i = 0; same && i < fits.size(); ++i)
+        same = fitKeys(fitSection_->child(static_cast<int>(i))) == std::pair(fits[i].first->key, fits[i].second->key);
+    if (!same) {
+        delete fitSection_;
+        fitSection_ = fits.empty() ? nullptr : addSection(list_, tr("Fits"));
+        for (const auto& [e, f] : fits) {
+            auto* item = new QTreeWidgetItem(fitSection_);
+            item->setData(0, kFitCurveRole, e->key);
+            item->setData(0, kFitRole, f->key);
+            item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+            item->setSelected(selected.count({e->key, f->key}) > 0);
+        }
+        if (fitSection_) fitSection_->setExpanded(collapsed_.count(fitSection_->text(0)) == 0);
+    }
+    for (std::size_t i = 0; i < fits.size(); ++i) {
+        const auto& [e, f] = fits[i];
+        QTreeWidgetItem* item = fitSection_->child(static_cast<int>(i));
+        const QString title = tr("%1, %2").arg(fitName(*f), e->title());
+        item->setText(0, title);
+        item->setIcon(0, CurveList::swatch(f->color));
+        item->setCheckState(0, f->visible ? Qt::Checked : Qt::Unchecked);
+        // Grey where ticking it draws nothing.
+        const QString why = !f->result ? f->error : !e->shown() ? tr("Not drawn, as its curve is not shown") : QString();
+        item->setForeground(0, why.isEmpty() ? QBrush() : list_->palette().brush(QPalette::Disabled, QPalette::Text));
+        item->setToolTip(0, why.isEmpty() ? title : title + '\n' + why);
+    }
+    if (!same) updateControls();
+}
+
 void Panel::itemChanged(QTreeWidgetItem* item) {   // a tick or a name
     if (!item->parent()) return;
+    if (isFit(item)) {
+        const auto [curve, fit] = fitKeys(item);
+        setFitVisible(curve, fit, item->checkState(0) == Qt::Checked);
+        return;
+    }
     Entry& e = entries_[item->data(0, kEntryRole).toULongLong()];
     if (item->text(0) != e.title()) e.name = item->text(0).trimmed();   // empty: its own title again
     e.curve.visible = item->checkState(0) == Qt::Checked;
@@ -650,12 +735,15 @@ void Panel::styleChosen() {
 
 void Panel::chooseColor() {
     const std::set<int> keys = selectedKeys();
-    if (keys.empty()) return;
-    const QColor before = entries_[selected().front()].curve.color;
+    const FitKeys fits = selectedFits();
+    if (keys.empty() && fits.empty()) return;
+    const Fit* first = fits.empty() ? nullptr : fit(fits.begin()->first, fits.begin()->second);
+    const QColor before = !keys.empty() ? entries_[selected().front()].curve.color : first ? first->color : QColor();
     const auto color = CurveList::askColor(this, before.isValid() ? before : freshColor(), tr("Curve Colour"));
     if (!color) return;
     for (Entry& e : entries_)   // the list may have changed meanwhile
         if (keys.count(e.key) > 0) e.curve.color = *color;
+    for (const auto& [curve, fit] : fits) setFitColor(curve, fit, *color);
     updatePlot();
     syncList();
     updateControls();
@@ -663,8 +751,10 @@ void Panel::chooseColor() {
 
 void Panel::updateControls() {
     const std::vector<std::size_t> rows = selected();
-    for (QWidget* w : std::initializer_list<QWidget*>{keep_, color_, style_}) w->setEnabled(!rows.empty());
-    remove_->setEnabled(std::any_of(rows.begin(), rows.end(), [this](std::size_t i) { return !entries_[i].follows(); }));
+    for (QWidget* w : std::initializer_list<QWidget*>{keep_, style_}) w->setEnabled(!rows.empty());
+    const bool fits = !selectedFits().empty();
+    color_->setEnabled(fits || !rows.empty());
+    remove_->setEnabled(fits || std::any_of(rows.begin(), rows.end(), [this](std::size_t i) { return !entries_[i].follows(); }));
     if (!rows.empty()) style_->setCurrentIndex(style_->findData(static_cast<int>(entries_[rows.front()].curve.style)));
     const bool shown = std::any_of(entries_.begin(), entries_.end(),
                                    [](const Entry& e) { return e.curve.visible && e.curve.series.size() > 0; });

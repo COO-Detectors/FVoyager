@@ -47,8 +47,9 @@ class FitDialog : public QDialog {
 public:
     FitDialog(Panel& panel, fv::ui::PluginSettings store, QWidget* parent = nullptr);
 
-    /// Shows this curve of the panel's, with a first fit to set up if it has none.
-    void showCurve(int key);
+    /// Shows this curve of the panel's, with a first fit to set up if it has
+    /// none, and chooses this fit of it if there is one.
+    void showCurve(int key, int fit = -1);
     int curve() const { return curve_; }
     int fit() const { return fit_; }   ///< the chosen one; -1: none
 
@@ -126,6 +127,8 @@ private:
 
 /// The model's name: a ready-made one's, or the formula.
 QString modelName(const std::string& model);
+/// The name of the function drawn: the result's, else the one to be fitted.
+QString fitName(const Fit& fit);
 /// "a = 1.20 ± 0.03, b = …; χ²/ndf = 1.1", or the scatter where the points
 /// have no errors.
 QString fitSummary(const Fit& fit);

@@ -25,6 +25,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
+#include <QStyle>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
@@ -448,6 +449,61 @@ int main(int argc, char** argv) {
         f.press<QToolButton>("Remove")->click();
         settle();
         FV_CHECK(f.fits()->topLevelItemCount() == 0 && f.says("Add a fit") && !f.press<QPushButton>("Fit")->isEnabled());
+    });
+
+    fv::test::run("fits have a section of their own in the list", [] {
+        FitFixture f;
+        FV_CHECK(f.contents() == "Tables: points");   // nothing fitted yet
+        f.run();
+        FV_CHECK(f.contents() == "Tables: points; Fits: Straight line, points");
+        FV_CHECK(f.item(0)->isSelected() && f.item(1)->checkState(0) == Qt::Checked);
+        f.press<QToolButton>("Add")->click();
+        f.choose("Quadratic");
+        FV_CHECK(f.contents() == "Tables: points; Fits: Straight line, points");
+        f.run();
+        FV_CHECK(f.contents() == "Tables: points; Fits: Straight line, points, Quadratic, points");
+        const int second = f.dialog->fit();
+
+        f.tick(1, false);
+        settle();
+        FV_CHECK(f.curves().size() == 2 && f.fits()->topLevelItem(0)->checkState(0) == Qt::Unchecked);
+        f.tick(1);
+        FV_CHECK(f.curves().size() == 3);
+        f.item(0)->setText(0, "renamed");
+        FV_CHECK(f.item(1)->text(0) == "Straight line, renamed");
+
+        f.list()->clearSelection();
+        f.item(1)->setSelected(true);   // the window goes to it
+        FV_CHECK(f.dialog->fit() != second && f.fit().settings.model == "line");
+        FV_CHECK(!f.button("Keep Copy")->isEnabled() && f.button("Colour…")->isEnabled() && f.button("Remove")->isEnabled());
+        f.dialog->close();
+        f.list()->clearSelection();
+        f.item(2)->setSelected(true);
+        f.button("Fit…")->click();
+        FV_CHECK(f.dialog->isVisible() && f.dialog->fit() == second);
+        f.host->addSeries("cut", "Cut", "Cut lines", [] { return series("Cut", {1, 2}); });
+        FV_CHECK(f.item(3)->isSelected());   // still, in the list made anew
+
+        f.button("Remove")->click();
+        settle();
+        FV_CHECK(f.contents() == "Cut lines: Cut; Tables: renamed; Fits: Straight line, renamed");
+        FV_CHECK(f.fits()->topLevelItemCount() == 1 && !f.button("Remove")->isEnabled());
+        f.tick(1, false);   // its curve hidden, it stays listed
+        FV_CHECK(f.contents().endsWith("Fits: Straight line, renamed") && f.item(2)->toolTip(0).contains("Not drawn"));
+        f.item(1)->setSelected(true);
+        f.button("Remove")->click();
+        FV_CHECK(f.contents() == "Cut lines: Cut");
+    });
+
+    fv::test::run("the box of curves is as wide as the window lets it be", [] {
+        const QString style = QApplication::style()->name();
+        QApplication::setStyle("windows");   // one that leaves the fields of a form small, as Breeze does
+        {
+            FitFixture f;
+            auto* box = f.dialog->findChild<QComboBox*>();
+            FV_CHECK(box->currentText() == "points" && box->width() > box->parentWidget()->width() * 3 / 4);
+        }
+        QApplication::setStyle(style);
     });
 
     fv::test::run("a formula typed in, and saved", [] {
