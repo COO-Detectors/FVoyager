@@ -2,6 +2,7 @@
 
 #include "../Text.h"
 #include "fv/core/Error.h"
+#include "fv/core/io/DataFormat.h"
 #include "fv/core/io/HeaderSections.h"
 
 #include <algorithm>
@@ -32,16 +33,17 @@ Frame loadMosaic(DataSource& file, const std::vector<std::shared_ptr<ILayoutProv
 
 std::string fileStem(const std::string& path) {
     std::string n = std::filesystem::path(path).filename().string();
-    // A compression suffix, then the format's own (case ignored).
-    static const std::vector<std::vector<std::string>> groups{
-        {".gz", ".fz", ".bz2"}, {".fits", ".fit", ".fts", ".h5", ".hdf5", ".mat", ".npy", ".raw", ".fvmosaic"}};
-    for (const std::vector<std::string>& group : groups)
-        for (const std::string& ext : group) {
-            if (n.size() > ext.size() && fv::detail::lower(n.substr(n.size() - ext.size())) == ext) {
-                n.erase(n.size() - ext.size());
-                break;
-            }
-        }
+    const auto strip = [&n](const std::string& ending) {   // case ignored
+        if (n.size() <= ending.size() || fv::detail::lower(n.substr(n.size() - ending.size())) != ending) return false;
+        n.erase(n.size() - ending.size());
+        return true;
+    };
+    // A compression suffix, then the format's own.
+    for (const char* ending : {".gz", ".fz", ".bz2"})
+        if (strip(ending)) break;
+    for (const FileType& type : FormatRegistry::shared().fileTypes())
+        for (const std::string& ending : type.extensions)
+            if (strip(ending)) return n;
     return n;
 }
 

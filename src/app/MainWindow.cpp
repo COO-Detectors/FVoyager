@@ -20,6 +20,7 @@
 #include "fv/core/FileLoad.h"
 #include "fv/core/Ds9Regions.h"
 #include "fv/core/ImageDocument.h"
+#include "fv/core/io/DataFormat.h"
 #include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
@@ -1186,12 +1187,17 @@ QStringList MainWindow::chooseImageFiles(const QString& caption, const QString& 
 }
 
 QString MainWindow::imageFileFilters() const {
-    return tr("Images (*.fits *.fit *.fts *.fits.gz *.fit.gz *.fz *.fits.fz *.npy *.h5 *.hdf5 *.he5 *.nxs *.mat *.raw *.fvmosaic);;"
-              "FITS files (*.fits *.fit *.fts *.fits.gz *.fit.gz *.fz *.fits.fz);;"
-              "HDF5 files (*.h5 *.hdf5 *.he5 *.nxs);;"
-              "MATLAB v7.3 files (*.mat);;"
-              "NumPy arrays (*.npy);;"
-              "Archon GUI frames (*.raw);;Saved mosaics (*.fvmosaic);;All files (*)");
+    QStringList all, kinds;
+    for (const io::FileType& type : io::FormatRegistry::shared().fileTypes()) {
+        QStringList patterns;
+        for (const std::string& ending : type.extensions) patterns << QLatin1Char('*') + QString::fromStdString(ending);
+        all << patterns;
+        kinds << QStringLiteral("%1 (%2)").arg(QCoreApplication::translate("fv::io::FileType", type.title.c_str()),
+                                               patterns.join(QLatin1Char(' ')));
+    }
+    kinds.prepend(tr("Images (%1)").arg(all.join(QLatin1Char(' '))));
+    kinds << tr("All files (*)");
+    return kinds.join(QStringLiteral(";;"));
 }
 
 void MainWindow::showOpenDialog(bool asMosaic) {

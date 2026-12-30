@@ -104,13 +104,13 @@ protected:
     DataSource& operator=(DataSource&&) noexcept = default;
 };
 
-/// Opens `path` with the reader matching its contents (magic bytes, not the
-/// extension): NumPy .npy, HDF5 (including MATLAB v7.3 MAT-files), else
-/// FITS (which also covers gzip- and tile-compressed FITS). Older MAT-files
-/// are refused with a message saying how to re-save them. Archon GUI .raw
-/// frames have no magic bytes: any file ending in .raw goes to that reader,
-/// which checks the size in its name against the file size; .fvmosaic
-/// files are saved mosaics (MosaicFile.h). Throws the reader's error type.
+/// Opens `path` with the format that takes it (FormatRegistry, DataFormat.h),
+/// by its content rather than its extension: NumPy .npy, HDF5 (including
+/// MATLAB v7.3 MAT-files), else FITS (which also covers gzip- and
+/// tile-compressed FITS). Older MAT-files are refused with a message saying
+/// how to re-save them. Archon GUI .raw frames have no magic bytes: they go
+/// by the name, whose size is checked against the file's; .fvmosaic files
+/// are saved mosaics (MosaicFile.h). Throws the reader's error type.
 FV_CORE_EXPORT std::unique_ptr<DataSource> openDataSource(const std::string& path);
 
 /// A file name with one entry picked in brackets, as ds9 and ginga take it:
