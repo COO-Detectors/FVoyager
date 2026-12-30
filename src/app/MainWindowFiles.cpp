@@ -19,6 +19,7 @@
 #include "fv/core/io/HeaderSections.h"
 #include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
+#include "fv/core/io/MosaicFile.h"
 #include "fv/ui/HduList.h"
 #include "fv/ui/ImageView.h"
 #include "fv/ui/CanvasView.h"
@@ -32,6 +33,8 @@
 #include <QDir>
 #include <QDockWidget>
 #include <QFile>
+#include <QDir>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QMenu>
 #include <QLabel>
@@ -982,6 +985,62 @@ void MainWindow::addFilesAsLayers() {
     if (!shownFileTarget()) return;
     const QStringList paths = chooseImageFiles(tr("Add files as layers"), imageFileFilters(), /*several=*/true);
     if (!paths.isEmpty()) addFiles(paths);
+}
+
+void MainWindow::saveMosaic(const QString& path) {
+    const remote::Target* t = shownFileTarget();
+    // Other targets' pixels may differ from those of the files they name.
+    if (!t || !t->expression.empty() || imageView_->frame().empty())
+        throw fv::InvalidInput("only images opened from files on this computer can be saved as a mosaic");
+    const std::string narrow = QFile::encodeName(path).toStdString();
+    if (!io::MosaicDefinition::isDefinition(narrow))
+        throw fv::InvalidInput("the name of a saved mosaic must end in .fvmosaic");
+    io::MosaicDefinition::of(imageView_->frame(), imageView_->worldSettings()).write(narrow);
+
+    // Saved over one shown before: the turns and trims kept for it are now
+    // part of its placement, and must not be made again on top.
+    FileState& state = fileState(narrow);
+    if (const auto it = state.records.find("mosaic"); it != state.records.end()) {
+        it->second.settings = {};
+        it->second.visible.reset();
+        saveFileState(narrow);
+    }
+    std::vector<std::string> open;
+    for (const remote::Target& other : remote_->store().all())
+        if (const QStringList files = mosaicPaths(other); files.size() == 1 && samePath(files.front(), path))
+            open.push_back(other.name);
+    for (const std::string& name : open) {
+        if (shownKey_ == targetKey(name)) {
+            trims_.clear();
+            imageView_->setTurns({});
+        }
+        remote_->storeTargetSettings(name, {});
+        reloadFileTarget(QString::fromStdString(name), {path}, std::nullopt);
+    }
+}
+
+void MainWindow::saveMosaicAs() {
+    const remote::Target* t = shownFileTarget();
+    if (!t) return;
+    // Beside the first file, so that they can be moved together.
+    const QFileInfo first(mosaicPaths(*t).front());
+    const QString name = QString::fromStdString(io::fileStem(QFile::encodeName(first.filePath()).toStdString()));
+    QFileDialog dialog(this, tr("Save mosaic layout"), first.absolutePath(), tr("Saved mosaics (*.fvmosaic)"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix(QStringLiteral("fvmosaic"));
+    dialog.selectFile(name + QStringLiteral(".fvmosaic"));
+    if (dialog.exec() != QDialog::Accepted) return;
+    const QString path = dialog.selectedFiles().front();
+    try {
+        saveMosaic(path);
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, tr("Save mosaic layout"), QString::fromLocal8Bit(e.what()));
+        return;
+    }
+    statusBar()->showMessage(tr("Saved the layout of %n layer(s) to %1", "",
+                                static_cast<int>(imageView_->frame().layers().size()))
+                                 .arg(QDir::toNativeSeparators(path)),
+                             8000);
 }
 
 std::optional<fv::Metadata> MainWindow::cachedPrimaryHeader(const std::filesystem::path& path) {

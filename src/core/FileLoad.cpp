@@ -10,6 +10,7 @@
 #include "fv/core/io/FilePixels.h"
 #include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
+#include "fv/core/io/MosaicFile.h"
 #include "fv/core/remote/TargetStore.h"
 
 #include <QFile>
@@ -202,6 +203,9 @@ LoadedMosaic loadMosaic(const std::vector<io::ImageFile*>& files, const Profile*
             profile = nullptr;
         }
     }
+    // A saved mosaic on its own: as it was saved.
+    if (const auto* saved = files.size() == 1 ? dynamic_cast<const io::MosaicFile*>(files.front()) : nullptr)
+        providers.insert(providers.begin(), saved->layout());
     const std::optional<ProfileSplit> split = profile ? splitOf(*profile, notes) : std::nullopt;
     plan = plan && !split;   // cut up once they are read
     bool inParts = false;    // a layer too large to hold
@@ -299,6 +303,60 @@ std::optional<ProfileWorld> splitEntry(Frame& frame, io::ImageFile& file, const 
     return world;
 }
 
+/// Puts a layer's pixels (those still to be read: by whoever reads them)
+/// through `expression`.
+void correct(Layer& l, const std::shared_ptr<const math::PixelExpression>& expression) {
+    if (const auto parts = io::filePixels(l)) l.remote = parts->corrected(expression);
+    else if (l.pending())   // its pixels when they are read
+        l.remote = std::make_shared<PendingPixels>(l.width(), l.height(), l.planeCount(),
+                                                   expression->header(l.metadata()), l.remote->displayName());
+    else if (l.document) l.document = expression->apply(*l.document);
+}
+
+/// What a saved mosaic says of its layers besides their places.
+void asSaved(Frame& frame, const std::vector<io::ImageFile*>& files, Notes& notes) {
+    for (Layer& layer : frame.layers()) {
+        const io::MosaicFile* file = nullptr;
+        for (const io::ImageFile* f : files)
+            if (f->path() == layer.source.path) file = dynamic_cast<const io::MosaicFile*>(f);
+        if (!file) continue;
+        const io::MosaicLayer& saved = file->definition().layers.at(static_cast<std::size_t>(layer.source.hdu));
+        layer.label = saved.label;
+        layer.scan = saved.scan;
+        layer.ccd = saved.ccd;
+        layer.ignoredSections = saved.ignoredSections;
+        if (saved.values.empty()) continue;
+        LayerValues values{saved.values, shownName(*file)};
+        try {
+            correct(layer, std::make_shared<const math::PixelExpression>(saved.values));
+        } catch (const std::exception& e) {
+            values.applied = false;
+            values.problem = e.what();
+            notes.push_back(layer.name + ": values are as stored, as the saved expression was not used: " + e.what());
+        }
+        layer.values = std::move(values);
+    }
+}
+
+/// How a saved mosaic starts out: its hidden layers and world coordinates.
+void startAsSaved(ViewRecord& start, Frame& frame, const io::MosaicDefinition& saved) {
+    std::map<std::string, bool> visible;
+    for (std::size_t i = 0; i < frame.layers().size() && i < saved.layers.size(); ++i)
+        visible[turnKey(frame.layers()[i], i)] = frame.layers()[i].visible = saved.layers[i].visible;
+    if (std::any_of(visible.begin(), visible.end(), [](const auto& v) { return !v.second; }))
+        start.visible = std::move(visible);
+    // None, rather than unset: a window would keep those of the image before
+    // for layers of the same names.
+    start.settings.turns.emplace();
+    start.settings.trims.emplace();
+    if (saved.world || !saved.useHeaderWorld) {
+        WorldSettings w;
+        w.profile = saved.world;
+        w.useHeader = saved.useHeaderWorld;
+        start.settings.world = w;
+    }
+}
+
 /// The profile's `[values]` expression put through `frame`'s pixels (those
 /// still to be read: by whoever reads them), or with `asStored` only noted
 /// on its layers. Images its layout excludes are left alone. One that
@@ -331,11 +389,7 @@ void applyValues(Frame& frame, const Profile& profile, bool asStored, const std:
         if (layout && layout->excluded({&l.metadata(), l.width(), l.height(), nullptr})) continue;
         l.values = values;
         if (asStored) continue;
-        if (const auto parts = io::filePixels(l)) l.remote = parts->corrected(expression);
-        else if (l.pending())   // its pixels when they are read
-            l.remote = std::make_shared<PendingPixels>(l.width(), l.height(), l.planeCount(),
-                                                       expression->header(l.metadata()), l.remote->displayName());
-        else if (l.document) l.document = expression->apply(*l.document);
+        correct(l, expression);
     }
 }
 
@@ -440,6 +494,9 @@ LoadedFile loadFile(const LoadContext& context, const LoadRequest& request, std:
         if (files.size() > 1) out.name += " +" + std::to_string(files.size() - 1) + " file(s)";
     }
     for (Layer& l : out.frame.layers()) l.ignoredSections = ignoredSections;
+    asSaved(out.frame, files, notes);
+    if (const auto* saved = dynamic_cast<const io::MosaicFile*>(&main); saved && !out.hdu && files.size() == 1)
+        startAsSaved(out.start, out.frame, saved->definition());
     if (profile) applyValues(out.frame, *profile, context.choicesFor(out.file).valuesAsStored, fileName, notes);
     if (profile && !out.frame.empty()) startWithDefaults(out.start, out.frame, *profile, fileName, notes);
     noteReadInParts(out.frame, fileName, notes);
@@ -463,7 +520,7 @@ LoadedFile loadFile(const LoadContext& context, const LoadRequest& request, std:
 
 const Profile* profileFor(const LoadContext& context, io::ImageFile& file, std::string* note) {
     if (note) note->clear();
-    if (!context.profiles) return nullptr;
+    if (!context.profiles || dynamic_cast<const io::MosaicFile*>(&file)) return nullptr;   // a saved mosaic says it all
     if (const auto chosenName = context.choicesFor(file.path()).profile) {
         if (chosenName->empty()) return nullptr;   // none, by hand
         if (const Profile* chosen = context.profiles->find(*chosenName)) return chosen;

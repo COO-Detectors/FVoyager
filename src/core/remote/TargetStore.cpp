@@ -12,6 +12,7 @@
 #include "fv/core/Trim.h"
 #include "fv/core/World.h"
 #include "fv/core/io/FileCache.h"
+#include "fv/core/io/MosaicFile.h"
 #include "fv/core/io/FilePixels.h"
 #include "fv/core/io/ImageFile.h"
 #include "fv/core/io/Mosaic.h"
@@ -914,6 +915,16 @@ FileListing TargetStore::listFiles(const std::string& path) {
 std::string TargetStore::resolveFile(const std::string& path) const {
     const std::filesystem::path file = resolveInRoots(path);
     if (!std::filesystem::is_regular_file(file)) throw badRequest("not a file: " + path);
+    // A saved mosaic's own files have to be served as well.
+    if (io::MosaicDefinition::isDefinition(file.string())) {
+        io::MosaicDefinition mosaic;
+        try {
+            mosaic = io::MosaicDefinition::read(file.string());
+        } catch (const std::exception& e) {
+            throw badRequest(e.what());
+        }
+        for (const io::MosaicLayer& l : mosaic.layers) resolveInRoots(l.path);
+    }
     return file.string();
 }
 
@@ -1316,6 +1327,7 @@ std::optional<int> TargetStore::entryOf(const io::ImageFile& file, const std::op
 std::optional<int> TargetStore::entryToOpen(const io::ImageFile& file, const std::optional<int>& hdu,
                                             const std::string& name, bool together) {
     if (const std::optional<int> entry = entryOf(file, hdu, name)) return entry;
+    if (dynamic_cast<const io::MosaicFile*>(&file)) return std::nullopt;   // what it is for
     if (together && io::mosaicHdus(file).size() > 1) return std::nullopt;
     if (const int image = file.defaultImageHdu(); image >= 0) return image;
     if (const int table = file.firstTableHdu(); table >= 0) return table;

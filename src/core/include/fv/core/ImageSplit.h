@@ -66,6 +66,11 @@ struct SplitGrid {
 /// InvalidInput if it does not divide evenly.
 FV_CORE_EXPORT std::vector<SplitOutput> splitGrid(const SplitGrid& grid, std::size_t width, std::size_t height);
 
+/// The header of a cut output: outputHeader() and outputWorld() of the
+/// image's, plus OUTNAME, OUTBLOCK, OUTFLIPX, OUTFLIPY and OUTSRC (the
+/// image it was cut from, `source`).
+FV_CORE_EXPORT Metadata outputMetadata(const Metadata& header, const SplitOutput& output, const std::string& source);
+
 /// The output's pixels as an image of its own, in the order they were read:
 /// (0, 0) was read first. Of one plane, or all of them (a third dimension).
 /// The type stays the image's, except that

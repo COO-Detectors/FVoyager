@@ -146,6 +146,7 @@ part and returns the target's `FrameSettings`; `frame_settings()` reads them all
 t = v.open_file("/data/flat1.fits", name="raw")   # as File ▸ Open as Targets… does
 t = v.open_file("/data/flat1.fits", hdu="AMPE")   # one entry: index, EXTNAME or HDF5 path
 t = v.open_file("/data/dtu.fits", profile=False)  # as stored, without a profile
+t = v.open_file("/data/run.fvmosaic")             # a saved mosaic; v.save_mosaic(path) makes one of what is shown
 print(t.info())                              # which profile was used, and more
 hdus = v.list_hdus("/data/run.h5")           # its entries, in tree order
 hdr = v.read_header("/data/run.h5", hdu="/entry/data")

@@ -81,6 +81,10 @@ public:
     virtual void readRegion(int hdu, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w, std::size_t h,
                             std::size_t step, float* out);
 
+    /// Other files this one's images are read from (a saved mosaic's):
+    /// FileCache opens it again when one of them changes. None by default.
+    virtual std::vector<std::string> otherFiles() const;
+
     /// The entry to show by default: the first image with at least two
     /// non-empty axes, else the first with any image data. -1 if none.
     int defaultImageHdu() const;
@@ -104,8 +108,8 @@ protected:
 /// FITS (which also covers gzip- and tile-compressed FITS). Older MAT-files
 /// are refused with a message saying how to re-save them. Archon GUI .raw
 /// frames have no magic bytes: any file ending in .raw goes to that reader,
-/// which checks the size in its name against the file size. Throws the
-/// reader's error type.
+/// which checks the size in its name against the file size; .fvmosaic
+/// files are saved mosaics (MosaicFile.h). Throws the reader's error type.
 FV_CORE_EXPORT std::unique_ptr<ImageFile> openImageFile(const std::string& path);
 
 /// A file name with one entry picked in brackets, as ds9 and ginga take it:

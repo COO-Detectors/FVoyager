@@ -6,34 +6,19 @@
 #include <list>
 #include <system_error>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace fv::io {
 
 namespace fs = std::filesystem;
-
-struct FileCache::Entry {
-    std::recursive_mutex lock;          // one reader at a time
-    std::unique_ptr<ImageFile> file;    // guarded by `lock`
-    std::string path;
-    std::uintmax_t size = 0;
-    fs::file_time_type modified{};
-    std::size_t bytes = 0;
-};
-
-struct FileCache::Impl {
-    std::list<std::shared_ptr<Entry>> lru;   // most recent first
-    std::unordered_map<std::string, std::list<std::shared_ptr<Entry>>::iterator> byPath;
-    std::size_t maxFiles = 16;
-    std::size_t maxBytes = std::size_t(1) << 30;
-    std::size_t bytes = 0;
-    std::uint64_t hits = 0;
-};
 
 namespace {
 struct Stamp {
     std::uintmax_t size = 0;
     fs::file_time_type modified{};
     bool ok = false;
+    friend bool operator==(const Stamp&, const Stamp&) = default;
 };
 
 Stamp stampOf(const std::string& path) {
@@ -45,6 +30,30 @@ Stamp stampOf(const std::string& path) {
     return s;
 }
 } // namespace
+
+struct FileCache::Entry {
+    std::recursive_mutex lock;          // one reader at a time
+    std::unique_ptr<ImageFile> file;    // guarded by `lock`
+    std::string path;
+    std::uintmax_t size = 0;
+    fs::file_time_type modified{};
+    std::size_t bytes = 0;
+    /// ImageFile::otherFiles() as they were; with FileCache's own mutex held.
+    std::vector<std::pair<std::string, Stamp>> others;
+
+    bool othersChanged() const {
+        return std::any_of(others.begin(), others.end(), [](const auto& o) { return !(stampOf(o.first) == o.second); });
+    }
+};
+
+struct FileCache::Impl {
+    std::list<std::shared_ptr<Entry>> lru;   // most recent first
+    std::unordered_map<std::string, std::list<std::shared_ptr<Entry>>::iterator> byPath;
+    std::size_t maxFiles = 16;
+    std::size_t maxBytes = std::size_t(1) << 30;
+    std::size_t bytes = 0;
+    std::uint64_t hits = 0;
+};
 
 FileCache::Lease::Lease(Lease&& o) noexcept = default;
 FileCache::Lease& FileCache::Lease::operator=(Lease&& o) noexcept {
@@ -91,7 +100,7 @@ FileCache::Lease FileCache::open(const std::string& path) {
         if (it != impl_->byPath.end()) {
             entry = *it->second;
             impl_->lru.splice(impl_->lru.begin(), impl_->lru, it->second);   // most recent
-            if (stamp.ok && (entry->size != stamp.size || entry->modified != stamp.modified)) {
+            if ((stamp.ok && (entry->size != stamp.size || entry->modified != stamp.modified)) || entry->othersChanged()) {
                 // Changed on disk: a new entry; readers of the old one finish with it.
                 impl_->bytes -= entry->bytes;
                 impl_->lru.erase(impl_->byPath[path]);
@@ -127,8 +136,11 @@ FileCache::Lease FileCache::open(const std::string& path) {
             throw;
         }
         const std::size_t bytes = estimatedBytes(*entry->file);
+        std::vector<std::pair<std::string, Stamp>> others;
+        for (const std::string& other : entry->file->otherFiles()) others.emplace_back(other, stampOf(other));
         std::lock_guard<std::mutex> guard(mutex_);
         entry->bytes = bytes;
+        entry->others = std::move(others);
         if (impl_->byPath.count(path) && *impl_->byPath[path] == entry) impl_->bytes += bytes;
         trim();
     }

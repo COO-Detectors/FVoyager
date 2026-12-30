@@ -294,9 +294,19 @@ std::vector<MetadataRecord> outputWorld(const Metadata& header, const SplitOutpu
     return out;
 }
 
+Metadata outputMetadata(const Metadata& header, const SplitOutput& o, const std::string& source) {
+    Metadata m = outputHeader(header);
+    for (MetadataRecord& r : outputWorld(header, o)) m.append(std::move(r));
+    m.append({"OUTNAME", o.name, "detector output"});
+    m.append({"OUTBLOCK", o.section(), "the output's pixels in the image it was split from"});
+    m.append({"OUTFLIPX", o.flipX ? "T" : "F", "read from the right of its block"});
+    m.append({"OUTFLIPY", o.flipY ? "T" : "F", "read from the top of its block"});
+    m.append({"OUTSRC", source, "the image the output was split from"});
+    return m;
+}
+
 std::vector<Layer> splitLayer(const Layer& layer, const SplitGrid& grid, const std::string& prefix, bool readoutOrder) {
     if (!layer.document) throw InvalidInput("the image's pixels are not here");
-    const Metadata header = outputHeader(layer.metadata());
     std::vector<Layer> out;
     for (const SplitOutput& o : splitGrid(grid, layer.width(), layer.height())) {
         Layer piece;
@@ -317,13 +327,7 @@ std::vector<Layer> splitLayer(const Layer& layer, const SplitGrid& grid, const s
         piece.visible = layer.visible;
         piece.ignoredSections = layer.ignoredSections;
         piece.scan = grid.scan();
-        Metadata m = header;
-        for (MetadataRecord& r : outputWorld(layer.metadata(), o)) m.append(std::move(r));
-        m.append({"OUTNAME", o.name, "detector output"});
-        m.append({"OUTBLOCK", o.section(), "the output's pixels in the image it was split from"});
-        m.append({"OUTFLIPX", o.flipX ? "T" : "F", "read from the right of its block"});
-        m.append({"OUTFLIPY", o.flipY ? "T" : "F", "read from the top of its block"});
-        m.append({"OUTSRC", layer.document->displayName(), "the image the output was split from"});
+        Metadata m = outputMetadata(layer.metadata(), o, layer.document->displayName());
         Provenance from = layer.document->provenance();
         from.hduName = piece.name;
         piece.document = std::make_shared<ImageDocument>(cutOutput(*layer.document, o), std::move(m), std::move(from));

@@ -133,6 +133,11 @@ private:
                                  bool* asTarget = nullptr);
     /// File ▸ Add Files as Layers…: adds files to the shown file target's mosaic.
     void addFilesAsLayers();
+    /// File ▸ Save Mosaic…: writes how the shown file's layers are placed
+    /// (io::MosaicDefinition).
+    void saveMosaicAs();
+    /// The same to `path`. Throws if it cannot.
+    void saveMosaic(const QString& path);
     /// Adds these files to the shown file target's mosaic and shows it (in
     /// the background); false if no file target is shown.
     bool addFiles(const QStringList& paths);
@@ -655,6 +660,7 @@ private:
     bool hasRegionsToList() const;
     QAction* mosaicAction_ = nullptr;
     QAction* addFilesAction_ = nullptr;
+    QAction* saveMosaicAction_ = nullptr;
     QAction* exposureAction_ = nullptr;
     QAction* addToTargetsAction_ = nullptr;   // Image ▸ Duplicate Target
     /// Said in the status bar instead of the usual message when the next
