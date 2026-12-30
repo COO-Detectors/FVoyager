@@ -52,7 +52,9 @@ struct Hdu {
 /// first two of a line being the prescan.
 std::string writeFile(const char* name, const std::vector<Hdu>& hdus, const char* instrument = "TWOAMP") {
     const std::string path = (tempDir() / name).string();
-    io::FileCache::shared().forget(path);   // an earlier test's: Windows does not let an open file be replaced
+    // Windows does not let an open file be replaced, and earlier tests' may be
+    // held under another name of the folder: let go of all.
+    io::FileCache::shared().clear();
     fitsfile* f = nullptr;
     int status = 0;
     fits_create_file(&f, ("!" + path).c_str(), &status);
@@ -716,7 +718,7 @@ void testSavedFileChanges() {
     fitsfile* f = nullptr;   // another size, in a file the mosaic names
     int status = 0;
     long axes[2] = {9000, 3};
-    io::FileCache::shared().forget(image);   // as in writeFile(); `cache` still has the mosaic
+    io::FileCache::shared().clear();   // as in writeFile(); `cache` still has the mosaic
     fits_create_file(&f, ("!" + image).c_str(), &status);
     fits_create_img(f, LONG_IMG, 2, axes, &status);
     fits_close_file(f, &status);
