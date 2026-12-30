@@ -52,6 +52,7 @@ struct Hdu {
 /// first two of a line being the prescan.
 std::string writeFile(const char* name, const std::vector<Hdu>& hdus, const char* instrument = "TWOAMP") {
     const std::string path = (tempDir() / name).string();
+    io::FileCache::shared().forget(path);   // an earlier test's: Windows does not let an open file be replaced
     fitsfile* f = nullptr;
     int status = 0;
     fits_create_file(&f, ("!" + path).c_str(), &status);
@@ -705,7 +706,7 @@ void testSavedInParts() {
 }
 
 void testSavedFileChanges() {
-    writeFile("x_1.fits", {{"AMPA", 100}});
+    const std::string image = writeFile("x_1.fits", {{"AMPA", 100}});
     const std::string path = writeText("changes.fvmosaic", mosaicOf(R"({"file": "x_1.fits"})"));
     io::FileCache cache;
     FV_CHECK(cache.open(path)->hdus()[0].axes[0] == 6);
@@ -715,7 +716,8 @@ void testSavedFileChanges() {
     fitsfile* f = nullptr;   // another size, in a file the mosaic names
     int status = 0;
     long axes[2] = {9000, 3};
-    fits_create_file(&f, ("!" + (tempDir() / "x_1.fits").string()).c_str(), &status);
+    io::FileCache::shared().forget(image);   // as in writeFile(); `cache` still has the mosaic
+    fits_create_file(&f, ("!" + image).c_str(), &status);
     fits_create_img(f, LONG_IMG, 2, axes, &status);
     fits_close_file(f, &status);
     FV_CHECK(status == 0);
