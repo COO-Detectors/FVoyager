@@ -727,6 +727,15 @@ void MainWindow::loadPlugins() {
         saveMosaic(path);
         return fv::remote::PluginResult{};
     });
+    // Python: viewer.save_data(path, trim=...).
+    pluginHost_->addRemoteMethod(QStringLiteral("canvas"), QStringLiteral("save_data"), [this](const QJsonObject& params) {
+        const QString path = params.value(QLatin1String("path")).toString();
+        const QJsonValue trim = params.value(QLatin1String("trim"));
+        if (path.isEmpty()) throw fv::InvalidInput("'path' must name a file");
+        if (!trim.isUndefined() && !trim.isBool()) throw fv::InvalidInput("'trim' must be true or false");
+        const int images = saveImageData(path, trim.toBool(true));
+        return fv::remote::PluginResult{QJsonDocument(QJsonObject{{"images", images}}).toJson(QJsonDocument::Compact).toStdString(), {}};
+    });
     // Python: viewer.load_regions(...), viewer.save_regions(...).
     pluginHost_->addRemoteMethod(QStringLiteral("regions"), QStringLiteral("import_ds9"),
                                  [this](const QJsonObject& params) { return remoteImportRegions(params); });
@@ -887,6 +896,9 @@ void MainWindow::createMenus() {
     exportImage->setObjectName(QStringLiteral("file.exportImage"));
     exportImage->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_E));
     exportImage->setToolTip(tr("Save the image as shown (PNG, JPEG, TIFF, PDF…), drawn again at any size"));
+    QAction* exportData = exportMenu->addAction(tr("Image &Data…"), this, &MainWindow::saveImageDataAs);
+    exportData->setObjectName(QStringLiteral("file.exportData"));
+    exportData->setToolTip(tr("Save the pixel values of the visible images, with their headers, as FITS or HDF5"));
     QAction* copyImage = exportMenu->addAction(tr("&Copy Image"), this, [this] {
         if (auto image = ExportImageDialog::renderVisible(*imageView_->canvas(), this))
             QApplication::clipboard()->setImage(*image);

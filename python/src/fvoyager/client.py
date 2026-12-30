@@ -2509,6 +2509,20 @@ class Viewer:
         ending in .fvmosaic. An existing file is replaced."""
         self._call_plugin("mosaic", "save", {"path": str(path)})
 
+    def save_data(self, path: Union[str, Path], *, trim: bool = True, timeout: float = 600.0) -> int:
+        """Saves the pixel values of the visible images, with their headers,
+        as File ▸ Export ▸ Image Data… does, and returns how many images the
+        file holds. Its ending chooses the format: .fits (.fit, .fts) or .h5
+        (.hdf5). It is written by the viewer, on its computer; pass an
+        absolute path. An existing file is replaced, but never one that is
+        open in the viewer.
+
+        trim=False also saves the pixels trimmed off (overscan). Images on a
+        server cannot be saved. For the picture as shown, with its colours,
+        use export_image()."""
+        result, _ = self._call_plugin("canvas", "save_data", {"path": str(path), "trim": bool(trim)}, timeout=timeout)
+        return int(result["images"])
+
     def load_regions(self, path: Union[str, Path], *, replace: bool = False) -> int:
         """Adds the regions of a ds9 region file (.reg) to what the window
         shows, as add_regions() does, and returns how many were added. The

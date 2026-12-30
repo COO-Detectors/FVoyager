@@ -61,6 +61,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/io/FormatPlugins.h
   include/fv/core/io/Hdf5File.h
   include/fv/core/io/HeaderSections.h
+  include/fv/core/io/ImageWriter.h
   include/fv/core/io/Mosaic.h
   include/fv/core/io/MosaicFile.h
   include/fv/core/io/NpyFile.h
@@ -121,8 +122,10 @@ add_library(fvcore ${_fv_core_type}
   io/FitsFile.cpp
   io/FitsTable.cpp
   io/FormatPlugins.cpp
+  io/Hdf5Common.h
   io/Hdf5File.cpp
   io/HeaderSections.cpp
+  io/ImageWriter.cpp
   io/Mosaic.cpp
   io/MosaicFile.cpp
   io/NpyFile.cpp

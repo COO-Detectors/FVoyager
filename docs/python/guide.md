@@ -205,6 +205,11 @@ far enough, each pixel's value is written on it, also in exports.
 file is written on this machine, also over SSH. Without a path, `format` ("png", "jpg",
 "tiff", "webp", "pdf") gives the file's bytes.
 
+To save the pixel values instead, with their headers, use
+`v.save_data("/data/trimmed.fits")` (or `.h5`), as
+[File ▸ Export ▸ *Image Data…*](../manual/opening-data.md#saving-images) does. `trim=False` keeps
+the pixels trimmed off. This file is written by the viewer, on its computer.
+
 ## ROIs
 
 ```python

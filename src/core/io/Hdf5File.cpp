@@ -1,6 +1,8 @@
 #include "fv/core/io/Hdf5File.h"
 
+#include "../ParseNumber.h"
 #include "../Text.h"
+#include "Hdf5Common.h"
 #include "TableCommon.h"
 
 #include <hdf5.h>
@@ -15,6 +17,8 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
+#include <locale>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -28,106 +32,12 @@ namespace fv::io {
 namespace {
 
 using fv::detail::lower;
+using namespace io::detail;   // Hdf5Common.h
 
 constexpr std::array<unsigned char, 8> kSignature = {0x89, 'H', 'D', 'F', '\r', '\n', 0x1a, '\n'};
-constexpr hid_t kInvalid = -1;
 /// Attribute arrays longer than this are summarised, not printed.
 constexpr hssize_t kMaxAttributeValues = 4096;
 constexpr std::size_t kShownAttributeValues = 16;
-
-// --- HDF5 plumbing ------------------------------------------------------------
-
-/// The HDF5 library as distributions build it is not thread-safe (not even
-/// for different files), and files are now read on worker threads: every
-/// call into it holds this lock (taken by QuietErrors, which starts each
-/// entry point, and by Id when closing).
-std::recursive_mutex& hdf5Mutex() {
-    static std::recursive_mutex m;
-    return m;
-}
-
-/// Owns an HDF5 identifier and closes it on scope exit.
-class Id {
-public:
-    using Closer = herr_t (*)(hid_t);
-    Id() = default;
-    Id(hid_t id, Closer close) : id_(id), close_(close) {}
-    Id(Id&& other) noexcept : id_(std::exchange(other.id_, kInvalid)), close_(other.close_) {}
-    Id& operator=(Id&& other) noexcept {
-        if (this != &other) {
-            reset();
-            id_ = std::exchange(other.id_, kInvalid);
-            close_ = other.close_;
-        }
-        return *this;
-    }
-    Id(const Id&) = delete;
-    Id& operator=(const Id&) = delete;
-    ~Id() { reset(); }
-
-    hid_t get() const { return id_; }
-    bool valid() const { return id_ >= 0; }
-    void reset() {
-        if (id_ >= 0 && close_) {
-            const std::lock_guard<std::recursive_mutex> lock(hdf5Mutex());
-            close_(id_);
-        }
-        id_ = kInvalid;
-    }
-
-private:
-    hid_t id_ = kInvalid;
-    Closer close_ = nullptr;
-};
-
-/// Silences HDF5's automatic printing of error stacks while it lives (the
-/// errors become exception messages instead), restoring the previous handler.
-class QuietErrors {
-public:
-    QuietErrors() : lock_(hdf5Mutex()) {
-        H5Eget_auto2(H5E_DEFAULT, &func_, &data_);
-        H5Eset_auto2(H5E_DEFAULT, nullptr, nullptr);
-    }
-    ~QuietErrors() { H5Eset_auto2(H5E_DEFAULT, func_, data_); }
-    QuietErrors(const QuietErrors&) = delete;
-    QuietErrors& operator=(const QuietErrors&) = delete;
-
-private:
-    std::lock_guard<std::recursive_mutex> lock_;   // first: held until the handler is restored
-    H5E_auto2_t func_ = nullptr;
-    void* data_ = nullptr;
-};
-
-herr_t collectError(unsigned /*n*/, const H5E_error2_t* error, void* data) {
-    auto* lines = static_cast<std::vector<std::string>*>(data);
-    if (error && error->desc && *error->desc) {
-        std::string line = error->desc;
-        if (std::find(lines->begin(), lines->end(), line) == lines->end()) lines->push_back(std::move(line));
-    }
-    return 0;
-}
-
-/// Throws Hdf5Error: `context` plus the messages on HDF5's error stack.
-[[noreturn]] void fail(const std::string& context) {
-    std::vector<std::string> lines;
-    H5Ewalk2(H5E_DEFAULT, H5E_WALK_DOWNWARD, collectError, &lines);
-    H5Eclear2(H5E_DEFAULT);
-    std::string message = context;
-    for (const std::string& line : lines) message += "\n  " + line;
-    if (message.find("filter") != std::string::npos)
-        message += "\nThe data may use a compression filter (e.g. Blosc, LZ4, bitshuffle) that this HDF5 "
-                   "library lacks; install the filter plugin and set HDF5_PLUGIN_PATH to its folder.";
-    throw Hdf5Error(message);
-}
-
-Id checked(hid_t id, Id::Closer close, const std::string& context) {
-    if (id < 0) fail(context);
-    return Id(id, close);
-}
-
-void checked(herr_t status, const std::string& context) {
-    if (status < 0) fail(context);
-}
 
 std::string memberName(hid_t type, unsigned index) {
     char* name = H5Tget_member_name(type, index);
@@ -461,9 +371,24 @@ std::pair<std::string, std::string> attributeText(hid_t attr) {
             return {listText(values), description};
         }
     case H5T_FLOAT: {
+        // As few digits as give the same number back (WCS keywords need them all).
+        const bool single = H5Tget_size(type.get()) <= sizeof(float);
         std::vector<double> values(count);
         checked(H5Aread(attr, H5T_NATIVE_DOUBLE, values.data()), "reading attribute");
-        return {listText(values), description};
+        std::vector<std::string> texts;
+        for (double v : values) {
+            std::ostringstream out;
+            out.imbue(std::locale::classic());
+            for (int digits = 6; digits <= 17; ++digits) {
+                out.str({});
+                out << std::setprecision(digits) << v;
+                double back = 0.0;
+                if (!std::isfinite(v) || !fv::detail::parseDouble(out.str(), back)) break;
+                if (single ? static_cast<float>(back) == static_cast<float>(v) : back == v) break;
+            }
+            texts.push_back(out.str());
+        }
+        return {listText(texts), description};
     }
     case H5T_ENUM: {
         Id mem = checked(H5Tget_native_type(type.get(), H5T_DIR_ASCEND), H5Tclose, "reading enum type");
@@ -511,7 +436,9 @@ herr_t appendAttribute(hid_t location, const char* name, const H5A_info_t* /*inf
     try {
         Id attr = checked(H5Aopen(location, name, H5P_DEFAULT), H5Aclose, std::string("opening attribute ") + name);
         auto [value, description] = attributeText(attr.get());
-        scan->metadata->append({name, std::move(value), std::move(description)});
+        Id type = checked(H5Aget_type(attr.get()), H5Tclose, "reading attribute type");
+        const bool text = H5Tget_class(type.get()) == H5T_STRING;
+        scan->metadata->append({name, std::move(value), std::move(description), text});
     } catch (const Hdf5Error& e) {   // one unreadable attribute must not hide the rest
         scan->metadata->append({name, "(unreadable)", e.what()});
     } catch (...) {

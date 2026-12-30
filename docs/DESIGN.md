@@ -25,8 +25,8 @@ Status (2026-12-27), by milestone (§11):
   Exposure), corrects the values with the profile's expression, gives each
   layer its readout and saves the current settings as a profile; files on
   a server and Python's `profile=` get the same. The DEIMOS DTU science
-  CCDs are the first profile, tried on a real exposure. Left: the plugin
-  parts (instrument plugins wait until after 0.1).
+  CCDs are the first profile, tried on a real exposure. Left, after 0.1: the
+  plugin parts and instrument plugins.
 - **Under way:** milestone 7, large files. The file cache, loading in the
   background, mosaics that fill in as they are read, and partial
   reads in the viewer and on the server are written.
@@ -680,7 +680,7 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
    choice in the file's memory, defaults applied under per-file memory,
    *Save Current Settings as Profile…*. (Written.)
 4. Plugin parts: `PluginHost::profile`, CCD Regions and Archon reading
-   theirs. (Not written, except CCD Regions' readout: see "As written
+   theirs. (After 0.1, decided 2026-12-30. Not written, except CCD Regions' readout: see "As written
    (step 3)".)
 5. Several files: grouping from a profile, multi-selection in Open
    Mosaic…, *Add Files as Layers…* (above). (Written: see "As written
@@ -4176,8 +4176,8 @@ console (fvcore/fvui), a node editor, and instrument plugins (after 0.1).
    (`io::unreadableHeaderSections`). *(Profiles steps 1–3, 5 and 6
    written: the format, the library, placement and world coordinates, the
    window, several files at once, and files on a server with Python's
-   `profile=`. Left: the plugin parts (§3, step 4) and saving mosaic
-   definitions; instrument plugins (step 7) after 0.1.)*
+   `profile=`. Left, both after 0.1: the plugin parts (§3, step 4) and
+   instrument plugins (step 7).)*
 7. Tile pyramid for local files, a file cache, background loading and
    partial reads, so large mosaics (ZTF, DEIMOS at full resolution) stay
    interactive. *(Formerly "3c", then 6. The pyramid came with milestone
@@ -4218,10 +4218,11 @@ For 0.1 (each is described in §12 unless another section is named):
   outputs (by a grid or a profile: written, 2026-12-28; not yet tried on
   a real file); fits of y against x by a model or a formula (one series at a
   time; written, 2026-12-28);
-  what is left of instrument profiles: the plugin parts (§3, step 4),
-  *Open Whole Exposure* on a server, and saved mosaic definitions (written, 2026-12-30).
+  what is left of instrument profiles: *Open Whole Exposure* on a server, and
+  saved mosaic definitions (written, 2026-12-30).
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
-  and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
+  and file formats as plugins (written, 2026-12-30); writing FITS and HDF5
+  (images written, 2026-12-30); reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
@@ -4237,6 +4238,8 @@ After 0.1, in which release is not decided: the gain and photon
 transfer plugin (2026-12-28: for now better done by external batch tools,
 whose results can be plotted and fitted here as tables); instrument plugins
 (§3, step 7; 2026-12-29: a profile's expression meets the main need for now);
+the plugin parts of instrument profiles (§3, step 4; 2026-12-30: files and
+panels already remember their settings, so little is lost by waiting);
 histograms of a table column, with the same fits (§12; 2026-12-29); Image Math
 on histograms, cut lines and table columns (§12); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
@@ -5447,9 +5450,8 @@ Steps:
   ParaView instead).
 - Auto levels (§5): for a remote layer, an ROI or box uses its overview
   rather than the most detailed level already loaded.
-- Trimming: saving trimmed data.
-- Instrument profiles (§3; step 4 left, the plugin parts, and *Open Whole
-  Exposure* on a server; step 7, instrument plugins, after 0.1), and their open
+- Instrument profiles (§3; *Open Whole Exposure* on a server left; steps 4,
+  the plugin parts, and 7, instrument plugins, after 0.1), and their open
   questions: the DEIMOS DTU focus CCDs, display defaults, an editor,
   tilted detectors.
 - Several views in one window (§5, written): restoring the views between
@@ -5617,7 +5619,23 @@ Steps:
     library at all. That waits for the embedded interpreter (§9); until
     then a script with `viewer.show()` does it.
 
-  - *Writing (to be left possible, 2026-12-26; not wanted yet):* a format
+  - *Writing images, as written (2026-12-30):* `io/ImageWriter.h`, for
+    FITS and HDF5. `imagesToWrite(frame)` lists the visible layers, each with
+    its header and a function that gives its pixels, so that they are read
+    and written one at a time; `writeImages(path, …)` picks the format by the
+    ending, writes to a file beside the target and renames it.
+    - Pixels keep the file's orientation and their own type. `BSCALE` and
+      `BZERO` are not kept: the values written are the scaled ones.
+    - A trimmed layer's header goes through `outputHeader()` and
+      `outputWorld()`, as a split output's; `DETSEC` stays if the crop is
+      the `DATASEC`. A file's primary header is carried over.
+    - `MetadataRecord::text` tells '0042' from 42, so that text stays text.
+    - File ▸ Export ▸ *Image Data…* (`MainWindow::saveImageData`, on a thread of
+      its own) and `viewer.save_data()`.
+    - Left: tables, curves and spectra (with the export dialog);
+      compression; images on a server; images above the limit for whole
+      reads; writers from format plugins, as sketched next.
+  - *Writing (to be left possible, 2026-12-26; images written since):* a format
     may also write, so that histograms, cut lines, tables, spectra and
     images made here (Image Math, overscan, trimming, processors) can be
     saved as FITS or HDF5. Data can only be saved as CSV now, by the

@@ -740,6 +740,19 @@ def test_save_mosaic(viewer, monkeypatch):
     assert sent == [("mosaic", "save", {"path": str(Path("/data/run.fvmosaic"))})]
 
 
+def test_save_data(viewer, monkeypatch):
+    sent = []
+    reply = ({"images": 2}, {})
+    monkeypatch.setattr(viewer, "_call_plugin", lambda *args, **kwargs: sent.append((args, kwargs)) or reply)
+    path = str(Path("/data/run.fits"))
+    assert viewer.save_data(Path(path)) == 2
+    assert viewer.save_data(path, trim=False, timeout=5) == 2
+    assert sent == [
+        (("canvas", "save_data", {"path": path, "trim": True}), {"timeout": 600.0}),
+        (("canvas", "save_data", {"path": path, "trim": False}), {"timeout": 5}),
+    ]
+
+
 def test_fft(viewer):
     s = viewer.fft(source="histogram")
     assert isinstance(s, fv.Spectrum)

@@ -18,6 +18,7 @@
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/FilePixels.h"
 #include "fv/core/io/HeaderSections.h"
+#include "fv/core/io/ImageWriter.h"
 #include "fv/core/io/Mosaic.h"
 #include "fv/core/io/MosaicFile.h"
 #include "fv/ui/HduList.h"
@@ -29,23 +30,31 @@
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QCheckBox>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDockWidget>
+#include <QEventLoop>
 #include <QFile>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QMenu>
 #include <QLabel>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QScopeGuard>
+#include <QSettings>
 #include <QStatusBar>
+#include <QThread>
 #include <QUrl>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <exception>
+#include <memory>
 #include <mutex>
 #include <filesystem>
 #include <system_error>
@@ -1043,6 +1052,79 @@ void MainWindow::saveMosaicAs() {
                                 static_cast<int>(imageView_->frame().layers().size()))
                                  .arg(QDir::toNativeSeparators(path)),
                              8000);
+}
+
+int MainWindow::saveImageData(const QString& path, bool shownOnly) {
+    if (savingData_) throw fv::InvalidInput("images are already being saved");
+    for (const remote::Target& t : remote_->store().all())
+        for (const QString& open : mosaicPaths(t))
+            if (samePath(open, path))
+                throw fv::InvalidInput(QFile::encodeName(path).toStdString() + " is open here; choose another name");
+    const io::ImageFileContent content = io::imagesToWrite(imageView_->frame(), {.shownOnly = shownOnly});
+    savingData_ = true;
+    const auto done = qScopeGuard([this] { savingData_ = false; });
+
+    QProgressDialog progress(tr("Saving %1…").arg(QFileInfo(path).fileName()), QString(), 0, 0, this);
+    progress.setWindowTitle(tr("Save image data"));
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(500);
+    progress.setValue(0);
+    std::exception_ptr error;
+    const std::string narrow = QFile::encodeName(path).toStdString();
+    const std::unique_ptr<QThread> writer(QThread::create([&] {
+        try {
+            io::writeImages(narrow, content);
+        } catch (...) {
+            error = std::current_exception();
+        }
+    }));
+    QEventLoop loop;
+    connect(writer.get(), &QThread::finished, &loop, &QEventLoop::quit);
+    writer->start();
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+    writer->wait();
+    if (error) std::rethrow_exception(error);
+    return static_cast<int>(content.images.size());
+}
+
+void MainWindow::saveImageDataAs() {
+    const auto& layers = imageView_->frame().layers();
+    const auto shown = std::find_if(layers.begin(), layers.end(), [](const fv::Layer& l) { return l.visible; });
+    const bool trimmed = std::any_of(layers.begin(), layers.end(), [](const fv::Layer& l) {
+        const PixelRect r = l.shownPixels();
+        return l.visible && l.hasPixels() &&
+               (r.width() != static_cast<long long>(l.width()) || r.height() != static_cast<long long>(l.height()));
+    });
+    const QString fits = tr("FITS (*.fits *.fit *.fts)"), hdf5 = tr("HDF5 (*.h5 *.hdf5)");
+    QFileDialog dialog(this, tr("Save image data"), lastDirectory_, fits + QStringLiteral(";;") + hdf5);
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix(QStringLiteral("fits"));
+    connect(&dialog, &QFileDialog::filterSelected, &dialog, [&](const QString& filter) {
+        dialog.setDefaultSuffix(filter == hdf5 ? QStringLiteral("h5") : QStringLiteral("fits"));
+    });
+    if (shown != layers.end() && !shown->source.path.empty())
+        dialog.selectFile(QFileInfo(QString::fromStdString(io::fileStem(shown->source.path))).fileName() +
+                          QStringLiteral("_saved.fits"));
+    QCheckBox* trimBox = nullptr;
+    if (trimmed) {   // the desktop's own dialogs take no extra widgets, so this is Qt's
+        dialog.setOption(QFileDialog::DontUseNativeDialog);
+        trimBox = new QCheckBox(tr("Only the pixels shown, without those trimmed off"), &dialog);
+        trimBox->setChecked(QSettings().value(QStringLiteral("export/dataShownOnly"), true).toBool());
+        if (auto* grid = qobject_cast<QGridLayout*>(dialog.layout()))
+            grid->addWidget(trimBox, grid->rowCount(), 0, 1, grid->columnCount());
+        else if (dialog.layout())
+            dialog.layout()->addWidget(trimBox);
+    }
+    if (dialog.exec() != QDialog::Accepted) return;
+    lastDirectory_ = dialog.directory().absolutePath();
+    if (trimBox) QSettings().setValue(QStringLiteral("export/dataShownOnly"), trimBox->isChecked());
+    const QString path = dialog.selectedFiles().front();
+    try {
+        const int images = saveImageData(path, !trimBox || trimBox->isChecked());
+        statusBar()->showMessage(tr("Saved %n image(s) to %1", "", images).arg(QDir::toNativeSeparators(path)), 8000);
+    } catch (const std::exception& e) {
+        QMessageBox::warning(this, tr("Save image data"), QString::fromLocal8Bit(e.what()));
+    }
 }
 
 std::optional<fv::Metadata> MainWindow::cachedPrimaryHeader(const std::filesystem::path& path) {
