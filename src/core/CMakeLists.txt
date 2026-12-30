@@ -137,13 +137,16 @@ generate_export_header(fvcore
 target_include_directories(fvcore PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<BUILD_INTERFACE:${FV_CORE_GENERATED_INCLUDE}>"
-  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/fvoyager>")
+target_compile_features(fvcore PUBLIC cxx_std_20)
 
 # fvcore must never depend on Qt Widgets (headless graph execution, API server).
 target_link_libraries(fvcore
   PUBLIC
     Qt6::Core
-    fv::diplib
+    # Installed (cmake/FVSdk.cmake), DIPlib by its own name.
+    "$<BUILD_INTERFACE:fv::diplib>"
+    "$<INSTALL_INTERFACE:DIPlib::DIP>"
   PRIVATE
     fv::warnings
     fv::proto
@@ -177,9 +180,10 @@ if(NOT FV_APP_BUNDLE)
 endif()
 
 if(NOT FV_CORE_STATIC)
-  install(TARGETS fvcore
+  install(TARGETS fvcore EXPORT FVoyagerTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Development EXCLUDE_FROM_ALL)   # Windows' import library
 else()
   # Static: FV_CORE_EXPORT must expand to nothing, in fvcore and its users;
   # nothing to install, the server holds it all.

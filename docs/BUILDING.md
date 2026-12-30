@@ -604,6 +604,20 @@ workflow builds it in CI and keeps the `.flatpak` bundle as an artifact:
 `flatpak install --user FVoyager.flatpak` installs it. The job
 installs the bundle too, and checks that the programs run and every plugin loads.
 
+## The plugin SDK
+
+For plugins built outside this tree, the headers and a CMake package are
+installed as a component of their own, after a plain install:
+
+```bash
+cmake --install build/linux-release --prefix <prefix> --component Development
+```
+
+No package contains it. [Writing a plugin](developer/plugins.md) has the rest.
+The test `sdk.plugin` installs both parts in the build folder and builds
+`examples/plugin` against them; it is not there on macOS when the
+viewer is built as an application bundle, the default.
+
 ## Crash reports
 
 The released packages can send crash reports to [sentry.io](https://sentry.io)

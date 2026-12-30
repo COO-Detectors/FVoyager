@@ -113,6 +113,9 @@ if(FV_BUILD_VIEWER)
     add_subdirectory(plugins)
   endif()
 
+  # What plugins built elsewhere need: headers and a CMake package.
+  include(FVSdk)
+
   # Windows: copy Qt and the other DLLs next to fvoyager.exe (after the app and plugin targets exist).
   include(FVDeployQt)
 endif()

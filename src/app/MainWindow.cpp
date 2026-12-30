@@ -713,8 +713,10 @@ void MainWindow::showPlugins() {
     }
     QStringList dirs;
     for (const QString& d : ui::PluginManager::defaultSearchPaths()) dirs << QDir::toNativeSeparators(d).toHtmlEscaped();
-    text += tr("<p><small>Searched: %1. Set FV_PLUGIN_PATH to add directories.</small></p>")
-                .arg(dirs.isEmpty() ? tr("(no plugin directory found)") : dirs.join(QStringLiteral(", ")));
+    // Filled in together: a folder's name may hold a "%1".
+    text += tr("<p><small>Searched: %1.<br>Your own plugins go in %2, or in directories named in FV_PLUGIN_PATH.</small></p>")
+                .arg(dirs.isEmpty() ? tr("(no plugin directory found)") : dirs.join(QStringLiteral(", ")),
+                     QDir::toNativeSeparators(ui::PluginManager::userDirectory()).toHtmlEscaped());
     QMessageBox box(QMessageBox::Information, tr("Plugins"), text, QMessageBox::Ok, this);
     box.setTextFormat(Qt::RichText);
     box.exec();

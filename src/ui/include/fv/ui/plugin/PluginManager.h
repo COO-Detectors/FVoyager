@@ -35,9 +35,14 @@ public:
     PluginManager& operator=(const PluginManager&) = delete;
 
     /// Where plugins are looked for, in order: $FV_PLUGIN_PATH (':' or ';'
-    /// separated), then next to the application (build tree and install
-    /// layouts). Directories that do not exist are left out.
+    /// separated), the user's own folder, then next to the application (build
+    /// tree and install layouts). Directories that do not exist are left out.
     static QStringList defaultSearchPaths();
+
+    /// The user's own plugins, for an FVoyager they cannot write to: beside
+    /// their profiles and colour maps, "FVoyager/FVoyager/plugins" in
+    /// QStandardPaths' data folder. It need not exist.
+    static QString userDirectory();
 
     /// The folder of the real executable, with symlinks followed: started
     /// through a link (e.g. ~/.local/bin/fvoyager into a build tree),

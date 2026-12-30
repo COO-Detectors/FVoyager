@@ -1,7 +1,7 @@
 #pragma once
 // Table plugin: shows tables of the file shown (FITS ASCII and binary table
 // HDUs, HDF5 compound and string datasets) when they are picked in the HDU
-// list, paging through them a block of rows at a time. Columns can be
+// list, and tables other plugins offer (PluginHost::addTable()), paging through them a block of rows at a time. Columns can be
 // filtered by name, cells copied, the table exported as CSV, a numeric
 // column sent to the FFT panel, columns plotted, and any table read from Python
 // (viewer.table()).
@@ -21,6 +21,7 @@
 #include <optional>
 #include <utility>
 
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QSpinBox;
@@ -47,6 +48,10 @@ public:
 
     /// Shows entry `entry` of the host's file if it is a table; true if shown.
     bool showEntry(int entry);
+    /// Shows the table a plugin offers under `id`; true if there is one.
+    bool showOffered(const QString& id);
+    /// Another file is shown, or none: what is shown of the last one goes.
+    void fileChanged();
     void clear();
 
     /// The column the FFT gets.
@@ -57,13 +62,27 @@ public:
     fv::Series columnSeries(const PlotColumns& columns) const;
 
     // Remote API (viewer.table(), viewer.table_info()).
-    QJsonObject infoJson(const std::shared_ptr<fv::TableReader>& reader, int entry) const;
-    /// The reader for `params` ("entry": index or name in the file;
-    /// none: the table shown). Throws RemoteError.
-    std::pair<std::shared_ptr<fv::TableReader>, int> resolve(const QJsonObject& params) const;
+    struct Source {
+        std::shared_ptr<fv::TableReader> reader;
+        int entry = -1;     ///< in the file shown; -1: a plugin's table
+        QString offered;    ///< its id; empty: a table of the file
+    };
+    QJsonObject infoJson(const Source& source) const;
+    /// The table `params` ask for ("entry": index or name in the file;
+    /// "source": id of a plugin's table; neither: the table shown). Throws
+    /// RemoteError.
+    Source resolve(const QJsonObject& params) const;
+    /// The tables plugins offer.
+    QJsonObject listJson() const;
     fv::remote::PluginResult get(const QJsonObject& params) const;
 
 private:
+    /// Shows `reader`, of the file or a plugin as offered_ says.
+    void showReader(std::shared_ptr<fv::TableReader> reader);
+    void showNothing();
+    void pickSource(int index);
+    void updateSources();
+    void offeredChanged(const QString& id);
     void applyFilter();
     void goToRow();
     void copySelection();
@@ -79,6 +98,7 @@ private:
     fv::ui::PluginHost& host_;
     TableModel* model_ = nullptr;
     QTableView* view_ = nullptr;
+    QComboBox* sources_ = nullptr;   // the file's table and the plugins'; hidden without any of theirs
     QLabel* title_ = nullptr;
     QLineEdit* filter_ = nullptr;
     QSpinBox* goTo_ = nullptr;
@@ -86,7 +106,8 @@ private:
     QToolButton* exportButton_ = nullptr;
     QToolButton* plotButton_ = nullptr;
     QLabel* info_ = nullptr;
-    int entry_ = -1;   // of the table shown, in the file
+    int entry_ = -1;     // of the file's table: shown, or shown last before a plugin's
+    QString offered_;    // id of the plugin's table shown; empty: the file's
     std::optional<std::size_t> seriesColumn_;   // the current cell's; nullopt if it is not numeric
 };
 

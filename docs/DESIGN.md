@@ -26,11 +26,11 @@ Status (2026-12-27), by milestone (§11):
   layer its readout and saves the current settings as a profile; files on
   a server and Python's `profile=` get the same. The DEIMOS DTU science
   CCDs are the first profile, tried on a real exposure. Left: the plugin
-  parts and instrument plugins.
+  parts (instrument plugins wait until after 0.1).
 - **Under way:** milestone 7, large files. The file cache, loading in the
   background, mosaics that fill in as they are read, and partial
   reads in the viewer are written; partial reads on the server are next.
-- **Not started, planned for 2.0** ("Release plan" in §11): the embedded
+- **Not started, planned for the next big release** ("Release plan" in §11): the embedded
   Python console (8) and the processing graph (11).
 
 Written beside the milestones:
@@ -658,7 +658,9 @@ library is `fv::ProfileLibrary` in fvcore (toml++ and Qt Core, no GUI), so
    core.file_load); (b) the server, what it sends back, Image ▸ Profile
    and Python. (Written: see "As written (step 6)".)
 7. Instrument plugins registering layout providers, section syntaxes,
-   groupers and profiles. (Not started.)
+   groupers and profiles. (Not started; after 0.1, decided 2026-12-29: the
+   main need for them now, correcting values, is met by a profile's
+   expression.)
 
 As written (step 6):
 - `OpenFileRequest` carries the viewer's library as TOML texts
@@ -2177,8 +2179,10 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     version thus runs moc for, and links, every plugin again.
   - *Not covered:* the compiler and its options. Qt itself refuses a plugin
     built with a newer Qt, and on Windows debug against release.
-- **Search path:** `$FV_PLUGIN_PATH` (':'-separated; ';' on Windows), then
-  relative to the executable: the build tree's `../lib/fvoyager/plugins`,
+- **Search path:** `$FV_PLUGIN_PATH` (':'-separated; ';' on Windows), then the
+  user's own folder (2026-12-29; `PluginManager::userDirectory()`, beside
+  their profiles and colour maps, for shared installs), then relative to the
+  executable: the build tree's `../lib/fvoyager/plugins`,
   then the install's `<LIBDIR>/fvoyager/plugins`, `plugins` on Windows.
   The install-relative paths (plugins, profiles, and the RPATHs of the
   executables and plugins) are worked out at configure time from
@@ -2235,6 +2239,17 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
   gives the same memory as a `dip::Image`. What needs equal steps asks with
   `equalStep()` or `equalSamples()`: the FFT panel refuses a series without
   them.
+- **Tables** (2026-12-29): `addTable(id, section, table)` offers an
+  `fv::TableReader`, normally an `fv::MemoryTable`, to the Table panel (which
+  plots and exports it) and to Python (`viewer.table(source=id)`,
+  `viewer.tables()`). Apart from series, since whoever gets a series must know
+  which values are x, y and errors, and a table may be too large to pass
+  whole. The table itself is given, not a function that makes it: nothing is
+  copied, and a plugin with new rows offers another table under the same id,
+  which the panel shows at the cell the user was at. A plugin's table stays
+  when the file changes; the plugin removes it if it no longer applies.
+  `showTable(id)` opens the panel with one. Not there yet: rows and regions
+  that select each other (§12).
 - **Canvas tools** (`fv::ui::CanvasTool`): mouse/key handlers and an overlay
   `draw` in frame coordinates. At most one tool is *active* (it gets
   presses on empty canvas; activating it ends the ROI tool and vice versa).
@@ -3046,8 +3061,35 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
       (`SourceRef`); the window's look is captured once
       (`captureShownLook`) and only the last one is shown.
 - On Windows plugins must be built with the same compiler, Qt and DIPlib as
-  the application. The SDK is not yet exported as a CMake package for
-  out-of-tree plugins (see §12).
+  the application.
+- **The SDK as a CMake package** (written 2026-12-29; `cmake/FVSdk.cmake`):
+  `find_package(FVoyager)` gives plugins built elsewhere `fv::ui`, `fv::core`
+  and `fv_add_plugin()`, as in this tree. `examples/plugin` is a small one to
+  start from.
+  - *A component of its own,* `Development`, left out of a plain install: the
+    packages are made from one, and their users have no need of headers. The
+    macOS bundle has no SDK, since files added to it would break its
+    signature; there, `FV_MACOS_BUNDLE=OFF`.
+  - *One helper:* `fv_add_plugin()` and `fv_stamp_plugin()` are in
+    `cmake/FVoyagerPlugin.cmake`, which this tree includes and the package
+    installs, so both build and stamp plugins the same way. The package's
+    config holds the interface and the version to stamp.
+  - *Checked when configuring:* another DIPlib or Qwt version than the
+    viewer was built with is refused, as the stamp only repeats what the
+    package says and such a plugin would load, and might crash. Another
+    compiler gives a warning.
+  - *Every public header is installed* but `ConfigCli.h`, which needs CLI11.
+    So plugins can use `CanvasView` and `ImageView`, which `PluginHost` hands
+    out, but these stay outside the promised surface
+    (`tools/plugin_surface.h`): they follow what the canvas needs.
+  - *Tested* by `sdk.plugin`: installs the build, builds the example and
+    `tools/plugin_surface.h` against that alone, and has the installed viewer
+    load the example, from `$FV_PLUGIN_PATH` and from its plugins' folder.
+  - *For one user:* `-DFV_PLUGIN_FOR_USER=ON` installs a plugin in the user's
+    own folder.
+  - *Open:* an SDK for the packages, which need the same Qt, Qwt and DIPlib as
+    they carry; one folder per interface, for a home folder shared by
+    computers with different FVoyagers.
 - **Compatibility** (asked for 2026-12-26). From 1.0 on, the source of a
   plugin written for one version compiles with every later one of the same
   major version: the API grows, but nothing in it is removed or changed. This
@@ -3065,9 +3107,6 @@ SDK). Plugins are shared libraries (CMake `MODULE`) loaded at start-up with
     field changes a size they were compiled with.
   - Until then the loader refuses a plugin built against another interface
     ("Built for this viewer", above).
-  - *Open:* external plugins need the headers and a CMake package installed.
-    `CanvasView` and `ImageView`, which `PluginHost` hands out, are not in the
-    surface; decide that when the package is made.
 
 ## 8. Remote API
 
@@ -4047,10 +4086,11 @@ src/server/           fvoyager-server (headless, fvcore only)
 plugins/              cutline, histogram, fft, table, plot, overscan, spacenav, ccdregions, split, archon
 profiles/             shipped instrument profiles (TOML)
 python/src/fvoyager/  Python client package (tests, tools, examples beside it)
+examples/plugin/      a plugin built outside the tree, with the installed SDK
 tests/                ctest tests, fvoyager-test-server
 ```
 Planned and not there yet: the processing graph and the embedded Python
-console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
+console (fvcore/fvui), a node editor, and instrument plugins (after 0.1).
 
 ## 11. Milestones
 
@@ -4097,16 +4137,16 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    (`io::unreadableHeaderSections`). *(Profiles steps 1–3, 5 and 6
    written: the format, the library, placement and world coordinates, the
    window, several files at once, and files on a server with Python's
-   `profile=`. Left: the plugin parts, instrument plugins (§3, steps 4
-   and 7), and saving mosaic definitions.)*
+   `profile=`. Left: the plugin parts (§3, step 4) and saving mosaic
+   definitions; instrument plugins (step 7) after 0.1.)*
 7. Tile pyramid for local files, a file cache, background loading and
    partial reads, so large mosaics (ZTF, DEIMOS at full resolution) stay
    interactive. *(Formerly "3c", then 6. The pyramid came with milestone
    5. The file cache, loading off the GUI thread, mosaics that fill
    in and partial reads in the viewer are written; partial reads on the
    server are left. See "Milestone 7" below.)*
-8. Embedded Python console + PyDIP. *(The first big feature of 2.0, not in
-   1.0: see "Release plan" below.)*
+8. Embedded Python console + PyDIP. *(The first big feature after 0.1:
+   see "Release plan" below.)*
 9. HDF5 loader and dataset browser. *(Mostly written: the loader, with
    MATLAB v7.3 MAT-files; the HDU list shows the file as a tree, groups
    with their attributes, and tables open in the Table plugin. Large
@@ -4116,46 +4156,48 @@ console (fvcore/fvui), a node editor, and instrument plugins (milestone 6).
    FFT, Table, Overscan, SpaceNavigator, CCD Regions, Archon and Split Image plugins; see §7. Instrument,
    layout and processor plugin kinds follow with milestones 6 and 11.)*
 11. Processing graph core + executor; node editor UI. Overscan
-   subtraction becomes a node here. *(Planned for 2.0: see
+   subtraction becomes a node here. *(Planned after 0.1: see
    "Release plan" below.)*
 
 ### Release plan
 
-Decided 2026-12-27. **1.0 has the major features listed for it below; the
-rest wait, so that it can come sooner. The embedded Python console is the
-first big feature of 2.0.**
+Decided 2026-12-27. **The first release, 0.1, has the major features listed
+for it below; the rest wait, so that it can come sooner. The embedded Python
+console is the first big feature after it.** (Until 2026-12-29 this release
+was called 1.0, and the big one after it 2.0.) The promise of compatibility
+within a major version still starts with 1.0 (§12), so 0.1 makes none.
 
-No major feature that is not listed for 1.0 is started before it is complete:
+No major feature that is not listed for 0.1 is started before it is complete:
 a new wish is noted in §12 for later. Small changes to the interface, code
 clean-up, bug fixes and packaging do not count, and can be made at any time.
 
-For 1.0 (each is described in §12 unless another section is named):
+For 0.1 (each is described in §12 unless another section is named):
 
 - *Detector work:* *Fit All* with a histogram per layer, and *Same Bins*
   (written, 2026-12-28); several named fits on one
   histogram (written, 2026-12-28); splitting an image into its
   outputs (by a grid or a profile: written, 2026-12-28; not yet tried on
   a real file); fits of y against x by a model or a formula (one series at a
-  time; written, 2026-12-28); histograms of a table column, with the same
-  fits (added 2026-12-29);
-  what is left of instrument profiles: the plugin parts and instrument
-  plugins (§3, steps 4 and 7), *Open Whole Exposure* on a server, and saved
-  mosaic definitions.
+  time; written, 2026-12-28);
+  what is left of instrument profiles: the plugin parts (§3, step 4),
+  *Open Whole Exposure* on a server, and saved mosaic definitions.
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
   and file formats as plugins, and writing FITS and HDF5; reading Zarr, from
   disk and over HTTP, and Tiled on top of it (below); SAMP.
 - *Viewer:* exporting data from every panel through one dialog; editing
   keyboard shortcuts; the overview panel; image moments; the interface in
   other languages (i18n).
-- *For others to build on:* the plugin SDK as a CMake package, with a way for
-  a plugin to hand over a table (added 2026-12-29); CURVE for
-  direct remote connections (§8); the compatibility checks within a major
-  version, which start with 1.0.
+- *For others to build on:* the plugin SDK as a CMake package (§7; written,
+  2026-12-29), and a way for a plugin to hand over a table (§7; added and written
+  2026-12-29);
+  CURVE for direct remote connections (§8).
 
-After 1.0, in a 1.x release or 2.0 (not decided): the gain and photon
+After 0.1, in which release is not decided: the gain and photon
 transfer plugin (2026-12-28: for now better done by external batch tools,
-whose results can be plotted and fitted here as tables); Image Math on
-histograms, cut lines and table columns (§12); radial cut lines;
+whose results can be plotted and fitted here as tables); instrument plugins
+(§3, step 7; 2026-12-29: a profile's expression meets the main need for now);
+histograms of a table column, with the same fits (§12; 2026-12-29); Image Math
+on histograms, cut lines and table columns (§12); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
 and S3, xrootd and the Keck Observatory Archive; and an MCP server, so that
@@ -4175,7 +4217,7 @@ block reads go behind the same `RemotePixels`. A Zarr array has no overviews
 unless it is stored as a multiscale (OME-Zarr) one, so zoomed-out views of
 a large one need thought.
 
-For 2.0: first the console with PyDIP (milestone 8, §9), and plugins written
+For the next big release: first the console with PyDIP (milestone 8, §9), and plugins written
 in Python, which need it; then the processing graph and its node editor
 (milestone 11, §6), nodes written in Python, and overscan and Image Math as
 nodes. Also `fvoyager-server` offering its targets as Zarr (§12), which is
@@ -4720,7 +4762,7 @@ Steps:
     new build and the new ones against theirs, running the client tests of
     the older side.
 - **The interface in other languages (i18n)** (asked for 2026-12-27; for
-  1.0, not designed yet). Where things stand: the text of the viewer, its
+  0.1, not designed yet). Where things stand: the text of the viewer, its
   widgets and the plugins is already marked for translation with Qt's
   `tr()` (about 1,600 places), but nothing loads a translation and the build
   makes no translation files, so it is always in English. What it needs:
@@ -4786,7 +4828,7 @@ Steps:
     protocol carries skewness and kurtosis as `optional` fields (NaN from
     older servers); `madStd` is derived from `mad` on the client. Python:
     `RoiStats.mad` stays unscaled, with `mad_std`, `skew`, `kurtosis`.
-  - **A gain plugin (photon transfer, roughly; after 1.0):** needs several files
+  - **A gain plugin (photon transfer, roughly; after 0.1):** needs several files
     open at once (§8, Files as targets, done) and is simpler with
     Image Math (§7) for the differences. Pick an area (an ROI) on
     two flats of the same level and two biases; gain K = (mean₁ + mean₂ −
@@ -4836,13 +4878,11 @@ Steps:
       row in the Plot panel gives the charge transfer inefficiency; choosing
       single-pixel events only gives the narrowest peaks. Rows and marks on
       the image should select each other.
-    - *Needed from the viewer first (both for 1.0, decided 2026-12-29):*
-      - A plugin can hand over images and series but not a table.
-        `fv::TableReader` can be implemented over memory, so what is missing
-        is a way to give one to the Table panel, to the exports and to
-        Python. To be designed with the SDK package.
-      - The Histogram panel takes only images and ROIs. It and its fits
-        should take a numeric table column too, from a file or a plugin.
+    - *Needed from the viewer:*
+      - A way to hand over a table: written (`PluginHost::addTable()`, §7).
+      - Later, after 0.1: the Histogram panel takes only images and ROIs. It
+        and its fits should take a numeric table column too, from a file or a
+        plugin. Until then the charge can be binned and fitted in Python.
     - *DIPlib's limits:* its median filter takes no mask, so blank pixels
       need filling first, and the median of good pixels only needs code of
       its own.
@@ -5152,9 +5192,9 @@ Steps:
     Python would get the same: showing arrays as plots, and reading back
     what is plotted; also choosing the targets a cut line or histogram is
     measured on. The gain plugin (above), with one photon transfer
-    curve per amplifier, comes after 1.0.
+    curve per amplifier, comes after 0.1.
   - **Fitting y against x (design agreed 2026-12-28; written; the
-    photon transfer models come with the gain plugin, after 1.0).** A
+    photon transfer models come with the gain plugin, after 0.1).** A
     general fitter in the core that knows nothing of detectors, for any
     series: table columns, cut lines, overscan profiles, photon transfer
     curves.
@@ -5220,7 +5260,7 @@ Steps:
       value with its error is written.
     - A curve marked `alone` (a fit) is not in a plot's exported text, nor
       picked by the mouse.
-  - **Image Math on 1-D data (asked for 2026-12-28; after 1.0; not
+  - **Image Math on 1-D data (asked for 2026-12-28; after 0.1; not
     designed).** Image Math (§7) takes only images, numbers, header values
     and statistics. Histograms, cut lines and table columns should be
     operands too, and so any `fv::Series`: overscan profiles and curves in
@@ -5275,8 +5315,8 @@ Steps:
     condition holds). Builds on several views in one window and the
     layer list; rendering would move toward the GPU (OpenGL or QRhi) for
     speed. Exporting the composite follows the rendered-image export.
-- Plugins: export the SDK as a CMake package (`find_package(FVoyager)`) for
-  out-of-tree plugins; cut-line drawing/editing from Python. (Saving
+- Plugins: cut-line drawing/editing from
+  Python. (Saving
   plugin settings between runs: designed in §5, Settings and memory
   between runs.)
 - Image Math (§7, written): fetching whole frames of a server's targets to
@@ -5292,8 +5332,8 @@ Steps:
 - Auto levels (§5): for a remote layer, an ROI or box uses its overview
   rather than the most detailed level already loaded.
 - Trimming: saving trimmed data.
-- Instrument profiles (§3; steps 4 and 7 left: the plugin parts and
-  instrument plugins; *Open Whole Exposure* on a server), and their open
+- Instrument profiles (§3; step 4 left, the plugin parts, and *Open Whole
+  Exposure* on a server; step 7, instrument plugins, after 0.1), and their open
   questions: the DEIMOS DTU focus CCDs, display defaults, an editor,
   tilted detectors.
 - Several views in one window (§5, written): restoring the views between
@@ -5483,7 +5523,7 @@ Steps:
   code (done, 2026-12-26); the registry, with today's formats behind it; the HTTP layer;
   Tiled as the first source plugin, which tests the interface with
   something that is not a file.
-- **An MCP server for AI assistants (agreed 2026-12-28; after 1.0, not
+- **An MCP server for AI assistants (agreed 2026-12-28; after 0.1, not
   designed yet).** MCP (the Model Context Protocol) is how assistants are
   given tools. With it, one could open a frame, measure it with FVoyager's
   own statistics and fits, and leave ROIs and plots on screen for the user

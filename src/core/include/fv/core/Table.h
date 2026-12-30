@@ -98,6 +98,42 @@ protected:
     TableReader& operator=(const TableReader&) = default;
 };
 
+/// A table held in memory: columns made by a program, all with the same number
+/// of rows. What a plugin hands to PluginHost::addTable() unless its table is
+/// too large to hold.
+class FV_CORE_EXPORT MemoryTable final : public TableReader {
+public:
+    explicit MemoryTable(std::string title, int firstRowNumber = 0);
+
+    /// Adds a column of one value per row; its type is that of the values
+    /// (int64, uint64, double, complex<double> or string). Throws
+    /// InvalidInput if the name is empty or taken, or the rows do not match
+    /// the columns before it.
+    void addColumn(std::string name, ColumnValues values, std::string unit = {}, std::string description = {});
+    /// Adds a column of any kind but Other and variable-length ones: Bool (as
+    /// int64 0/1), or several values per row (cellShape; `values` holds the
+    /// rows one after another). `null` marks undefined values: empty, or one
+    /// per value. Throws InvalidInput as above, or if they do not fit.
+    void addColumn(TableColumn column, ColumnValues values, std::vector<bool> null = {});
+
+    std::string title() const override { return title_; }
+    const std::vector<TableColumn>& columns() const override { return columns_; }
+    std::uint64_t rowCount() const override { return rows_; }
+    int firstRowNumber() const override { return firstRowNumber_; }
+    ColumnBlock read(std::size_t column, std::uint64_t first, std::uint64_t count) override;
+
+private:
+    struct Data {
+        ColumnValues values;
+        std::vector<bool> null;
+    };
+    std::string title_;
+    int firstRowNumber_;
+    std::uint64_t rows_ = 0;
+    std::vector<TableColumn> columns_;
+    std::vector<Data> data_;
+};
+
 /// Text of one cell: a value, or "[a, b, c, …]" for array cells with at most
 /// `maxElements` shown (0: all). Nulls show as "null", floats with up to
 /// `precision` significant digits.

@@ -230,6 +230,44 @@ bool PluginHost::plotSeries(const fv::Series& series, const QString& section) {
     return true;
 }
 
+void PluginHost::addTable(const QString& id, const QString& section, std::shared_ptr<fv::TableReader> table) {
+    if (id.isEmpty()) throw std::invalid_argument("addTable: a table needs an id");
+    if (!table) throw std::invalid_argument("addTable: no table");
+    TableInfo info{id, QString::fromStdString(table->title()), section};
+    const auto it = std::find_if(tables_.begin(), tables_.end(), [&](const TableEntry& e) { return e.info.id == id; });
+    if (it == tables_.end()) {
+        tables_.push_back({std::move(info), std::move(table)});
+        emit tableListChanged();
+        return;
+    }
+    const bool relisted = it->info.title != info.title || it->info.section != section;
+    *it = {std::move(info), std::move(table)};
+    if (relisted) emit tableListChanged();
+    emit tableChanged(id);
+}
+
+void PluginHost::removeTable(const QString& id) {
+    if (std::erase_if(tables_, [&](const TableEntry& e) { return e.info.id == id; }) > 0) emit tableListChanged();
+}
+
+std::vector<PluginHost::TableInfo> PluginHost::tables() const {
+    std::vector<TableInfo> out;
+    for (const TableEntry& e : tables_) out.push_back(e.info);
+    return out;
+}
+
+std::shared_ptr<fv::TableReader> PluginHost::table(const QString& id) const {
+    for (const TableEntry& e : tables_)
+        if (e.info.id == id) return e.table;
+    return nullptr;
+}
+
+bool PluginHost::showTable(const QString& id) {
+    if (!table(id) || !isSignalConnected(QMetaMethod::fromSignal(&PluginHost::tableRequested))) return false;
+    emit tableRequested(id);
+    return true;
+}
+
 remote::PluginResult PluginHost::callRemote(const std::string& plugin, const std::string& method,
                                             const std::string& paramsJson) {
     using remote::RemoteError;

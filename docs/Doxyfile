@@ -10,10 +10,24 @@ XML_PROGRAMLISTING     = NO
 
 # The plugin SDK and fvcore's public headers (not the remote API's internals).
 INPUT                  = ../src/ui/include/fv/ui/plugin ../src/core/include/fv/core \
-                         ../src/ui/include/fv/ui/SeriesPlot.h
+                         ../src/ui/include/fv/ui/SeriesPlot.h \
+                         ../src/ui/include/fv/ui/RemoteReply.h \
+                         ../src/ui/include/fv/ui/CurveList.h \
+                         ../src/ui/include/fv/ui/ExpressionEdit.h \
+                         ../src/ui/include/fv/ui/FitWidgets.h \
+                         ../src/ui/include/fv/ui/PlotNavigator.h \
+                         ../src/ui/include/fv/ui/PlotRange.h \
+                         ../src/ui/include/fv/ui/TargetPicker.h
 FILE_PATTERNS          = *.h
 RECURSIVE              = YES
-EXCLUDE                = ../src/core/include/fv/core/remote
+# Of remote/, only RemoteApi.h is for plugins.
+EXCLUDE                = ../src/core/include/fv/core/remote/ArrayCodec.h \
+                         ../src/core/include/fv/core/remote/ConnectionFile.h \
+                         ../src/core/include/fv/core/remote/InternalError.h \
+                         ../src/core/include/fv/core/remote/RemoteClient.h \
+                         ../src/core/include/fv/core/remote/RemoteServer.h \
+                         ../src/core/include/fv/core/remote/RemoteTileSource.h \
+                         ../src/core/include/fv/core/remote/TargetStore.h
 STRIP_FROM_PATH        = ../src/ui/include ../src/core/include
 STRIP_FROM_INC_PATH    = ../src/ui/include ../src/core/include
 FULL_PATH_NAMES        = YES
