@@ -374,11 +374,11 @@ void ServerPanel::fillDirectory(ServerConnection* connection, const QString& pat
     for (const remote::FileEntry& f : listing.entries) {
         const QString name = QString::fromStdString(f.name);
         const QString full = childPath(path, name);
-        if (f.directory) {
+        if (f.directory && !f.opens) {
             makeDirectoryItem(item, name, full);
             continue;
         }
-        auto* file = new QTreeWidgetItem(item, {name, humanSize(f.size)});
+        auto* file = new QTreeWidgetItem(item, {name, f.directory ? tr("folder") : humanSize(f.size)});
         file->setData(0, kKindRole, File);
         file->setData(0, kPathRole, full);
         file->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);

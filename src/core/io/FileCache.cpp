@@ -23,8 +23,8 @@ struct Stamp {
 
 Stamp stampOf(const std::string& path) {
     Stamp s;
-    std::error_code a, b;
-    s.size = fs::file_size(fs::path(path), a);
+    std::error_code a, b, none;
+    if (!fs::is_directory(fs::path(path), none)) s.size = fs::file_size(fs::path(path), a);
     s.modified = fs::last_write_time(fs::path(path), b);
     s.ok = !a && !b;
     return s;
@@ -145,6 +145,7 @@ FileCache::Lease FileCache::open(const std::string& path) {
         trim();
     }
     lease.file_ = entry->file.get();
+    if (lease.file_->concurrentReads()) lease.lock_.unlock();   // `entry_` alone keeps it open
     return lease;
 }
 
@@ -156,9 +157,9 @@ void FileCache::trim() {
         --it;
         if (it == impl_->lru.begin()) break;
         const std::shared_ptr<Entry>& e = *it;
-        std::unique_lock<std::recursive_mutex> held(e->lock, std::try_to_lock);
-        if (!held) continue;   // in use
-        held.unlock();
+        // More than the list's own: in use. New ones are only handed out
+        // with `mutex_` held, so it cannot come into use now.
+        if (e.use_count() > 1) continue;
         impl_->bytes -= e->bytes;
         impl_->byPath.erase(e->path);
         it = impl_->lru.erase(it);   // the entry closes when the last lease ends

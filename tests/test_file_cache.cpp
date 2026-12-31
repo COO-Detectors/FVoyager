@@ -2,16 +2,20 @@
 
 #include "testing.h"
 
+#include "fv/core/io/DataFormat.h"
 #include "fv/core/io/FileCache.h"
 
 #include <fitsio.h>
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <memory>
+#include <mutex>
 #include <random>
 #include <string>
 #include <thread>
@@ -169,13 +173,110 @@ void testThreads() {
     FV_CHECK(other.get() == 5.0);
 }
 
+/// A folder with a file "shared" (may be read by several threads) or "single".
+/// readImage() waits until two threads are in it, for `patience` at most.
+struct MeetingPlace final : fv::io::DataSource {
+    MeetingPlace(std::string p, bool several) : where(std::move(p)), shared(several) { ++open; }
+    ~MeetingPlace() override { --open; }
+    const std::string& path() const override { return where; }
+    std::string formatName() const override { return "Meeting"; }
+    const std::vector<fv::io::DataSourceEntry>& hdus() const override { return entries; }
+    fv::Metadata readHeader(int) override { return {}; }
+    bool concurrentReads() const override { return shared; }
+    std::shared_ptr<fv::ImageDocument> readImage(int) override {
+        std::unique_lock<std::mutex> lock(mutex);
+        ++inside;
+        arrived.notify_all();
+        if (arrived.wait_for(lock, patience, [this] { return inside >= 2; })) met = true;
+        else --inside;
+        return nullptr;
+    }
+    static inline std::atomic<int> open{0};
+    static inline std::chrono::milliseconds patience{100};
+    std::string where;
+    bool shared;
+    std::vector<fv::io::DataSourceEntry> entries;
+    std::mutex mutex;
+    std::condition_variable arrived;
+    int inside = 0;
+    std::atomic<bool> met{false};
+};
+
+struct MeetingFormat final : fv::io::DataFormat {
+    std::string name() const override { return "Meeting"; }
+    std::vector<fv::io::FileType> fileTypes() const override { return {{"Meeting places", {}, true}}; }
+    fv::io::Match match(const fv::io::Probe& probe) const override {
+        const fs::path p(probe.path);
+        return fs::exists(p / "shared") || fs::exists(p / "single") ? fv::io::Match::ByContent : fv::io::Match::No;
+    }
+    std::unique_ptr<fv::io::DataSource> open(const std::string& path) const override {
+        return std::make_unique<MeetingPlace>(path, fs::exists(fs::path(path) / "shared"));
+    }
+};
+
+std::string makeFolder(const std::string& name, const std::string& file) {
+    fs::create_directories(tempDir() / name);
+    std::ofstream(tempDir() / name / file) << "x";
+    return (tempDir() / name).string();
+}
+
+/// Two threads read `path`; whether they were in there together.
+bool meet(FileCache& cache, const std::string& path) {
+    const auto read = [&] { cache.open(path)->readImage(0); };
+    std::thread one(read), two(read);
+    one.join();
+    two.join();
+    const auto file = cache.open(path);
+    return dynamic_cast<MeetingPlace&>(*file).met;
+}
+
+void testSharedReads() {
+    const std::string shared = makeFolder("meet", "shared"), single = makeFolder("alone", "single");
+    FileCache cache;
+    FV_CHECK(!meet(cache, single));   // takes turns
+    MeetingPlace::patience = std::chrono::seconds(20);
+    FV_CHECK(meet(cache, shared));
+    FV_CHECK(MeetingPlace::open == 2);   // opened once each
+
+    // In use, it stays open whatever the limits, here and on another thread.
+    cache.clear();
+    FV_CHECK(MeetingPlace::open == 0);
+    cache.setLimits(1, std::size_t(1) << 30);
+    {
+        const FileCache::Lease mine = cache.open(shared);
+        std::thread([&] { cache.open(writeNpy("s1.npy", 5, 1.0)); }).join();
+        FV_CHECK(cache.open(shared).get() == mine.get());   // not opened a second time
+        cache.forget(shared);
+        FV_CHECK(MeetingPlace::open == 1 && mine->path() == shared);
+    }
+    FV_CHECK(MeetingPlace::open == 0);
+    // Released: closed when the next one needs its place.
+    cache.open(shared);
+    cache.open(writeNpy("s2.npy", 5, 1.0));
+    FV_CHECK(MeetingPlace::open == 0 && cache.openFiles() == 1);
+}
+
+void testFolderChanged() {
+    const std::string path = makeFolder("changes", "shared");
+    FileCache cache;
+    cache.open(path);
+    cache.open(path);
+    FV_CHECK(cache.hits() == 1);
+    fs::last_write_time(path, fs::last_write_time(path) + std::chrono::seconds(5));   // as adding a file does
+    cache.open(path);
+    FV_CHECK(cache.hits() == 1 && cache.openFiles() == 1);
+}
+
 } // namespace
 
 int main() {
+    fv::io::FormatRegistry::shared().add(std::make_shared<MeetingFormat>());
     fv::test::run("reuse", testReuse);
     fv::test::run("changed on disk", testChangedOnDisk);
     fv::test::run("limits", testLimits);
     fv::test::run("threads", testThreads);
+    fv::test::run("read by several threads", testSharedReads);
+    fv::test::run("a folder changed", testFolderChanged);
     std::error_code ec;
     fs::remove_all(tempDir(), ec);
     return fv::test::report();

@@ -53,6 +53,8 @@ std::size_t DataSource::partsAbove(int /*hdu*/) const { return std::numeric_limi
 
 bool DataSource::opensTogether() const { return true; }
 
+bool DataSource::concurrentReads() const { return false; }
+
 std::vector<std::string> DataSource::otherFiles() const { return {}; }
 
 void DataSource::readRegion(int hdu, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t,
@@ -95,7 +97,7 @@ EntrySpec splitEntrySuffix(const std::string& text) {
 
 EntrySpec parseEntrySpec(const std::string& text) {
     std::error_code ec;
-    if (std::filesystem::is_regular_file(std::filesystem::path(text), ec)) return {text, std::nullopt, {}};
+    if (std::filesystem::exists(std::filesystem::path(text), ec)) return {text, std::nullopt, {}};
     return splitEntrySuffix(text);
 }
 

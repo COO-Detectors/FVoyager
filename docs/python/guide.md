@@ -157,6 +157,8 @@ hdr = v.read_header("/data/run.h5", hdu="/entry/data")
 - **Paths** are on the viewer's computer. `~` works, but a relative path is taken from the
   viewer's working folder, so pass absolute ones. On a `fvoyager-server`, files have to be
   under its `--root` folders; `v.list_files()` lists those.
+- **Folders** open too, if a format plugin reads them as one file (a Zarr array, say).
+  In what `v.list_files()` gives, `opens` is true for these.
 - **Names:** without `name`, a target is named after the file, without extensions.
   Opening the same file again reads it again.
 - **Files opened in the window** are targets too: `v.frame("flat_001")` reads one, and

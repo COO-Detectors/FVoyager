@@ -30,7 +30,7 @@ namespace {
 bool namedAs(const FormatPluginInfo& info, const Probe& probe) {
     for (const FileType& type : info.fileTypes)
         for (const std::string& ending : type.extensions)
-            if (probe.endsWith(ending)) return true;
+            if (type.folder == probe.isFolder && probe.endsWith(ending)) return true;
     return false;
 }
 
@@ -77,7 +77,8 @@ FormatPluginInfo described(const QString& path) {
         for (const QJsonValue& ending : object.value(QLatin1String("extensions")).toArray())
             if (const std::string e = fv::detail::lower(ending.toString().toStdString()); e.size() > 1 && e[0] == '.')
                 type.extensions.push_back(e);
-        if (!type.extensions.empty()) info.fileTypes.push_back(std::move(type));
+        type.folder = object.value(QLatin1String("folder")).toBool();
+        if (type.folder || !type.extensions.empty()) info.fileTypes.push_back(std::move(type));
     }
 
     const QString iid = meta.value(QLatin1String("IID")).toString();

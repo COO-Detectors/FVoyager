@@ -146,6 +146,53 @@ void testBuiltInStay() {
     FV_CHECK(takes("a.txt", "text") == "Greedy");
 }
 
+/// Folders with a file "lab.txt". Counts the folders it is shown.
+class FolderFormat final : public io::DataFormat {
+public:
+    std::string name() const override { return "LabFolder"; }
+    std::vector<io::FileType> fileTypes() const override { return {{"Lab folders", {".labdir"}, true}}; }
+    Match match(const Probe& probe) const override {
+        return probe.isFolder && fs::exists(fs::path(probe.path) / "lab.txt") ? Match::ByContent : Match::No;
+    }
+    std::unique_ptr<io::DataSource> open(const std::string& path) const override {
+        return std::make_unique<LabFormat::Source>(path);
+    }
+};
+
+void testFolders() {
+    const fs::path mine = tempDir() / "run[1]", other = tempDir() / "other.fits";
+    fs::create_directories(mine);
+    fs::create_directories(other);
+    writeFile("run[1]/lab.txt", "x");
+    const std::string file = writeFile("plain.dat", "x");
+
+    FormatRegistry registry;
+    // This one takes everything, but does not say that it takes folders.
+    registry.add(std::make_shared<LabFormat>("Greedy", true));
+    FV_CHECK(!registry.opensFolders() && !registry.canOpen(mine.string()));
+    FV_CHECK_THROWS(registry.find(Probe::of(mine.string())), Failure);
+
+    registry.add(std::make_shared<FolderFormat>());
+    FV_CHECK(registry.opensFolders());
+    FV_CHECK(nameFor(registry, mine.string()) == "LabFolder" && nameFor(registry, file) == "Greedy");
+    FV_CHECK(registry.canOpen(mine.string()) && registry.canOpen(file));
+    FV_CHECK(!registry.canOpen(other.string()) && !registry.canOpen((tempDir() / "gone").string()) &&
+             !registry.canOpen("tiled://host/a"));
+    // Named as FITS, but a folder: said so, not left to CFITSIO.
+    std::string why;
+    try {
+        registry.find(Probe::of(other.string()));
+    } catch (const Failure& e) {
+        why = e.what();
+    }
+    FV_CHECK(why.find("other.fits is a folder") != std::string::npos);
+
+    // A folder whose name ends in brackets, and an entry of one.
+    FV_CHECK(!io::parseEntrySpec(mine.string()).picked());
+    const io::EntrySpec entry = io::parseEntrySpec(mine.string() + "[2]");
+    FV_CHECK(entry.path == mine.string() && entry.hdu == 2);
+}
+
 void testFileTypes() {
     FormatRegistry registry;
     const auto has = [&](const std::string& extension) {
@@ -178,6 +225,7 @@ void testOpen() {
 int main() {
     test::run("what is looked at", testProbe);
     test::run("the built-in formats", testBuiltIn);
+    test::run("folders", testFolders);
     test::run("a format added", testAdded);
     test::run("built-in formats are not replaced", testBuiltInStay);
     test::run("extensions", testFileTypes);

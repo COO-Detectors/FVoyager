@@ -17,17 +17,22 @@ namespace fv::io {
 /// reader, so a gzipped FITS file is decompressed once, not on every HDU
 /// switch. Least recently used files are closed beyond a count and a memory
 /// budget (what a compressed file holds decompressed). A file changed on
-/// disk since it was opened (size or modification time) is opened afresh.
+/// disk since it was opened (size or modification time) is opened afresh. For
+/// a folder that is only what was added to or removed from its top level;
+/// forget() it to have it opened afresh whatever changed.
 ///
 /// One reader at a time per file: a Lease holds the file's lock, as the
-/// readers (cfitsio, HDF5) are not thread-safe on one handle. Different
+/// readers (cfitsio, HDF5) are not thread-safe on one handle. Only a source
+/// that says it can be (DataSource::concurrentReads) is used by several at
+/// once, and its Leases just keep it open. Different
 /// files can be read on different threads at once. A thread may take a
 /// second lease on a file it already holds.
 class FV_CORE_EXPORT FileCache {
     struct Entry;
 
 public:
-    /// Exclusive use of an open file while it lives.
+    /// Use of an open file while it lives: exclusive, unless the file allows
+    /// concurrentReads().
     class FV_CORE_EXPORT Lease {
     public:
         Lease() = default;
@@ -56,7 +61,8 @@ public:
     FileCache& operator=(const FileCache&) = delete;
 
     /// Opens `path` (io::openDataSource), or hands out the open file; throws
-    /// what openDataSource throws. Blocks while another thread holds it.
+    /// what openDataSource throws. Blocks while another thread opens it, or has
+    /// the use of it to itself.
     Lease open(const std::string& path);
 
     /// Closes `path` once nobody holds it (and forgets it now).

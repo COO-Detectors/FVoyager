@@ -4,5 +4,6 @@
   "version": "1.2",
   "apiVersion": 1,
   "description": "For tests",
-  "fileTypes": [{ "title": "Lab files", "extensions": [".LAB", ".lab.gz", "nonsense"] }]
+  "fileTypes": [{ "title": "Lab files", "extensions": [".LAB", ".lab.gz", "nonsense"] },
+                { "title": "Lab folders", "extensions": [".labdir"], "folder": true }]
 }

@@ -390,6 +390,8 @@ private:
     /// `path` resolved (links followed); NotFound if missing, BadRequest
     /// if outside the roots.
     std::filesystem::path resolveInRoots(const std::string& path) const;
+    /// Throws if a link in `folder` (`given`, as the client wrote it) leads outside.
+    void checkLinks(const std::filesystem::path& folder, const std::string& given) const;
 
     /// resolve(), with the pixels of layers still pending read now (a
     /// request that needs them does not wait for the background load).

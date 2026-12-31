@@ -91,7 +91,13 @@ QString pathToOpen(const QString& path) {
     if (tiled::Address::is(path)) return tiled::Address::parse(path).text();
     if (io::isAddress(path.toStdString()))
         throw InvalidInput(path.toStdString() + ": only files and tiled:// addresses can be opened");
-    return path;
+    return QFileInfo(path).isDir() ? QDir::cleanPath(path) : path;   // "a.zarr/" has no file name
+}
+
+/// Before it is opened again: of these, not every change can be seen.
+void openAfresh(const std::string& path) {
+    std::error_code error;
+    if (io::isAddress(path) || std::filesystem::is_directory(fsPathOf(path), error)) io::FileCache::shared().forget(path);
 }
 } // namespace
 
@@ -120,8 +126,7 @@ bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace
         QMessageBox::critical(this, tr("Could Not Open"), QString::fromStdString(e.what()));
         return false;
     }
-    for (const QString& p : paths)   // nothing says whether it changed
-        if (io::isAddress(p.toStdString())) io::FileCache::shared().forget(p.toStdString());
+    for (const QString& p : paths) openAfresh(QFile::encodeName(p).toStdString());
     const std::function<void(const QString&)> asked = finished;
     // What it replaces: the file target in the current view now.
     QString replaced;
@@ -466,7 +471,7 @@ void MainWindow::updateLoadingStatus() {
 
 std::string MainWindow::openFileForClient(const remote::OpenFileCommand& command) {
     const QString path = decoded(command.path);
-    if (io::isAddress(command.path)) io::FileCache::shared().forget(command.path);   // nothing says whether it changed
+    openAfresh(command.path);
     try {
         io::FileCache::shared().open(command.path);
     } catch (const tiled::KeyNeeded& e) {   // asked for here: a key does not belong in a script

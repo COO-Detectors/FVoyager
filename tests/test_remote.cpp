@@ -16,6 +16,7 @@
 #include "fv/core/ColorMapFile.h"
 #include "fv/core/ColorMapLibrary.h"
 #include "fv/core/Wcs.h"
+#include "fv/core/io/DataFormat.h"
 #include "fv/core/io/FitsFile.h"
 
 #include <hdf5.h>
@@ -23,6 +24,7 @@
 #include <zmq_addon.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -2330,6 +2332,39 @@ void testTableOnlyFiles() {
     fs::remove_all(dir, ec);
 }
 
+/// Folders with a file "lab.txt": one image of 3 x 2 pixels. Counts opens.
+struct FolderFormat final : io::DataFormat {
+    struct Source final : io::DataSource {
+        explicit Source(std::string p) : where(std::move(p)) {
+            io::DataSourceEntry e;
+            e.axes = {3, 2};
+            e.pixelType = "uint8";
+            entries.push_back(e);
+        }
+        const std::string& path() const override { return where; }
+        std::string formatName() const override { return "LabFolder"; }
+        const std::vector<io::DataSourceEntry>& hdus() const override { return entries; }
+        Metadata readHeader(int) override { return {}; }
+        std::shared_ptr<ImageDocument> readImage(int) override {
+            dip::Image image({3, 2}, 1, dip::DT_UINT8);
+            image.Fill(7);
+            return std::make_shared<ImageDocument>(std::move(image));
+        }
+        std::string where;
+        std::vector<io::DataSourceEntry> entries;
+    };
+    std::string name() const override { return "LabFolder"; }
+    std::vector<io::FileType> fileTypes() const override { return {{"Lab folders", {}, true}}; }
+    io::Match match(const io::Probe& probe) const override {
+        return probe.isFolder && fs::exists(fs::path(probe.path) / "lab.txt") ? io::Match::ByContent : io::Match::No;
+    }
+    std::unique_ptr<io::DataSource> open(const std::string& path) const override {
+        ++opened;
+        return std::make_unique<Source>(path);
+    }
+    mutable std::atomic<int> opened{0};
+};
+
 void testFiles() {
     const fs::path dir = tempDir("files");
     const fs::path root = dir / "data";
@@ -2376,6 +2411,44 @@ void testFiles() {
     FV_CHECK(errorCode([&] { store.listFiles("relative/path"); }) == RemoteError::Code::BadRequest);
     FV_CHECK(errorCode([&] { store.listFiles((root / "nope").string()); }) == RemoteError::Code::NotFound);
     FV_CHECK(errorCode([&] { store.listFiles((root / "notes.txt").string()); }) == RemoteError::Code::BadRequest);
+
+    // Folders that open as one file.
+    const fs::path run = root / "run.labdir";
+    fs::create_directories(run / "parts");
+    std::ofstream(run / "lab.txt") << "x";
+    FV_CHECK(errorCode([&] { store.openFile({run.string(), "", {}, {}}); }) == RemoteError::Code::BadRequest);
+    const auto opens = [&](const std::string& name) {
+        for (const FileEntry& e : store.listFiles(root.string()).entries)
+            if (e.name == name) return e.directory && e.opens;
+        return false;
+    };
+    FV_CHECK(!opens("run.labdir"));
+    const auto folders = std::make_shared<FolderFormat>();
+    io::FormatRegistry::shared().add(folders);
+    FV_CHECK(opens("run.labdir") && !opens("night1") && !opens("escape"));
+    TargetSummary asFile = store.openFile({run.string() + "/", "", {}, {}});
+    FV_CHECK(asFile.name == "run.labdir" && asFile.source == "file:" + fs::canonical(run).string());
+    // Opened again: read afresh, though nothing shows that it changed.
+    const int before = folders->opened;
+    store.openFile({run.string(), "", {}, {}});
+    FV_CHECK(folders->opened == before + 1);
+    FV_CHECK(store.listHdus(run.string()).hdus.size() == 1);
+    if (linked) {   // a link in it that leads out, directly or by way of another folder: refused
+        fs::create_symlink(root / "notes.txt", run / "parts" / "fine");
+        store.openFile({run.string(), "", {}, {}});
+        fs::create_symlink(dir / "outside" / "secret.npy", run / "parts" / "0.0");
+        FV_CHECK(errorCode([&] { store.openFile({run.string(), "", {}, {}}); }) == RemoteError::Code::BadRequest);
+        fs::remove(run / "parts" / "0.0");
+        fs::create_directories(root / "elsewhere");
+        fs::create_directory_symlink(dir / "outside", root / "elsewhere" / "out");
+        fs::create_directory_symlink(root / "elsewhere", run / "parts" / "linked");
+        fs::create_directory_symlink(run, run / "parts" / "loop");
+        FV_CHECK(errorCode([&] { store.listHdus(run.string()); }) == RemoteError::Code::BadRequest);
+        fs::remove(root / "elsewhere" / "out");
+        FV_CHECK(store.listHdus(run.string()).hdus.size() == 1);
+    }
+    store.closeTarget("run.labdir");
+    io::FormatRegistry::shared().remove("LabFolder");
 
     // Opening: a target named after the file, source file:<path>.
     std::vector<std::pair<std::string, TargetEvent>> events;

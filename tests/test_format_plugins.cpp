@@ -106,6 +106,15 @@ void testFiles() {
     FV_CHECK(reader(registry, writeFile("text.txt", "text")) == "FITS");
     FV_CHECK(failureOf(registry, writeFile("broken.lab", "LAB1")) == "the lab file is broken");
     FV_CHECK(failureOf(registry, writeFile("empty.lab", "LAB1")).find("did not open") != std::string::npos);
+    // Folders: only its own; the type is not one for files.
+    const fs::path folder = tempDir() / "run1.labdir";
+    fs::create_directories(folder);
+    FV_CHECK(registry.opensFolders() && !registry.canOpen(folder.string()));
+    FV_CHECK_THROWS(registry.find(Probe::of(folder.string())), Failure);
+    writeFile("run1.labdir/lab.txt", "x");
+    FV_CHECK(registry.canOpen(folder.string()) && reader(registry, folder.string()) == "Lab");
+    FV_CHECK(failureOf(registry, folder.string()).empty());
+    FV_CHECK(registry.fileTypes().back().folder && registry.fileTypes().back().title == "Lab folders");
     // One that fails to look at a file does not keep it from the others.
     FV_CHECK(reader(registry, writeFile("bad.raw", "BAD!")) == "Archon");
 }
@@ -125,6 +134,12 @@ void testRefused() {
         std::cout << why << "\n";
         for (const std::string& part : {std::string("mine.lab"), std::string("\"Lab\""), std::string("rebuild")})
             FV_CHECK(why.find(part) != std::string::npos);
+        // A folder named as one of its folders, but not one named as its files.
+        fs::create_directories(tempDir() / "mine.labdir");
+        fs::create_directories(tempDir() / "folder.lab");
+        FV_CHECK(failureOf(registry, (tempDir() / "mine.labdir").string()).find("rebuild") != std::string::npos);
+        FV_CHECK(!registry.canOpen((tempDir() / "folder.lab").string()));
+        FV_CHECK(reader(registry, writeFile("file.labdir", "text")) == "FITS");
         // Only by their name, as its code must not run.
         FV_CHECK(reader(registry, writeFile("mine.dat", "LAB1")) == "FITS");
         FV_CHECK(timesLoaded() == before);

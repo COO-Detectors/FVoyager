@@ -1,6 +1,7 @@
 #pragma once
 // A format plugin for test_format_plugins.cpp: reads files that start with
-// "LAB1", by name also .lab files, and throws when it looks at "BAD!".
+// "LAB1", by name also .lab files, and folders with a file "lab.txt". Throws
+// when it looks at "BAD!".
 
 #include "fv/core/io/FormatPlugin.h"
 

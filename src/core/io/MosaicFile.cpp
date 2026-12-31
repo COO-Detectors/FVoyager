@@ -3,6 +3,7 @@
 #include "../Text.h"
 #include "fv/core/Error.h"
 #include "fv/core/QtPath.h"
+#include "fv/core/io/DataFormat.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/HeaderSections.h"
 #include "fv/core/io/Mosaic.h"
@@ -363,8 +364,7 @@ std::unique_ptr<MosaicFile> MosaicFile::open(const std::string& path) {
         if (std::find(paths.begin(), paths.end(), l.path) == paths.end()) paths.push_back(l.path);
     std::string missing;
     for (const std::string& p : paths) {
-        std::error_code ec;
-        if (!isAddress(p) && !fs::is_regular_file(fs::path(p), ec)) missing += (missing.empty() ? "" : ", ") + p;
+        if (!isAddress(p) && !FormatRegistry::shared().canOpen(p)) missing += (missing.empty() ? "" : ", ") + p;
     }
     if (!missing.empty()) throw Failure(shownName(path) + ": files of this mosaic are missing: " + missing);
 

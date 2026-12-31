@@ -1629,6 +1629,7 @@ class FileEntry:
     directory: bool
     size: int        # bytes (files)
     modified: int    # seconds since the epoch
+    opens: bool = False   # a directory that opens as one file (open_file)
 
 
 @dataclass
@@ -2060,7 +2061,7 @@ class Viewer:
         request.list_files.path = str(path)
         reply, _ = self._call(request)
         f = reply.files
-        entries = [FileEntry(e.name, e.directory, int(e.size), int(e.modified)) for e in f.entries]
+        entries = [FileEntry(e.name, e.directory, int(e.size), int(e.modified), e.opens) for e in f.entries]
         return FileList(f.path, f.parent, entries, list(f.roots), f.truncated)
 
     # --- the window's views (docs/DESIGN.md §5) ---------------------------

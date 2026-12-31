@@ -11,6 +11,7 @@
 #include "fv/core/Pyramid.h"
 #include "fv/core/Trim.h"
 #include "fv/core/World.h"
+#include "fv/core/io/DataFormat.h"
 #include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/MosaicFile.h"
@@ -898,12 +899,21 @@ FileListing TargetStore::listFiles(const std::string& path) {
         return std::chrono::duration_cast<std::chrono::seconds>(sys.time_since_epoch()).count();
     };
     if (path.empty()) {
-        for (const std::filesystem::path& r : roots_) out.entries.push_back({r.string(), true, 0, modified(r)});
+        for (const std::filesystem::path& r : roots_) out.entries.push_back({r.string(), true, 0, modified(r), false});
         return out;
     }
     const std::filesystem::path dir = resolveInRoots(path);
     if (!std::filesystem::is_directory(dir)) throw badRequest("not a directory: " + path);
     out.path = dir.string();
+    const io::FormatRegistry& registry = io::FormatRegistry::shared();
+    const bool folders = registry.opensFolders();
+    const auto opens = [&](const std::filesystem::path& folder) {
+        try {
+            return registry.canOpen(resolveInRoots(folder.string()).string());
+        } catch (const RemoteError&) {   // a link that leads outside: not to be looked at
+            return false;
+        }
+    };
     if (std::find(roots_.begin(), roots_.end(), dir) == roots_.end()) out.parent = dir.parent_path().string();
     std::error_code ec;
     for (std::filesystem::directory_iterator it(dir, std::filesystem::directory_options::skip_permission_denied, ec), end;
@@ -916,7 +926,7 @@ FileListing TargetStore::listFiles(const std::string& path) {
         }
         std::error_code e2;
         const bool isDir = it->is_directory(e2);   // follows links, like the resolution
-        FileEntry f{name, isDir, 0, modified(it->path())};
+        FileEntry f{name, isDir, 0, modified(it->path()), isDir && folders && opens(it->path())};
         if (!isDir) {
             const std::uintmax_t size = it->file_size(e2);
             f.size = e2 ? 0 : static_cast<std::uint64_t>(size);
@@ -931,8 +941,42 @@ FileListing TargetStore::listFiles(const std::string& path) {
     return out;
 }
 
+void TargetStore::checkLinks(const std::filesystem::path& folder, const std::string& given) const {
+    // Its format reads what it likes in there, so nothing may lead out of the
+    // served directories. Folders that links lead to are looked through too.
+    namespace fs = std::filesystem;
+    std::vector<fs::path> left{folder};
+    std::set<fs::path> seen{folder};
+    while (!left.empty()) {
+        const fs::path dir = left.back();
+        left.pop_back();
+        std::error_code ec;
+        fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec);
+        for (const fs::recursive_directory_iterator end; !ec && it != end; it.increment(ec)) {
+            std::error_code none;
+            const fs::file_type type = it->symlink_status(none).type();
+            if (type == fs::file_type::regular || type == fs::file_type::directory) continue;   // else a link, or a junction (Windows)
+            const fs::path to = fs::canonical(it->path(), none);
+            if (none) continue;   // leads nowhere
+            try {
+                resolveInRoots(to.string());
+            } catch (const RemoteError&) {
+                throw badRequest(given + " has a link to outside the served directories: " + it->path().filename().string());
+            }
+            if (fs::is_directory(to, none) && seen.insert(to).second) left.push_back(to);
+        }
+        if (ec) throw badRequest("cannot look through " + given + ": " + ec.message());
+    }
+}
+
 std::string TargetStore::resolveFile(const std::string& path) const {
     const std::filesystem::path file = resolveInRoots(path);
+    if (std::filesystem::is_directory(file)) {
+        if (!io::FormatRegistry::shared().canOpen(file.string()))
+            throw badRequest("a folder that no format here takes: " + path);
+        checkLinks(file, path);
+        return file.string();
+    }
     if (!std::filesystem::is_regular_file(file)) throw badRequest("not a file: " + path);
     // A saved mosaic's own files have to be served as well.
     if (io::MosaicDefinition::isDefinition(file.string())) {
@@ -1066,6 +1110,8 @@ std::string TargetStore::loadFile(const OpenFileCommand& command) {
     if (command.valuesAsStored) choices.valuesAsStored = *command.valuesAsStored;
 
     LoadedFile loaded;
+    std::error_code ec;   // of a folder, not every change can be seen
+    if (std::filesystem::is_directory(command.path, ec)) io::FileCache::shared().forget(command.path);
     {
         io::FileCache::Lease f = io::FileCache::shared().open(command.path);
         context.choices[f->path()] = choices;

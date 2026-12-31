@@ -174,15 +174,41 @@ std::vector<FileType> FormatRegistry::fileTypes() const {
     return out;
 }
 
-std::shared_ptr<const DataFormat> FormatRegistry::find(const Probe& probe) const {
+namespace {
+bool takesFolders(const DataFormat& format) {
+    const std::vector<FileType> types = format.fileTypes();
+    return std::any_of(types.begin(), types.end(), [](const FileType& t) { return t.folder; });
+}
+} // namespace
+
+std::shared_ptr<const DataFormat> FormatRegistry::taker(const Probe& probe) const {
     const std::vector<std::shared_ptr<const DataFormat>> all = formats();   // match() may take a while: not locked
     std::shared_ptr<const DataFormat> byName;
     for (const auto& format : all) {
+        if (probe.isFolder && !takesFolders(*format)) continue;
         const Match match = format->match(probe);
         if (match == Match::ByContent) return format;
         if (match == Match::ByName && !byName) byName = format;
     }
-    return byName ? byName : fallback_;
+    return byName;
+}
+
+std::shared_ptr<const DataFormat> FormatRegistry::find(const Probe& probe) const {
+    if (auto format = taker(probe)) return format;
+    if (probe.isFolder) throw Failure(probe.path + " is a folder, and no format here takes it");
+    return fallback_;
+}
+
+bool FormatRegistry::opensFolders() const {
+    const auto all = formats();
+    return std::any_of(all.begin(), all.end(), [](const auto& f) { return takesFolders(*f); });
+}
+
+bool FormatRegistry::canOpen(const std::string& path) const {
+    std::error_code error;
+    const std::filesystem::file_status status = std::filesystem::status(std::filesystem::path(path), error);
+    if (std::filesystem::is_regular_file(status)) return true;
+    return std::filesystem::is_directory(status) && taker(Probe{path, true, {}}) != nullptr;
 }
 
 } // namespace fv::io
