@@ -41,6 +41,7 @@ fvcore is static and the server is one file (DIPlib and wcslib follow
 
 import json
 import os
+from io import StringIO
 
 import yaml
 
@@ -178,18 +179,31 @@ class FVoyagerRecipe(ConanFile):
         nodes = [n for n in self.subgraph.nodes if n.context == "host" and n.recipe != "Consumer" and not n.test]
         return sorted({n.ref.name: n.conanfile for n in nodes}.values(), key=lambda d: d.ref.name)
 
+    def _skipped_package(self, dep):
+        """The package folder of a library that is only needed inside another
+        one, which Conan therefore skips. The prebuilt dependencies hold these
+        packages too (deps.py); elsewhere they may be missing (None), and then
+        packaging/sbom.py says that the licence is."""
+        out = StringIO()
+        package = f"{dep.ref.repr_notime()}:{dep.pref.package_id}"
+        if self.run(f'conan cache path "{package}"', stdout=out, stderr=StringIO(), ignore_errors=True) != 0:
+            self.output.warning(f"no licence text for {dep.ref.name}: {package} is not in Conan's cache")
+            return None
+        return out.getvalue().strip()
+
     def _collect_licenses(self):
         """Gathers the dependencies' licence files in one folder, with a list
         of them all, and returns its path."""
         folder = os.path.join(self.generators_folder, "third-party-licenses")
         rmdir(self, folder)
         lines = ["FVoyager is built with these libraries. Their licence texts are in the folders",
-                 "of the same names; a library linked into another one may be listed only.", ""]
+                 "of the same names.", ""]
         for dep in self._bundled():
             licence = dep.license if isinstance(dep.license, str) else ", ".join(dep.license or [])
             lines.append(f"{dep.ref.name} {dep.ref.version}: {licence or 'see its home page'} ({dep.homepage})")
-            if dep.package_folder:   # None for a binary Conan skipped
-                copy(self, "*", os.path.join(dep.package_folder, "licenses"), os.path.join(folder, dep.ref.name))
+            package = dep.package_folder or self._skipped_package(dep)
+            if package:
+                copy(self, "*", os.path.join(package, "licenses"), os.path.join(folder, dep.ref.name))
         save(self, os.path.join(folder, "LIBRARIES.txt"), "\n".join(lines) + "\n")
         return folder
 
@@ -222,7 +236,6 @@ class FVoyagerRecipe(ConanFile):
                 "sources": sources(((dep.conan_data or {}).get("sources") or {}).get(version)),
                 "requires": sorted(d.ref.name for r, d in dep.dependencies.host.items() if r.direct),
                 "shared": str(dep.options.get_safe("shared")) == "True",
-                "installed": bool(dep.package_folder),
                 "binaries": self._shared_libraries(dep.package_folder) if dep.package_folder else [],
             })
         save(self, os.path.join(self.generators_folder, "dependencies.json"), json.dumps(entries, indent=1))

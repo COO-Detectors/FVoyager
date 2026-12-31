@@ -42,7 +42,7 @@ def write(path: Path, data: bytes | str) -> Path:
 
 def dependency(name: str, version: str = "1.0", **facts) -> dict:
     return {"name": name, "version": version, "revision": "abc", "licenses": ["MIT"], "homepage": f"https://{name}.org",
-            "description": name, "sources": [], "requires": [], "shared": False, "installed": True, "binaries": []} | facts
+            "description": name, "sources": [], "requires": [], "shared": False, "binaries": []} | facts
 
 
 class Case(unittest.TestCase):
@@ -68,7 +68,7 @@ class Conan(Case):
             dependency("qt", "6.12.1", shared=True, binaries=["Qt6Core.dll", "qwindows.dll"], requires=["zlib"],
                        licenses=["LGPL-3.0-only"],
                        sources=[{"url": "https://qt.io/qt.tar.xz", "sha256": "AB" * 32}]),
-            dependency("zlib", "1.4", installed=False, licenses=["Zlib"]),
+            dependency("zlib", "1.4", licenses=["Zlib"]),
             dependency("glib", "2.90", shared=True, binaries=["glib-2.0.dll"]),
             # Built in, though its package has a module of its own.
             dependency("openssl", "3.6", binaries=["legacy.dll"], licenses=["Apache-2.0"]),
@@ -82,7 +82,7 @@ class Conan(Case):
         write(self.files / "bin/VCRUNTIME140.dll",
               b"MZ" + struct.pack("<IIII", 0xFEEF04BD, 0x10000, (14 << 16) | 44, 35211 << 16))
         write(self.files / "share/doc/FVoyager/LICENSE", "BSD")
-        for name in ("qt", "openssl", "exprtk"):
+        for name in ("qt", "zlib", "openssl", "exprtk"):
             write(self.files / f"share/doc/FVoyager/third-party-licenses/{name}/LICENSE", name)
         self.zip = write(self.dir / "FVoyager-0.1.0a1-windows-x86_64.zip", "the package")
 
@@ -139,8 +139,8 @@ class Conan(Case):
         new = next(c for c in bom["components"] if c["name"] == "newlib")
         notes = {p["name"]: p["value"] for p in new["properties"]}
         self.assertEqual((notes["fvoyager:supplier"], notes["fvoyager:license"]), ("unknown", "unknown"))
-        zlib = next(c for c in bom["components"] if c["name"] == "zlib")
-        self.assertIn("another library", {p["name"]: p["value"] for p in zlib["properties"]}["fvoyager:licence-text"])
+        msvc = next(c for c in bom["components"] if c["bom-ref"].startswith("msvc"))
+        self.assertIn("Visual Studio", {p["name"]: p["value"] for p in msvc["properties"]}["fvoyager:licence-text"])
 
     def test_fails_for_a_library_not_on_the_list(self):
         write(self.files / "bin/surprise.dll", b"MZ")
