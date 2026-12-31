@@ -445,10 +445,33 @@ distribution's libraries. An AppImage and a conda package are planned
 (`docs/DESIGN.md` §10, "Packaging").
 
 The *Packages* workflow builds the Windows, macOS, Flatpak and portable
-server packages and keeps them as artifacts. It runs for release tags
-`vX.Y.Z` (not pre-release tags such as `v1.0.0-alpha`) and when started by
+server packages and keeps them as artifacts. It runs for release tags,
+`vX.Y.Z` and pre-releases such as `vX.Y.Z-alpha.1`, and when started by
 hand (Actions ▸ Packages ▸ Run workflow), e.g. to try a change to
 `packaging/`.
+
+### Releases
+
+1. Check that CI has passed on the commit, and tag it (see
+   [Versions](#versions)):
+
+   ```bash
+   git tag -a v0.1.0-alpha.1 -m "FVoyager 0.1.0 alpha 1"
+   ```
+   ```bash
+   git push origin v0.1.0-alpha.1
+   ```
+
+2. The *Packages* workflow builds and checks every package, which takes about an hour.
+   If all pass, it makes a draft release with the packages and `SHA256SUMS`
+   (`packaging/release-assets.py`), and the pull requests merged since the
+   last release. Tags with a suffix are marked as pre-releases.
+3. Read the draft under *Releases* on GitHub, edit its text and publish it.
+   Only people who can write to the repository see it before that.
+
+If a package fails, run the failed jobs again; the draft is made once all have
+passed. While it is a draft, running the workflow again for the tag replaces its
+files. A published release is never changed: fix the problem and tag a new version.
 
 ### Windows
 
