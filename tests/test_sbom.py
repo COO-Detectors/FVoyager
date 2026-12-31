@@ -62,6 +62,7 @@ class Conan(Case):
     def setUp(self):
         super().setUp()
         self.build = self.dir / "build"
+        self.locked: list[str] = []
         self.files = self.dir / "FVoyager"
         self.dependencies = [
             dependency("qt", "6.12.1", shared=True, binaries=["Qt6Core.dll", "qwindows.dll"], requires=["zlib"],
@@ -88,8 +89,10 @@ class Conan(Case):
     def make(self, *extra) -> tuple[int, str, dict]:
         write(self.build / "generators/dependencies.json", json.dumps(self.dependencies))
         write(self.build / "fetched-libraries.json", json.dumps(self.fetched))
+        locked = self.locked or [f"{d['name']}/{d['version']}" for d in self.dependencies]
+        lock = write(self.dir / "x.lock", json.dumps({"requires": [f"{r}#rev%1.0" for r in locked + ["opengl/system"]]}))
         out = self.dir / "out/x.cdx.json"
-        code, text = self.run_tool("conan", "--build", self.build, "--files", self.files,
+        code, text = self.run_tool("conan", "--build", self.build, "--lockfile", lock, "--files", self.files,
                                    "--platform", "windows-x86_64", "--out", out, *extra, self.zip)
         return code, text, json.loads(out.read_text(encoding="utf-8"))
 
@@ -164,6 +167,14 @@ class Conan(Case):
         self.assertEqual(code, 1)
         self.assertIn("FVoyager's own LICENSE", text)
 
+    def test_fails_without_something_locked(self):
+        self.locked = ["qt/6.12.1", "zlib/1.5", "md4c/0.5"]
+        code, text, _ = self.make()
+        self.assertEqual(code, 1)
+        self.assertIn("md4c/0.5 is in x.lock, but not on the list", text)
+        self.assertIn("zlib/1.5 is in x.lock", text)
+        self.assertNotIn("opengl", text)
+
     def test_fails_without_exprtk(self):
         self.fetched = []
         code, text, _ = self.make()
@@ -193,7 +204,7 @@ class Conan(Case):
 
 
 class Flatpak(Case):
-    HDF5 = "0fe0459fc24d71be13d5f266513c2832b525671b"   # as in our manifest; flatpak-builder drops the tag
+    HDF5 = "https://github.com/HDFGroup/hdf5.git"
 
     def make(self, dsn: str, hdf5: str = HDF5) -> tuple[int, str, dict]:
         files = self.dir / "files"
@@ -204,8 +215,8 @@ class Flatpak(Case):
             "modules": [
                 {"name": "exprtk", "sources": [{"type": "git", "tag": "0.0.3", "commit": "a4",
                                                 "url": "https://github.com/ArashPartow/exprtk.git"}]},
-                {"name": "hdf5", "sources": [{"type": "git", "commit": hdf5,
-                                              "url": "https://github.com/HDFGroup/hdf5.git"}]},
+                {"name": "hdf5", "sources": [{"type": "git", "commit": "0f",
+                                              "url": hdf5}]},
                 {"name": "fvoyager", "config-opts": [f"-DFV_SENTRY_DSN_VIEWER={dsn}"],
                  "sources": [sentry, {"type": "dir", "path": "/src"}]}]}))
         write(files / "bin/fvoyager", ELF)
@@ -225,10 +236,14 @@ class Flatpak(Case):
         parts = {c["bom-ref"]: c for c in bom["components"]}
         self.assertEqual(set(parts), {"exprtk@0.0.3", "hdf5@1.14.5", "org.kde.Platform@6.10"})
         self.assertEqual([f["name"] for f in parts["hdf5@1.14.5"]["components"]], ["lib/libhdf5.so.310"])
+        # The tag and commit of our manifest, which flatpak-builder does not keep.
+        self.assertEqual(parts["hdf5@1.14.5"]["purl"], "pkg:github/hdfgroup/hdf5@hdf5_1.14.5")
+        self.assertEqual(parts["hdf5@1.14.5"]["externalReferences"][0]["comment"],
+                         "commit 0fe0459fc24d71be13d5f266513c2832b525671b")
         self.assertEqual(parts["org.kde.Platform@6.10"]["type"], "platform")
 
     def test_fails_without_a_version(self):
-        code, text, _ = self.make("", hdf5="0" * 40)
+        code, text, _ = self.make("", hdf5="https://github.com/fork/hdf5.git")
         self.assertEqual(code, 1)
         self.assertIn("the version of hdf5 is not known", text)
 

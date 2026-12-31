@@ -2,7 +2,7 @@
 """Writes the software bill of materials (SBOM) of a package, as CycloneDX 1.6
 JSON, and checks that the package matches it.
 
-    sbom.py conan --build <build folder> [options] <package>...
+    sbom.py conan --build <build folder> --lockfile <lockfile> [options] <package>...
     sbom.py flatpak [options] <package>...
 
 <package>: the file or files people download, all with the same content.
@@ -21,7 +21,7 @@ Where the list comes from:
   flatpak  the manifest flatpak-builder puts in the package, manifest.json
 
 It fails if a program or library in the package belongs to nothing on the
-list, or if the licence text of something on the list is missing. What is not
+list, if something in Conan's lockfile is not on it, or if the licence text of something on the list is missing. What is not
 known is stated as such in the file (docs/BUILDING.md, "SBOMs").
 """
 
@@ -192,9 +192,11 @@ def source_purl(name: str, version: str, url: str) -> str:
 
 def from_flatpak(files: Path) -> tuple[list[Library], dict]:
     manifest = json.loads((files / "manifest.json").read_text(encoding="utf-8"))
-    # flatpak-builder keeps only the commit of a source; the tag is in ours.
+    # flatpak-builder writes neither the tag of a source, nor always the same
+    # commit (that of the tag itself, if it has one): both are in ours.
     ours = next((HERE / "flatpak").glob("*.yml")).read_text(encoding="utf-8")
-    tags = {commit: tag for tag, commit in re.findall(r"tag: '?([^'\s]+)'?\s+commit: (\w+)", ours)}
+    pins = {url: (tag, commit) for url, tag, commit in
+            re.findall(r"url: (\S+)\s+tag: '?([^'\s]+)'?\s+commit: (\w+)", ours)}
     sources: list[tuple[str, dict]] = []
     for module in manifest["modules"]:
         if module["name"] != "fvoyager":
@@ -204,10 +206,10 @@ def from_flatpak(files: Path) -> tuple[list[Library], dict]:
             sources += [("sentry-native", s) for s in module["sources"] if "sentry" in s.get("url", "")]
     libraries = []
     for name, s in sources:
-        tag = s.get("tag") or tags.get(s.get("commit"), "")
+        tag, commit = pins.get(s["url"], ("", s.get("commit")))
         numbers = r"\d+(?:\.\d+)+"
         version = re.search(numbers, tag or s["url"].rsplit("/", 1)[-1]) or re.search(numbers, s["url"])
-        source = {"url": s["url"], "sha256": s.get("sha256"), "commit": s.get("commit")}
+        source = {"url": s["url"], "sha256": s.get("sha256"), "commit": commit}
         libraries.append(Library(name, version[0] if version else "",
                                  purl=source_purl(name, tag or (version[0] if version else ""), s["url"]),
                                  sources=[source], patterns=TABLE["components"].get(name, {}).get("files")))
@@ -277,6 +279,14 @@ def check_texts(root: Path, libraries: list[Library]) -> list[str]:
     return problems
 
 
+def check_lockfile(lockfile: Path, libraries: list[Library]) -> list[str]:
+    """What is built into another library leaves no file to notice it by."""
+    listed = {f"{lib.name}/{lib.version}" for lib in libraries}
+    locked = {r.split("#")[0] for r in json.loads(lockfile.read_text(encoding="utf-8"))["requires"]}
+    return [f"{r} is in {lockfile.name}, but not on the list"
+            for r in sorted(locked - listed) if not r.endswith("/system")]
+
+
 def document(args: argparse.Namespace, own: list[Path], libraries: list[Library], manifest: dict | None) -> dict:
     epoch = os.environ.get("SOURCE_DATE_EPOCH")
     when = datetime.fromtimestamp(int(epoch), timezone.utc) if epoch else datetime.now(timezone.utc)
@@ -340,6 +350,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("kind", choices=["conan", "flatpak"])
     parser.add_argument("packages", type=Path, nargs="+")
     parser.add_argument("--build", type=Path)
+    parser.add_argument("--lockfile", type=Path)
     parser.add_argument("--files", type=Path, required=True)
     parser.add_argument("--platform", required=True)
     parser.add_argument("--version", default="")
@@ -347,8 +358,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--with", dest="extra", action="append", default=[], metavar="NAME=VERSION")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.kind == "conan" and not args.build:
-        parser.error("conan needs --build")
+    if args.kind == "conan" and not (args.build and args.lockfile):
+        parser.error("conan needs --build and --lockfile")
     if not args.version:
         m = re.search(r"-(\d[^-/]*)-", args.packages[0].name)
         if not m:
@@ -367,6 +378,8 @@ def main(argv: list[str]) -> int:
     libraries += [toolchain(*e.split("=", 1)) for e in args.extra]
 
     own, problems = match(args.files, libraries)
+    if args.kind == "conan":
+        problems += check_lockfile(args.lockfile, libraries)
     # A shared library that nothing in the package loads was left out of it.
     left_out = [lib for lib in libraries if lib.shared and lib.binaries and not lib.files]
     libraries = [lib for lib in libraries if lib not in left_out]

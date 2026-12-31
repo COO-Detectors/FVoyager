@@ -199,7 +199,7 @@ jobs:
       - name: SBOM
         run: |
           package=$(ls fvoyager-server-*-linux-x86_64.tar.gz)
-          python packaging/sbom.py conan --build build/Release --files "dist/${package%.tar.gz}" \
+          python packaging/sbom.py conan --build build/Release --lockfile packaging/conan/linux-portable-server.lock --files "dist/${package%.tar.gz}" \
             --name fvoyager-server --platform linux-x86_64 --with "gcc-runtime=$(gcc -dumpfullversion)" \
             --out "sbom/${package%.tar.gz}.cdx.json" "$package"
 
@@ -338,7 +338,7 @@ jobs:
         run: |
           files=$(ls -d "$RUNNER_TEMP"/zip/*/)
           zip=$(ls dist/*.zip)
-          python packaging/sbom.py conan --build build --files "$files" --platform windows-x86_64 \
+          python packaging/sbom.py conan --build build --lockfile packaging/conan/windows-msvc.lock --files "$files" --platform windows-x86_64 \
             --out "sbom/$(basename "$zip" .zip).cdx.json" "$zip" "${zip%.zip}.exe"
 
       - uses: actions/upload-artifact@v4
@@ -440,7 +440,7 @@ jobs:
         run: |
           dmg=$(ls dist/*.dmg)
           hdiutil attach "$dmg" -mountpoint "$RUNNER_TEMP/image" -nobrowse -readonly -quiet
-          python packaging/sbom.py conan --build build/Release --files "$RUNNER_TEMP/image/FVoyager.app" \
+          python packaging/sbom.py conan --build build/Release --lockfile packaging/conan/macos-armv8.lock --files "$RUNNER_TEMP/image/FVoyager.app" \
             --platform macos-arm64 --out "sbom/$(basename "$dmg" .dmg).cdx.json" "$dmg"
           hdiutil detach "$RUNNER_TEMP/image" -quiet
 

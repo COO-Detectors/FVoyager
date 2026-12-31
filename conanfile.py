@@ -172,6 +172,12 @@ class FVoyagerRecipe(ConanFile):
         self._list_dependencies()
         toolchain.generate()
 
+    def _bundled(self):
+        """Every library that may be in a package, those included that a shared
+        one has built in, such as Qt's OpenSSL: self.dependencies hides them."""
+        nodes = [n for n in self.subgraph.nodes if n.context == "host" and n.recipe != "Consumer" and not n.test]
+        return sorted({n.ref.name: n.conanfile for n in nodes}.values(), key=lambda d: d.ref.name)
+
     def _collect_licenses(self):
         """Gathers the dependencies' licence files in one folder, with a list
         of them all, and returns its path."""
@@ -179,7 +185,7 @@ class FVoyagerRecipe(ConanFile):
         rmdir(self, folder)
         lines = ["FVoyager is built with these libraries. Their licence texts are in the folders",
                  "of the same names; a library linked into another one may be listed only.", ""]
-        for dep in sorted(self.dependencies.host.values(), key=lambda d: d.ref.name):
+        for dep in self._bundled():
             licence = dep.license if isinstance(dep.license, str) else ", ".join(dep.license or [])
             lines.append(f"{dep.ref.name} {dep.ref.version}: {licence or 'see its home page'} ({dep.homepage})")
             if dep.package_folder:   # None for a binary Conan skipped
@@ -201,7 +207,7 @@ class FVoyagerRecipe(ConanFile):
             return [s for d in data.values() for s in sources(d)]
 
         entries = []
-        for dep in sorted(self.dependencies.host.values(), key=lambda d: d.ref.name):
+        for dep in self._bundled():
             version = str(dep.ref.version)
             if version == "system":   # opengl: a part of macOS, not of the package
                 continue
