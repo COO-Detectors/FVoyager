@@ -73,6 +73,7 @@ add_library(fvcore ${_fv_core_type}
   include/fv/core/remote/RemoteClient.h
   include/fv/core/remote/RemoteServer.h
   include/fv/core/remote/RemoteTileSource.h
+  include/fv/core/remote/RoiSync.h
   include/fv/core/remote/TargetStore.h
   PlaneAccess.h
   RegionGeometry.h
@@ -143,6 +144,7 @@ add_library(fvcore ${_fv_core_type}
   remote/RemoteClient.cpp
   remote/RemoteServer.cpp
   remote/RemoteTileSource.cpp
+  remote/RoiSync.cpp
   remote/TargetStore.cpp)
 add_library(fv::core ALIAS fvcore)
 

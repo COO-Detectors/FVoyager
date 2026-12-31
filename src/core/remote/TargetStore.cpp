@@ -369,7 +369,7 @@ Region TargetStore::setRoi(const std::string& target, Region roi) {
     // The default region colour means "not chosen": keep the ROI's, or give a new one its own.
     if (roi.style.color == RegionStyle{}.color) roi.style.color = it != list.end() ? it->style.color : roiStyle(list).color;
     // Likewise the default line style and width and no fill (a move, or a
-    // client that does not set them), unless setRoiStyle replaces the style.
+    // client that does not set them), unless replaceRoi replaces the style.
     if (it != list.end() && !replaceStyle_) {
         if (roi.style.line == LineStyle::Default) roi.style.line = it->style.line;
         if (roi.style.lineWidth <= 0.0) roi.style.lineWidth = it->style.lineWidth;
@@ -384,6 +384,10 @@ Region TargetStore::setRoi(const std::string& target, Region roi) {
 Region TargetStore::setRoiStyle(const std::string& target, const std::string& name, const RegionStyle& style) {
     Region roi = findRoi(resolve(target).rois, name);
     roi.style = style;
+    return replaceRoi(target, std::move(roi));
+}
+
+Region TargetStore::replaceRoi(const std::string& target, Region roi) {
     replaceStyle_ = true;
     try {
         Region stored = setRoi(target, std::move(roi));
@@ -769,7 +773,7 @@ void TargetStore::addRegions(RegionsCommand command) {
     Target& t = resolve(command.target);
     if (command.replace) t.remoteRegions.clear();
     for (Region& r : command.regions) {
-        if (r.source.empty()) r.source = "remote";
+        if (r.source.empty() || r.source == kRoiSource) r.source = "remote";   // a copy of an ROI is not one
         t.remoteRegions.push_back(std::move(r));
     }
     emitRegions(t.name);

@@ -284,6 +284,11 @@ private:
     /// what the server has (a change in the window, by a local client or by
     /// Keep View), so scripts there see it.
     void pushMirrorSettings(const QString& name);
+    /// Makes a mirror's ROIs the same here and on its server, both ways (in
+    /// the background, one exchange at a time). `changedHere`: only needed if
+    /// they differ from what the server is known to have.
+    void syncMirrorRois(const QString& name, bool changedHere = false);
+    void serverRegionsChanged(ServerConnection* connection, const QString& target);
     /// Fills and shows the HDU list for the mirror on screen, or hides it.
     void showMirrorHdus();
     /// HDU list selection for the mirror on screen.
@@ -774,6 +779,11 @@ private:
     /// window/… in QSettings.
     void restoreWindowLayout();
     void saveWindowLayout();
+    struct MirrorRois {
+        std::optional<std::vector<fv::Region>> known;   // what both sides had when they last agreed
+        bool busy = false;                              // an exchange is under way
+        bool again = false;                             // something changed meanwhile
+    };
     struct Mirror {
         QPointer<ServerConnection> connection;
         std::string target;   // name on the server
@@ -793,6 +803,8 @@ private:
         bool settingsExpected = true;                     // the next settings fetched come with the file: not announced
         std::uint64_t revision = 0;                       // the server's TargetSummary::revision of the
                                                           // frame shown; 0: not known (an older server)
+        // Replaced when the server restarts, so that an exchange still under way is dropped.
+        std::shared_ptr<MirrorRois> rois = std::make_shared<MirrorRois>();
     };
     std::map<QString, Mirror> mirrors_;   // by local target name
     std::uint64_t headerAsks_ = 0;        // selectMirrorHdu calls: only the latest one's header is shown

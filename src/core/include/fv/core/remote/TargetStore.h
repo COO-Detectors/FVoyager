@@ -224,6 +224,8 @@ public:
     /// Creates or moves an ROI. An existing ROI keeps its colour, line style,
     /// width and fill where `roi` has the defaults (green, Default, 0, none).
     Region setRoi(const std::string& target, Region roi) override;
+    /// Through setRoi, so overrides see it.
+    Region replaceRoi(const std::string& target, Region roi) override;
     /// Replaces the style of the ROI `name` (through setRoi, so overrides
     /// see it as an update); throws NotFound.
     Region setRoiStyle(const std::string& target, const std::string& name, const RegionStyle& style);
@@ -347,7 +349,7 @@ protected:
 private:
     ViewState viewOf(const std::string& target);   // view() without the Keep View fields
     TargetSummary summaryOf(const Target& target) const;
-    bool replaceStyle_ = false;   // inside setRoiStyle
+    bool replaceStyle_ = false;   // inside replaceRoi
     std::vector<Target> targets_;
     std::uint64_t lastRevision_ = 0;   // the latest Target::revision given
     std::string displayed_;

@@ -4243,7 +4243,7 @@ For 0.1 (each is described in §12 unless another section is named):
   image moments (written, 2026-12-29); pixel values
   written on the image when zoomed in far (added and written 2026-12-29); ROIs
   and cut lines remembered with each file (added and written 2026-12-30); ROIs drawn on
-  a server's image kept in step with the server (§12; added 2026-12-30); the interface
+  a server's image kept in step with the server (§12; added and written 2026-12-30); the interface
   in other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (§7; added and written
@@ -5817,23 +5817,32 @@ Steps:
     closed source, and its ordinary licence excludes use at work; its manuals
     do not mention multi-extension or tile-compressed files, or cubes.
     Neither knows FVoyager's profiles and mosaics.
-- **ROIs on a server's image, kept in step with the server (asked for
-  2026-12-30; for 0.1).** Today an ROI drawn on a mirrored target stays in the
-  viewer, so a script or notebook connected to the server never sees it
-  (`wait_for_roi()` waits for ever), and an ROI set there is not shown here.
-  - *There already:* the requests, `RemoteClient::setRoi()`, `removeRoi()` and
-    `regions()`, and the `RegionsChanged` event, which the server sends.
-    `ServerConnection` drops that event. Python needs no change.
-  - *To write:* the viewer's side, as for trims, turns and world settings
-    (`fetchMirrorSettings`, `pushMirrorSettings`): what the server is known to
-    have is kept for each mirror, and only the differences are sent.
-  - *To mind:* sent when the mouse button is released, not while dragging, as
-    `wait_for_roi()` promises; an answer must not undo a newer change made
-    here; ROIs of the same name drawn on both sides (both start at `roi1`);
-    ROIs drawn before connecting again after a lost tunnel; the last change
-    wins between several viewers.
-  - Added regions could follow the same way. Cut lines are the plugin's own,
-    and stay in the viewer.
+- **ROIs on a server's image, kept in step with the server (asked for and
+  written 2026-12-30).** An ROI drawn on a mirrored target reaches the server,
+  so that scripts and notebooks connected to it see it (`wait_for_roi()`), and
+  one set there is shown here.
+  - *The merge* (`fv/core/remote/RoiSync.h`) is by name, against the ROIs both
+    sides had when they last agreed. A change on one side is taken; if both
+    changed an ROI, the viewer's wins, but a changed one is never deleted. Two
+    drawn apart under one name (both sides start at `roi1`) are both kept, the
+    viewer's as the next free `roiN`.
+  - *The viewer's side* (`MainWindow::syncMirrorRois`) runs one exchange at a
+    time for each mirror: read the server's, merge, send, then merge the result
+    with what was changed here meanwhile. It runs when a mirror is opened, on a
+    change here, on the server's `RegionsChanged` event and after a dropped
+    tunnel. A restarted server is sent the ROIs again.
+  - The canvas stores an ROI when the mouse button is released, so nothing is
+    sent while dragging.
+  - `SetRoiRequest.replace_style`: an ordinary update keeps the line style,
+    width and fill where they are unset, so it could not put them back to the
+    default.
+  - An added region tagged as an ROI (a copy of one read back) is stored as
+    "remote", so that it is not taken for one.
+  - Tested: `core.remote` (the merge, and exchanges with a server); by hand
+    with a viewer, a server and a stand-in for `ssh`, also cutting the tunnel
+    and restarting the server.
+  - *Left out:* added regions; cut lines, which are the plugin's own and stay
+    in the viewer.
 - **Hosted notebooks without SSH, through the browser (asked for 2026-12-30;
   after 0.1; an idea, nothing tried).** For Google Colab, or a JupyterHub that
   only offers a web page: the notebook's machine and the desktop cannot

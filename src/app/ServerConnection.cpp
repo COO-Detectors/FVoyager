@@ -465,9 +465,12 @@ void ServerConnection::pollEvents() {
     // A stream of updates is followed at most this often (latest wins: the
     // window refetches the geometry, and tiles as it draws).
     try {
-        while (const std::optional<remote::RemoteEvent> e = client_->nextEvent(std::chrono::milliseconds(0)))
+        while (const std::optional<remote::RemoteEvent> e = client_->nextEvent(std::chrono::milliseconds(0))) {
             if (e->kind == remote::RemoteEvent::Kind::Target)
                 emit targetEvent(QString::fromStdString(e->target), e->targetEvent);
+            else if (e->kind == remote::RemoteEvent::Kind::Regions)
+                emit regionsEvent(QString::fromStdString(e->target));
+        }
     } catch (const std::exception&) {
         // A broken connection shows up as failed requests; keep polling.
     }

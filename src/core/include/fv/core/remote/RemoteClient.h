@@ -60,7 +60,7 @@ public:
     void setDisplay(const DisplayCommand& command);
     void addRegions(const RegionsCommand& command);
     void closeTarget(const std::string& target);
-    Region setRoi(const std::string& target, const Region& roi);
+    Region setRoi(const std::string& target, const Region& roi, bool replaceStyle = false);
     void removeRoi(const std::string& target, const std::string& name);
     std::vector<LayerData> roiData(const std::string& target, const std::string& roi,
                                    std::optional<std::size_t> plane = std::nullopt);

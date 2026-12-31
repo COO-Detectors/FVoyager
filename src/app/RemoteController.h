@@ -5,6 +5,7 @@
 // shown one is displayed in the window until a file is opened.
 
 #include "fv/core/remote/RemoteServer.h"
+#include "fv/core/remote/RoiSync.h"
 #include "fv/core/remote/TargetStore.h"
 
 #include <QObject>
@@ -53,6 +54,9 @@ public:
     fv::Region setRoiStyle(const QString& name, const fv::RegionStyle& style);
     /// Removes the ROI `name`, or all if empty; throws remote::RemoteError.
     void removeRoi(const QString& name);
+    /// Makes changes from elsewhere (a target's server) to the ROIs of
+    /// `target`; throws remote::RemoteError.
+    void changeRois(const std::string& target, const remote::RoiChanges& changes);
     /// Copies the ROI `name` of what is shown to every other image (targets
     /// and the file); see TargetStore::copyRoiToAll. Throws remote::RemoteError.
     remote::TargetStore::RoiCopy copyRoiToAll(const QString& name, bool dryRun);

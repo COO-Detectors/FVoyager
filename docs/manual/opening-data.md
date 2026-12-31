@@ -305,8 +305,10 @@ the **Servers** panel (View ▸ Panels ▸ Servers).
   the entries of the file you opened first. *Add Files as Layers…* is only for
   files on your own disk.
 - **Shared with others:** the targets are the server's, so scripts and other
-  viewers see them too. Trims, flips and world coordinates are kept in step
-  both ways.
+  viewers see them too. ROIs, trims, flips and world coordinates are kept in
+  step both ways, so an ROI you draw can be used in a notebook connected to the
+  server. If two people draw different ROIs with the same name, the server's keeps
+  the name and yours gets a new one. Cut lines and added regions stay in your viewer.
 - **If the connection drops** (sleep, a network change), the panel shows
   *(reconnecting…)* and the viewer reconnects by itself, also to a server that
   was started again with the same name.

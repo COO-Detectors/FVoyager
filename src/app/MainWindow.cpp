@@ -322,7 +322,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     });
     connect(remote_, &RemoteController::displayedRegionsChanged, this, &MainWindow::refreshRegions);
     connect(remote_, &RemoteController::targetRegionsChanged, this,
-            [this](const QString& name) { rememberRois(name.toStdString()); });
+            [this](const QString& name) {
+                rememberRois(name.toStdString());
+                syncMirrorRois(name, /*changedHere=*/true);
+            });
     connect(remote_, &RemoteController::displayedTargetClosed, this, &MainWindow::closeRemoteTarget);
     connect(remote_, &RemoteController::targetsChanged, this, &MainWindow::updateTargetList);
     connect(remote_, &RemoteController::targetRenamed, this, &MainWindow::targetRenamed);
@@ -334,6 +337,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     serverDock_ = addPanel(serverPanel_, tr("Servers"), QStringLiteral("serverDock"), Qt::LeftDockWidgetArea);
     connect(serverPanel_, &ServerPanel::targetActivated, this, &MainWindow::openServerTarget);
     connect(serverPanel_, &ServerPanel::serverTargetChanged, this, &MainWindow::serverTargetChanged);
+    connect(serverPanel_, &ServerPanel::serverRegionsChanged, this, &MainWindow::serverRegionsChanged);
     connect(serverPanel_, &ServerPanel::disconnecting, this, &MainWindow::closeMirrors);
     connect(serverPanel_, &ServerPanel::serverReconnected, this, &MainWindow::serverReconnected);
 
@@ -2863,6 +2867,7 @@ void MainWindow::openServerTarget(ServerConnection* connection, const QString& t
     showMirrorFrame(name, std::move(frame), summary, /*display=*/true);
     fetchMirrorFile(name);
     fetchMirrorSettings(name);
+    syncMirrorRois(name);
 }
 
 void MainWindow::serverTargetChanged(ServerConnection* connection, const QString& target,
@@ -2990,6 +2995,7 @@ void MainWindow::serverReconnected(ServerConnection* connection, bool restarted)
             mirror.serverSettings.reset();
             mirror.hdus.reset();
             mirror.revision = 0;
+            mirror.rois = std::make_shared<MirrorRois>();   // those drawn here are sent again
         }
         bool changed = true;
         if (listed) {
@@ -3006,6 +3012,7 @@ void MainWindow::serverReconnected(ServerConnection* connection, bool restarted)
             any = true;
         }
         fetchMirrorSettings(name);   // settings change without a new revision
+        syncMirrorRois(name);
     }
     for (const QString& name : gone) {
         mirrors_.erase(name);
@@ -3150,6 +3157,71 @@ void MainWindow::fetchMirrorSettings(const QString& name) {
                     remote_->storeTargetSettings(local, merged);
                 }
                 pushMirrorSettings(name);   // what this side has that the server does not say
+            };
+        });
+}
+
+void MainWindow::serverRegionsChanged(ServerConnection* connection, const QString& target) {
+    for (const auto& [name, mirror] : mirrors_)
+        if (mirror.connection == connection && QString::fromStdString(mirror.target) == target) syncMirrorRois(name);
+}
+
+void MainWindow::syncMirrorRois(const QString& name, bool changedHere) {
+    const auto it = mirrors_.find(name);
+    if (it == mirrors_.end() || !it->second.connection) return;
+    const remote::Target* t = remote_->store().find(name.toStdString());
+    if (!t || it->second.connection->isReconnecting()) return;   // done once it is back
+    const std::shared_ptr<MirrorRois> state = it->second.rois;
+    if (state->busy) {
+        state->again = true;
+        return;
+    }
+    if (changedHere && state->known && remote::roiChanges(*state->known, t->rois).empty()) return;
+    state->busy = true;
+    qCDebug(lcMirror) << "exchanging the ROIs of" << name << "with its server;" << t->rois.size() << "here";
+    it->second.connection->inBackground(
+        this, std::chrono::seconds(20),
+        [this, state, target = it->second.target, known = state->known,
+         sent = t->rois](remote::RemoteClient& client) -> std::function<void()> {
+            std::optional<std::vector<fv::Region>> there;
+            QString error;
+            bool gone = false;
+            try {
+                there = remote::exchangeRois(client, target, known, sent);
+            } catch (const remote::RemoteError& e) {
+                error = QString::fromLocal8Bit(e.what());
+                gone = e.code() == remote::RemoteError::Code::NotFound;   // its Removed event says so
+            } catch (const std::exception& e) {
+                error = QString::fromLocal8Bit(e.what());
+            }
+            return [this, state, there, sent, error, gone] {
+                state->busy = false;
+                const auto m = std::find_if(mirrors_.begin(), mirrors_.end(),
+                                            [&](const auto& entry) { return entry.second.rois == state; });
+                if (m == mirrors_.end()) return;   // closed, or its server restarted
+                const QString mirror = m->first;   // it may have been renamed
+                const bool again = std::exchange(state->again, false);
+                const remote::Target* mirrored = remote_->store().find(mirror.toStdString());
+                if (!mirrored) return;
+                if (!there) {
+                    qCDebug(lcMirror) << "exchanging the ROIs of" << mirror << "failed:" << error;
+                    if (!gone && m->second.connection && !m->second.connection->isReconnecting())
+                        statusBar()->showMessage(
+                            tr("Could not keep the ROIs of %1 in step with its server: %2").arg(mirror, error), 8000);
+                    if (again) syncMirrorRois(mirror);
+                    return;
+                }
+                state->known = there;
+                // Changes made here since the exchange began stay, and go next.
+                const std::vector<fv::Region> here = mirrored->rois;
+                const std::vector<fv::Region> now = remote::mergedRois(sent, here, *there);
+                try {
+                    remote_->changeRois(mirror.toStdString(), remote::roiChanges(here, now));
+                } catch (const remote::RemoteError& e) {
+                    statusBar()->showMessage(QString::fromLocal8Bit(e.what()), 8000);
+                    return;
+                }
+                if (again || !remote::roiChanges(*there, now).empty()) syncMirrorRois(mirror);
             };
         });
 }

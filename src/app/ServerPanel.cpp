@@ -273,6 +273,8 @@ void ServerPanel::addConnection(std::unique_ptr<ServerConnection> c) {
         if (e != remote::TargetEvent::Updated && e != remote::TargetEvent::Settings) refresh(raw);
         emit serverTargetChanged(raw, target, e);
     });
+    connect(raw, &ServerConnection::regionsEvent, this,
+            [this, raw](const QString& target) { emit serverRegionsChanged(raw, target); });
     connect(raw, &ServerConnection::healthChanged, this, [this, raw](const QString& problem) {
         QTreeWidgetItem* it = itemOf(raw);
         if (!it || raw->isReconnecting()) return;

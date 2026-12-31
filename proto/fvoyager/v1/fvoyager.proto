@@ -185,6 +185,7 @@ message CloseTargetRequest {
 message SetRoiRequest {
   string target = 1;            // empty = what the window shows
   Region roi = 2;               // empty name = next free "roiN"; same name = update
+  bool replace_style = 3;       // an update takes line style, width and fill as given, also where unset
 }
 
 message RemoveRoiRequest {

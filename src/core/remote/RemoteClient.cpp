@@ -210,10 +210,11 @@ void RemoteClient::closeTarget(const std::string& target) {
     impl_->call(req);
 }
 
-Region RemoteClient::setRoi(const std::string& target, const Region& roi) {
+Region RemoteClient::setRoi(const std::string& target, const Region& roi, bool replaceStyle) {
     fvpb::Request req;
     req.mutable_set_roi()->set_target(target);
     toPb(roi, req.mutable_set_roi()->mutable_roi());
+    req.mutable_set_roi()->set_replace_style(replaceStyle);
     const fvpb::Reply r = impl_->call(req);
     if (r.regions().regions_size() != 1) throw RemoteError(RemoteError::Code::Internal, "set_roi: no ROI in reply");
     return fromPb(r.regions().regions(0));
