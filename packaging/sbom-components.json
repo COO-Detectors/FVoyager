@@ -1,0 +1,80 @@
+{
+  "about": [
+    "What packaging/sbom.py knows of the libraries in the packages, by their name in the Conan",
+    "lockfiles, the Flatpak manifest or CMake's downloads. supplier: who publishes it. license: an",
+    "SPDX expression; without one, what its Conan recipe declares. files: the names its programs",
+    "and libraries have in a package, needed only where the build does not list them (Flatpak, and",
+    "what comes with a compiler). no_text: why no licence text has to be in the package.",
+    "tests/test_sbom.py checks that every library of every build is here."
+  ],
+  "spdx": [
+    "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CFITSIO", "FTL", "GPL-2.0-only", "GPL-2.0-or-later",
+    "GPL-3.0-only", "GPL-3.0-or-later", "ISC", "LGPL-2.0-or-later", "LGPL-2.1-only", "LGPL-2.1-or-later",
+    "LGPL-3.0-only", "LGPL-3.0-or-later", "MIT", "MIT-Modern-Variant", "MPL-2.0", "NCSA", "Unlicense", "Zlib",
+    "bzip2-1.0.6", "libpng-2.0"
+  ],
+  "components": {
+    "abseil": {"supplier": "Google LLC", "license": "Apache-2.0"},
+    "abseil-cpp": {"supplier": "Google LLC", "license": "Apache-2.0", "files": ["libabsl_*"]},
+    "brotli": {"supplier": "Google LLC"},
+    "bzip2": {"supplier": "The bzip2 project"},
+    "ceres-solver": {"supplier": "Google LLC", "license": "BSD-3-Clause", "files": ["libceres.*"]},
+    "cfitsio": {"supplier": "NASA HEASARC", "license": "CFITSIO", "files": ["libcfitsio.*"]},
+    "cli11": {"supplier": "The CLIUtils project", "license": "BSD-3-Clause"},
+    "cppzmq": {"supplier": "The ZeroMQ project", "license": "MIT"},
+    "diplib": {"supplier": "The DIPlib project", "license": "Apache-2.0", "files": ["libdip.*"]},
+    "double-conversion": {"supplier": "Google LLC"},
+    "eigen": {"supplier": "The Eigen project", "license": "MPL-2.0"},
+    "exprtk": {"supplier": "Arash Partow", "license": "MIT"},
+    "freetype": {"supplier": "The FreeType Project"},
+    "glib": {"supplier": "The GNOME Project"},
+    "harfbuzz": {"supplier": "The HarfBuzz project"},
+    "hdf5": {"supplier": "The HDF Group", "files": ["libhdf5.*", "libhdf5_cpp.*"]},
+    "libffi": {"supplier": "The libffi project"},
+    "libgettext": {"supplier": "The GNU Project"},
+    "libiconv": {"supplier": "The GNU Project"},
+    "libpng": {"supplier": "The PNG Development Group"},
+    "libsodium": {"supplier": "Frank Denis"},
+    "libzmq": {"supplier": "The ZeroMQ project", "license": "MPL-2.0", "files": ["libzmq.*"]},
+    "llvm-openmp": {"supplier": "The LLVM Project"},
+    "md4c": {"supplier": "Martin Mitáš"},
+    "openssl": {"supplier": "The OpenSSL Project"},
+    "pcre2": {"supplier": "The PCRE2 project"},
+    "protobuf": {"supplier": "Google LLC", "license": "BSD-3-Clause",
+                 "files": ["libprotobuf*", "libprotoc.*", "libupb.*", "libutf8_*"]},
+    "pthreads4w": {"supplier": "The pthreads4w project"},
+    "qt": {"supplier": "The Qt Company"},
+    "qwt": {"supplier": "Uwe Rathmann", "license": "LGPL-2.1-only WITH Qwt-exception-1.0", "files": ["libqwt.*"]},
+    "sentry-native": {"supplier": "Functional Software, Inc. (Sentry)", "license": "MIT",
+                      "files": ["sentry-crash", "sentry-crash.exe"]},
+    "tomlplusplus": {"supplier": "Mark Gillard", "license": "MIT"},
+    "wcslib": {"supplier": "Mark Calabretta"},
+    "zeromq": {"supplier": "The ZeroMQ project", "license": "MPL-2.0"},
+    "zlib": {"supplier": "Jean-loup Gailly and Mark Adler"}
+  },
+  "toolchain": {
+    "msvc-runtime": {
+      "title": "Microsoft Visual C++ runtime", "supplier": "Microsoft Corporation",
+      "license_name": "Microsoft Software License Terms (Visual Studio distributable code)",
+      "files": ["msvcp140*.dll", "vcruntime140*.dll", "concrt140.dll", "vccorlib140.dll", "vcomp140.dll"],
+      "no_text": "distributed under the terms of Visual Studio"
+    },
+    "d3dcompiler": {
+      "title": "Direct3D HLSL compiler", "supplier": "Microsoft Corporation",
+      "license_name": "Microsoft Software License Terms (Windows SDK distributable code)",
+      "files": ["d3dcompiler_47.dll"],
+      "no_text": "distributed under the terms of the Windows SDK"
+    },
+    "dxc": {
+      "title": "DirectX Shader Compiler", "supplier": "Microsoft Corporation",
+      "license_name": "Microsoft Software License Terms (Windows SDK distributable code)",
+      "files": ["dxcompiler.dll", "dxil.dll"],
+      "no_text": "distributed under the terms of the Windows SDK"
+    },
+    "gcc-runtime": {
+      "title": "GCC runtime libraries, the parts linked into the program", "supplier": "The GNU Project",
+      "license": "GPL-3.0-or-later WITH GCC-exception-3.1", "files": [],
+      "no_text": "the GCC Runtime Library Exception asks for none in a compiled program"
+    }
+  }
+}

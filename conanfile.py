@@ -39,6 +39,7 @@ fvcore is static and the server is one file (DIPlib and wcslib follow
 *:shared=False); every other build keeps them shared.
 """
 
+import json
 import os
 
 import yaml
@@ -164,10 +165,11 @@ class FVoyagerRecipe(ConanFile):
                 # cmake/FVMacBundle.cmake puts Qt's plugins into the app.
                 toolchain.cache_variables["FV_MACDEPLOYQT"] = os.path.join(
                     self.dependencies["qt"].package_folder, "bin", "macdeployqt")
-        if self.options.with_viewer:
-            # The packages carry these libraries, so their licences go in as
-            # well (packaging/FVPackaging.cmake installs the folder).
-            toolchain.cache_variables["FV_THIRD_PARTY_LICENSES"] = self._collect_licenses().replace("\\", "/")
+        # The packages carry these libraries, so their licences go in as well
+        # (packaging/FVPackaging.cmake installs the folder), and the SBOM lists
+        # them (packaging/sbom.py).
+        toolchain.cache_variables["FV_THIRD_PARTY_LICENSES"] = self._collect_licenses().replace("\\", "/")
+        self._list_dependencies()
         toolchain.generate()
 
     def _collect_licenses(self):
@@ -184,6 +186,49 @@ class FVoyagerRecipe(ConanFile):
                 copy(self, "*", os.path.join(dep.package_folder, "licenses"), os.path.join(folder, dep.ref.name))
         save(self, os.path.join(folder, "LIBRARIES.txt"), "\n".join(lines) + "\n")
         return folder
+
+    def _list_dependencies(self):
+        """Writes what packaging/sbom.py needs of every dependency to
+        dependencies.json in the generators folder."""
+        def sources(data):   # conandata.yml nests them by system or in lists
+            if isinstance(data, list):
+                return [s for d in data for s in sources(d)]
+            if not isinstance(data, dict):
+                return []
+            if "url" in data:
+                url = data["url"][0] if isinstance(data["url"], list) else data["url"]
+                return [{"url": url, "sha256": data.get("sha256")}]
+            return [s for d in data.values() for s in sources(d)]
+
+        entries = []
+        for dep in sorted(self.dependencies.host.values(), key=lambda d: d.ref.name):
+            version = str(dep.ref.version)
+            if version == "system":   # opengl: a part of macOS, not of the package
+                continue
+            licence = [dep.license] if isinstance(dep.license, str) else list(dep.license or [])
+            entries.append({
+                "name": dep.ref.name,
+                "version": version,
+                "revision": dep.ref.revision,
+                "licenses": licence,
+                "homepage": dep.homepage,
+                "description": dep.description,
+                "sources": sources(((dep.conan_data or {}).get("sources") or {}).get(version)),
+                "requires": sorted(d.ref.name for r, d in dep.dependencies.host.items() if r.direct),
+                "shared": str(dep.options.get_safe("shared")) == "True",
+                "installed": bool(dep.package_folder),
+                "binaries": self._shared_libraries(dep.package_folder) if dep.package_folder else [],
+            })
+        save(self, os.path.join(self.generators_folder, "dependencies.json"), json.dumps(entries, indent=1))
+
+    @staticmethod
+    def _shared_libraries(folder):
+        """The names of the shared libraries and plugins in a package."""
+        names = set()
+        for path, _, files in os.walk(folder):
+            framework = ".framework" in path
+            names.update(f for f in files if framework or f.endswith((".dll", ".dylib", ".so")) or ".so." in f)
+        return sorted(names)
 
     def build(self):
         cmake = CMake(self)

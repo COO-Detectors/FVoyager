@@ -54,6 +54,9 @@ FetchContent_Declare(sentry
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
   SYSTEM)
 FetchContent_MakeAvailable(sentry)
+fv_fetched(sentry-native VERSION ${FV_SENTRY_VERSION} SHA256 ${FV_SENTRY_SHA256}
+  URL https://github.com/getsentry/sentry-native/releases/download/${FV_SENTRY_VERSION}/sentry-native.zip
+  LICENSE "${sentry_SOURCE_DIR}/LICENSE")
 
 add_library(fv_dep_sentry INTERFACE)
 target_link_libraries(fv_dep_sentry INTERFACE sentry)
