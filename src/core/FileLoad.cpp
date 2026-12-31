@@ -540,6 +540,7 @@ const Profile* profileFor(const LoadContext& context, io::DataSource& file, std:
 std::vector<std::filesystem::path> exposureFiles(
     const LoadContext& context, io::DataSource& file,
     const std::function<std::optional<Metadata>(const std::filesystem::path&)>& readPrimary) {
+    if (io::isAddress(file.path())) throw Failure("the other files of an exposure are only looked for on disk");
     const Profile* profile = profileFor(context, file);
     if (!profile) throw Failure("no profile for " + shownName(file) + ", so nothing says which files belong with it");
     const std::optional<ProfileGroup> group = ProfileGroup::of(*profile);

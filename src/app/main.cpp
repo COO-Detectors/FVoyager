@@ -54,6 +54,9 @@ file name may pick one entry in brackets, as ds9 takes it: flat.fits[1],
 flat.fits[AMPE], run.h5[/entry/data] (quote it in the shell). Several files
 open as one target each, the last one shown.
 
+An address opens an array on a Tiled server: tiled://host/path/to/array, or
+tiled+http://host:port/... for one without HTTPS on another computer.
+
 When a viewer is already running, the files open there and this command
 exits, unless --new-window is given. Qt's own options (-platform, -style...)
 are passed on to Qt.)";
@@ -104,6 +107,11 @@ bool handToRunningViewer(const std::vector<std::string>& files, const std::strin
     std::vector<std::string> given, absolute, problems;
     for (const std::string& f : files) {
         const fv::io::EntrySpec spec = fv::io::parseEntrySpec(f);
+        if (fv::io::isAddress(spec.path)) {   // the viewer says if there is nothing there
+            given.push_back(f);
+            absolute.push_back(f);
+            continue;
+        }
         std::error_code ec;
         const std::filesystem::path path = std::filesystem::absolute(spec.path, ec);
         if (ec || !std::filesystem::exists(path, ec)) {
@@ -154,7 +162,7 @@ int main(int argc, char* argv[]) {
     fv::config::CliOptions options;
     std::vector<std::string> files;
     bool mosaic = false, newWindow = false, crashTest = false, noRemote = false, listPlugins = false, versions = false, selfTest = false;
-    cli.add_option("files", files, "image files to open")->type_name("FILE");
+    cli.add_option("files", files, "image files or tiled:// addresses to open")->type_name("FILE");
     cli.add_flag("--mosaic", mosaic, "open the files given as one mosaic");
     cli.add_flag("--new-window", newWindow, "start a new viewer even if one is running");
     fv::config::addKeyOption(cli, options, "--name", "remote.name",

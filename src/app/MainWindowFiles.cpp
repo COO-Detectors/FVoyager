@@ -11,6 +11,7 @@
 
 #include "RemoteController.h"
 #include "SaveProfileDialog.h"
+#include "Tiled.h"
 
 #include "fv/core/Error.h"
 #include "fv/core/FileLoad.h"
@@ -78,9 +79,19 @@ std::filesystem::path fsPathOf(const std::string& narrow) {
 QString decoded(const std::string& narrow) { return QFile::decodeName(QByteArray::fromStdString(narrow)); }
 
 bool samePath(const QString& a, const QString& b) {
+    if (io::isAddress(a.toStdString()) || io::isAddress(b.toStdString())) return a == b;
     std::error_code e;
     return std::filesystem::equivalent(std::filesystem::path(QFile::encodeName(a).toStdString()),
                                        std::filesystem::path(QFile::encodeName(b).toStdString()), e);
+}
+
+/// As every part of the window knows it: a tiled:// address in its one form.
+/// Throws InvalidInput for an address nothing here opens.
+QString pathToOpen(const QString& path) {
+    if (tiled::Address::is(path)) return tiled::Address::parse(path).text();
+    if (io::isAddress(path.toStdString()))
+        throw InvalidInput(path.toStdString() + ": only files and tiled:// addresses can be opened");
+    return path;
 }
 } // namespace
 
@@ -103,12 +114,21 @@ bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace
             asMosaic = false;
         }
     }
+    try {
+        for (QString& p : paths) p = pathToOpen(p);
+    } catch (const InvalidInput& e) {
+        QMessageBox::critical(this, tr("Could Not Open"), QString::fromStdString(e.what()));
+        return false;
+    }
+    for (const QString& p : paths)   // nothing says whether it changed
+        if (io::isAddress(p.toStdString())) io::FileCache::shared().forget(p.toStdString());
+    const std::function<void(const QString&)> asked = finished;
     // What it replaces: the file target in the current view now.
     QString replaced;
     if (replace)
         if (const remote::Target* t = shownFileTarget()) replaced = QString::fromStdString(t->name);
     const QString fileName = QFileInfo(paths.front()).fileName();
-    lastDirectory_ = QFileInfo(paths.back()).absolutePath();
+    if (!io::isAddress(paths.back().toStdString())) lastDirectory_ = QFileInfo(paths.back()).absolutePath();
     const bool oneEntry = !asMosaic && paths.size() == 1;
     fv::LoadContext context = loadContext(paths);
     const QPointer<MainWindow> self(this);
@@ -126,14 +146,19 @@ bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace
         finished = [this, fileName](const QString& error) {
             if (!error.isEmpty()) QMessageBox::critical(this, tr("Could not open %1").arg(fileName), error);
         };
-    auto done = [this, paths, replaced, fileName, serial, finished = std::move(finished)](LoadOutcome& out) {
+    auto done = [this, given, asMosaic, replace, asked, paths, replaced, fileName, serial,
+                 finished = std::move(finished)](LoadOutcome& out) {
         // Opened after this one: that one is shown, this one only added.
         const bool show = serial == openSerial_;
-        if (!out.errors.isEmpty()) return finished(out.errors.front());
+        if (!out.errors.isEmpty()) {
+            if (!askForTiledKey(paths, [this, given, asMosaic, replace, asked] { openFiles(given, asMosaic, replace, asked); }))
+                finished(out.errors.front());
+            return;
+        }
         // Opens of the same file share its target (two entries of it, say):
         // one started later that is already there stays.
         QStringList files;
-        for (const QString& p : paths) files << QFileInfo(p).canonicalFilePath();
+        for (const QString& p : paths) files << (io::isAddress(p.toStdString()) ? p : QFileInfo(p).canonicalFilePath());
         std::uint64_t& landed = landedOpens_[files];
         if (landed > serial) return finished({});
         landed = serial;
@@ -439,6 +464,14 @@ void MainWindow::updateLoadingStatus() {
 
 std::string MainWindow::openFileForClient(const remote::OpenFileCommand& command) {
     const QString path = decoded(command.path);
+    if (io::isAddress(command.path)) io::FileCache::shared().forget(command.path);   // nothing says whether it changed
+    try {
+        io::FileCache::shared().open(command.path);
+    } catch (const tiled::KeyNeeded& e) {   // asked for here: a key does not belong in a script
+        QTimer::singleShot(0, this, [this, path] { askForTiledKey({path}, [] {}); });
+        throw remote::RemoteError(remote::RemoteError::Code::BadRequest,
+                                  std::string(e.what()) + ". The viewer asks for it: enter it there, then open this again");
+    }
     std::optional<int> hdu = command.hdu;
     if (!command.hduName.empty())   // by name: which number that is
         hdu = remote::TargetStore::entryOf(*io::FileCache::shared().open(command.path), std::nullopt, command.hduName);
@@ -455,6 +488,10 @@ std::string MainWindow::openFileForClient(const remote::OpenFileCommand& command
         if (command.valuesAsStored) s.valuesAsStored = *command.valuesAsStored;
         saveFileState(QFile::encodeName(path).toStdString());
     }
+    // A folder on a Tiled server need not be one exposure's.
+    if (!hdu && !command.wholeExposure.value_or(false))
+        if (const auto file = io::FileCache::shared().open(command.path); !file->opensTogether())
+            hdu = remote::TargetStore::entryToOpen(*file, std::nullopt, {}, /*together=*/false);
     QStringList paths{path};
     if (command.wholeExposure.value_or(false)) {
         try {
