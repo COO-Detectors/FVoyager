@@ -4236,8 +4236,8 @@ For 0.1 (each is described in §12 unless another section is named):
   and file formats as plugins (written, 2026-12-30); writing FITS and HDF5
   (images written, 2026-12-30); reading Zarr (a plugin that is not built by
   default), from
-  disk and over HTTP; Tiled (below; `tiled://` addresses written, 2026-12-31, the
-  dialog to connect and browse not yet); SAMP (images and sky
+  disk and over HTTP; Tiled (below; written, 2026-12-31: `tiled://` addresses,
+  connecting and browsing); SAMP (images and sky
   positions, no tables: written, 2026-12-30).
 - *Viewer:* exporting data from every panel through one dialog (written, 2026-12-30); editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
@@ -5602,8 +5602,16 @@ Steps:
     Tested: `app.tiled` (a server played by the test), and by hand with
     Tiled 0.2.25 serving FITS files by HDU (pixels, places and headers as
     from disk), and a 12000 × 12000 array behind an API key.
-    Next: File ▸ *Connect to Tiled Server…*, which takes a web address and
-    browses. Not for 0.1: tables, 1-D arrays as curves, live frames,
+    *Connecting and browsing, as written (2026-12-31):* File ▸ *Connect to
+    Tiled Server…* takes a web address as Tiled's without guessing
+    (`Address::fromWeb`; the key in the one `tiled serve` prints is used but
+    not kept), and the Tiled dock (`TiledPanel`) lists folders as they are
+    expanded, a page of 100 at a time and without their metadata.
+    Double-clicking a folder whose arrays all have FITS headers opens it, its
+    images together, as its address does everywhere; others are expanded.
+    Requests run on the panel's own threads. Tested in `app.tiled`, and by
+    hand on the same server. Searching is left to Tiled's web page.
+    Not for 0.1: tables, 1-D arrays as curves, live frames,
     facility logins (OIDC).
   - **Similar services, suggested 2026-12-26** (none designed; most useful
     here first):

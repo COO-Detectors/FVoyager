@@ -511,6 +511,73 @@ private:
 
 } // namespace
 
+// --- browsing ---------------------------------------------------------------------
+
+namespace {
+
+Entry entryOf(const Json& node) {
+    const Json& attributes = node["attributes"];
+    const Json& structure = attributes["structure"];
+    const std::string family = attributes["structure_family"].string();
+    Entry out;
+    out.id = QString::fromStdString(node["id"].string());
+    out.kind = QString::fromStdString(family);
+    if (family == "container") {
+        out.folder = true;
+        if (const auto count = structure["count"].integer()) {
+            out.size = QString::number(*count);
+            out.empty = *count == 0;
+        }
+    } else if (family == "array") {
+        if (const auto shape = shapeOf(structure)) {
+            out.kind = QString::fromStdString(typeName(*shape));
+            for (const long long n : shape->axes())
+                out.size += (out.size.isEmpty() ? QString() : QStringLiteral(" x ")) + QString::number(n);
+            out.image = shape->shape.size() >= 2;
+        }
+    }
+    return out;
+}
+
+/// The first or next page of a folder, as the server sends it.
+Json page(Client& client, const Address& folder, std::size_t from, const QByteArray& fields) {
+    const qsizetype prefix = client.prefixOf(folder);
+    const QByteArray query = "page%5Boffset%5D=" + QByteArray::number(static_cast<qulonglong>(from)) + "&page%5Blimit%5D=100" + fields;
+    return Json::parse(wait(client.get(folder, prefix, {QStringLiteral("search"), folder.path.mid(prefix), query})));
+}
+
+} // namespace
+
+Listing listFolder(Client& client, const Address& folder, std::size_t from) {
+    // Without the metadata, which may be a long header for each.
+    const Json reply = page(client, folder, from, "&fields=structure_family&fields=structure");
+    Listing out;
+    for (const Json& node : reply["data"].items)
+        if (Entry e = entryOf(node); !e.id.isEmpty()) out.entries.push_back(std::move(e));
+    out.next = from + reply["data"].items.size();
+    out.more = !reply["data"].items.empty() && !reply["links"]["next"].string().empty();
+    out.total = reply["meta"]["count"].integer().value_or(-1);
+    return out;
+}
+
+Entry entryAt(Client& client, const Address& address) {
+    const qsizetype prefix = client.prefixOf(address);
+    const Json reply = Json::parse(wait(client.get(address, prefix, {QStringLiteral("metadata"), address.path.mid(prefix), {}})));
+    if (!reply["data"].isObject()) throw Failure(address.text().toStdString() + ": the Tiled server's answer was not understood");
+    return entryOf(reply["data"]);
+}
+
+bool holdsOneFile(Client& client, const Address& folder) {
+    bool any = false;
+    const Json reply = page(client, folder, 0, {});
+    for (const Json& node : reply["data"].items) {
+        if (!entryOf(node).image) continue;
+        if (!fitsHeader(node["attributes"]["metadata"])) return false;
+        any = true;
+    }
+    return any;
+}
+
 std::shared_ptr<const io::DataFormat> format(std::shared_ptr<Client> client) {
     return std::make_shared<Format>(std::move(client));
 }

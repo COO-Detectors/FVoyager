@@ -371,8 +371,25 @@ effect and where each came from.
 
 ## Tiled servers
 
-FVoyager opens arrays from a [Tiled](https://blueskyproject.io/tiled) server by
-their address, from the command line or Python:
+FVoyager opens arrays from a [Tiled](https://blueskyproject.io/tiled) server.
+
+**Connecting:** File ▸ *Connect to Tiled Server…* takes the server's web address,
+such as `https://tiled.example.org` or `http://localhost:8000`, and lists its
+folders in the **Tiled** panel (View ▸ Panels ▸ Tiled). An address copied from
+Tiled's own web page goes straight to that folder or image. Servers you have
+connected to are offered again.
+
+**Browsing:**
+
+- Double-click an image to open it, in place of the file shown. Right-click ▸
+  *Open as New Target* keeps that one too.
+- Double-click a folder to list it. If it is a FITS file, it opens instead, with
+  all its images; the arrow beside it lists them.
+- Long folders are listed 100 entries at a time: double-click *More…* for the next.
+- What FVoyager cannot show, such as a table, is greyed out.
+- Right-click ▸ *Copy Address* gives the address to use as below.
+
+**By address,** from the command line or Python:
 
 ```bash
 fvoyager tiled://lab.example/run42/detector
@@ -388,10 +405,10 @@ fv.open("tiled://lab.example/run42/detector")
 | `tiled://host/…` | Encrypted (HTTPS); not encrypted for a server on your own computer |
 | `tiled+http://host:8000/…` | Not encrypted, for a server without HTTPS on another computer |
 
-**Finding the address:** open the array in Tiled's own web page, copy the
-address, and put `tiled://` in place of `https://`. The `/ui/browse/` in it
-may stay. Characters such as spaces have to be written as the browser has them
-(`%20`).
+**Finding the address:** use *Copy Address* in the Tiled panel, or open the array
+in Tiled's own web page, copy the address, and put `tiled://` in place of
+`https://`. The `/ui/browse/` in it may stay. Characters such as spaces have to
+be written as the browser has them (`%20`).
 
 **What opens:**
 
@@ -399,10 +416,10 @@ may stay. Characters such as spaces have to be written as the browser has them
   Further dimensions are planes, and so are the colours of a colour picture.
   Its metadata is in the Header panel, a value inside another as
   `sample.name`.
-- **A FITS file,** if the server passes on its headers, opens as it would from
-  disk: its HDUs in the HDUs panel, mosaics placed by `DETSEC`, trimming and
-  instrument profiles. Keyword comments are missing, as Tiled does not send
-  them.
+- **A FITS file,** if the server passes on its headers, opens with all its images
+  as a mosaic, placed by `DETSEC` and the like. Its HDUs are in the HDUs panel;
+  trimming and instrument profiles work as from disk. Keyword comments are
+  missing, as Tiled does not send them.
 - **Any other folder** shows its first image, and the HDUs panel lists the
   rest, including what is in the folders inside it. Of a very large folder it
   lists the first 1000 entries, and looks into 30 folders at most.
@@ -413,10 +430,11 @@ again fetches it anew.
 **API keys:** if the server needs one, FVoyager's window asks for it. It is
 sent to that server only. With *Remember it on this computer* it is kept in
 `tiled-keys.json` in your settings folder, which only you can read but is not
-encrypted. Do not put the key in the address: it is refused there, as
-addresses are shown and remembered.
+encrypted. *Connect to Tiled Server…* also takes the address with a key that
+`tiled serve` prints, and forgets the key when you close FVoyager. In a
+`tiled://` address a key is refused, as those are shown and remembered.
 
-**Not possible yet:** browsing a server from inside FVoyager, tables, signing
+**Not possible yet:** searching a server (its web page can), tables, signing
 in with a facility's login, frames as they are taken, and opening addresses
 through `fvoyager-server`.
 

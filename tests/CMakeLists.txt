@@ -338,14 +338,17 @@ if(FV_BUILD_VIEWER)
   target_link_libraries(test_samp PRIVATE fv::core Qt6::Network fv::warnings)
   add_test(NAME app.samp COMMAND test_samp)
 
-  # Arrays from a Tiled server the test plays itself.
+  # Arrays from a Tiled server the test plays itself, and the panel that browses it; offscreen.
   add_executable(test_tiled test_tiled.cpp testing.h
                  ${PROJECT_SOURCE_DIR}/src/app/Tiled.h ${PROJECT_SOURCE_DIR}/src/app/Tiled.cpp
                  ${PROJECT_SOURCE_DIR}/src/app/TiledJson.h ${PROJECT_SOURCE_DIR}/src/app/TiledJson.cpp
-                 ${PROJECT_SOURCE_DIR}/src/app/TiledSource.cpp)
+                 ${PROJECT_SOURCE_DIR}/src/app/TiledSource.cpp
+                 ${PROJECT_SOURCE_DIR}/src/app/TiledPanel.h ${PROJECT_SOURCE_DIR}/src/app/TiledPanel.cpp)
+  set_target_properties(test_tiled PROPERTIES AUTOMOC ON)
   target_include_directories(test_tiled PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
-  target_link_libraries(test_tiled PRIVATE fv::core Qt6::Network fv::warnings)
+  target_link_libraries(test_tiled PRIVATE fv::ui fv::core Qt6::Network fv::warnings)
   add_test(NAME app.tiled COMMAND test_tiled)
+  set_tests_properties(app.tiled PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   # Exporting the panels' tables, built from the app's source, offscreen.
   add_executable(test_export_dialog test_export_dialog.cpp testing.h

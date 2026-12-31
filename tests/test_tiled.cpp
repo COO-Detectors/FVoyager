@@ -4,6 +4,7 @@
 
 #include "Tiled.h"
 #include "TiledJson.h"
+#include "TiledPanel.h"
 #include "testing.h"
 
 #include "fv/core/ImageDocument.h"
@@ -13,11 +14,15 @@
 #include "fv/core/io/MosaicFile.h"
 #include "fv/core/ViewMemory.h"
 
-#include <QCoreApplication>
+#include <QApplication>
+#include <QElapsedTimer>
+#include <QMessageBox>
+#include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTreeWidget>
 #include <QUrlQuery>
 
 #include <atomic>
@@ -219,7 +224,8 @@ private:
                 data += (data.isEmpty() ? "" : ",") +
                         node((folder.isEmpty() ? QByteArray() : folder + "/") + all[static_cast<std::size_t>(i)]);
             return send(s, 200, "{\"data\":[" + data + "],\"links\":{\"next\":" +
-                                    (i < static_cast<int>(all.size()) ? "\"more\"" : "null") + "}}");
+                                    (i < static_cast<int>(all.size()) ? "\"more\"" : "null") + "},\"meta\":{\"count\":" +
+                                    QByteArray::number(static_cast<qsizetype>(all.size())) + "}}");
         }
         if (path.startsWith("array/full/")) {
             ++pixelRequests;
@@ -292,6 +298,27 @@ void testAddresses() {
         FV_CHECK_THROWS(one(bad), InvalidInput);
     FV_CHECK(!has(messageOf([&] { one("tiled://h/a?api_key=secret1"); }), "secret1"));
     FV_CHECK(io::isAddress("tiled://h/a") && !io::isAddress("/data/a.fits") && !io::isAddress("C://x") && !io::isAddress("a b://x"));
+}
+
+void testWebAddresses() {
+    for (const auto& [given, text] : std::map<const char*, QString>{
+             {"https://lab.example", QStringLiteral("tiled://lab.example")},
+             {" http://127.0.0.1:8000/ ", QStringLiteral("tiled://127.0.0.1:8000")},
+             {"HTTP://lab.example:8000/lab/ui/browse/a%20b#top", QStringLiteral("tiled+http://lab.example:8000/lab/a%20b")},
+             {"localhost:8000/a", QStringLiteral("tiled://localhost:8000/a")},
+             {"lab.example/a", QStringLiteral("tiled://lab.example/a")},
+             {"tiled+http://lab.example/a", QStringLiteral("tiled+http://lab.example/a")}}) {
+        const Address a = Address::fromWeb(QString::fromUtf8(given));
+        FV_CHECK(a.text() == text);
+        FV_CHECK(Address::fromWeb(a.web()).text() == text);
+    }
+    FV_CHECK(Address::fromWeb(QStringLiteral("lab.example")).origin.scheme() == QStringLiteral("https"));
+    FV_CHECK(Address::fromWeb(QStringLiteral("http://lab.example/a")).web() == QStringLiteral("http://lab.example/a"));
+    QByteArray key;
+    const Address printed = Address::fromWeb(QStringLiteral("http://127.0.0.1:8000?api_key=s3%2Bcret"), &key);   // by `tiled serve`
+    FV_CHECK(key == "s3+cret" && !printed.web().contains(QStringLiteral("cret")) && printed.path.isEmpty());
+    for (const char* bad : {"", "ftp://h/a", "file:///a", "http://", "https://me:pw@h/a"})
+        FV_CHECK_THROWS(Address::fromWeb(QString::fromUtf8(bad)), InvalidInput);
 }
 
 void testJson() {
@@ -516,16 +543,160 @@ void testProblems() {
     FV_CHECK(has(messageOf([&] { a->readImage(0); }), "closing"));
 }
 
+/// A night of two FITS files, and more plain things than a page holds.
+void addTree(Server& s) {
+    s.folders["night"] = "{}";
+    s.children[""] = {"night", "run"};
+    addFitsFile(s, "night/f.fits");
+    addFitsFile(s, "night/g.fits");
+    s.folders["run"] = "{}";
+    s.addOther("run/log", "table");
+    s.addFolder("run/empty", "{}");
+    s.addFolder("sha256:" + QByteArray(8, 'a') + QByteArray(56, '0'), "{}");
+    s.add("run/line", {{9}, 'f', 4, false, "{}", 0, yx});
+    for (int i = 0; i < 9; ++i) s.add("run/a" + QByteArray::number(i), {{8, 6, 3}, 'f', 4, false, "{}", 0, yx});
+}
+
+void testListing() {
+    Setup t;
+    t.server.prefix = "/lab";
+    addTree(t.server);
+    const auto at = [&](const char* path) { return Address::parse(QString::fromStdString(t.server.at(path))); };
+    t.server.seen();
+    app::tiled::Listing run = listFolder(*t.client, at("run"));
+    FV_CHECK(run.entries.size() == 7 && run.more && run.next == 7 && run.total == 12);
+    FV_CHECK(!run.entries[0].image && !run.entries[0].folder && run.entries[0].kind == QStringLiteral("table"));
+    FV_CHECK(run.entries[1].folder && run.entries[1].empty);
+    FV_CHECK(!run.entries[2].image && run.entries[2].size == QStringLiteral("9"));   // a line is no image
+    FV_CHECK(run.entries[3].image && run.entries[3].id == QStringLiteral("a0") && run.entries[3].kind == QStringLiteral("float32") &&
+             run.entries[3].size == QStringLiteral("3 x 6 x 8"));
+    run = listFolder(*t.client, at("run"), run.next);
+    FV_CHECK(run.entries.size() == 5 && !run.more && run.next == 12 && run.entries.back().id == QStringLiteral("a8"));
+    const auto seen = t.server.seen();
+    FV_CHECK(seen.back().contains("fields=structure&") || seen.back().contains("fields=structure "));   // no headers sent
+    const app::tiled::Listing night = listFolder(*t.client, at("night"));
+    FV_CHECK(night.entries.size() == 2 && night.entries[0].folder && !night.entries[0].empty && night.entries[0].size == QStringLiteral("3"));
+
+    FV_CHECK(holdsOneFile(*t.client, at("night/f.fits")) && !holdsOneFile(*t.client, at("night")) && !holdsOneFile(*t.client, at("run")) &&
+             !holdsOneFile(*t.client, at("run/empty")));
+    FV_CHECK(entryAt(*t.client, at("night/f.fits/SEG0")).image && entryAt(*t.client, at("")).folder);
+    FV_CHECK_THROWS(entryAt(*t.client, at("nope")), Failure);
+}
+
+/// Lets the window's events run until something holds, 10 s at most.
+bool until(const std::function<bool()>& done) {
+    QElapsedTimer t;
+    t.start();
+    while (!done() && t.elapsed() < 10000) QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    return done();
+}
+
+void testPanel() {
+    Setup t;
+    t.server.key = "s3cret";
+    addTree(t.server);
+    app::TiledPanel panel;
+    QStringList opened;
+    std::vector<std::function<void()>> retries;
+    panel.setClient(t.client, [&](const QString& address, std::function<void()> retry) {
+        if (!t.client->wantsKey(Address::parse(address).origin)) return false;
+        retries.push_back(std::move(retry));
+        return true;
+    });
+    QObject::connect(&panel, &app::TiledPanel::openRequested, [&](const QString& address, bool) { opened << address; });
+    auto* tree = panel.findChild<QTreeWidget*>();
+    const auto child = [](QTreeWidgetItem* parent, const char* name) {
+        for (int i = 0; i < parent->childCount(); ++i)
+            if (parent->child(i)->text(0) == QString::fromUtf8(name)) return parent->child(i);
+        return static_cast<QTreeWidgetItem*>(nullptr);
+    };
+    const auto address = [&](const char* path) { return QString::fromStdString(t.server.at(path)); };
+    const QString server = QStringLiteral("http://127.0.0.1:%1").arg(t.server.port());
+
+    // The key is asked for, then all goes on; the server is remembered without it.
+    panel.connectTo(server);
+    FV_CHECK(until([&] { return retries.size() == 1; }) && tree->topLevelItemCount() == 0);
+    panel.connectTo(server + QStringLiteral("/?api_key=s3cret"));
+    FV_CHECK(until([&] { return tree->topLevelItemCount() == 1 && child(tree->topLevelItem(0), "night"); }));
+    FV_CHECK(QSettings().value(QStringLiteral("tiled/recentServers")).toStringList() == QStringList{server});
+    FV_CHECK(opened.isEmpty());
+    FV_CHECK(child(tree->topLevelItem(0), "sha256:aaaaaaaa\xE2\x80\xA6"));   // a checksum, cut short
+
+    // A folder that is a file is opened; another is listed, page by page.
+    QTreeWidgetItem* root = tree->topLevelItem(0);
+    QTreeWidgetItem* night = child(root, "night");
+    emit tree->itemDoubleClicked(night, 0);
+    FV_CHECK(until([&] { return child(night, "g.fits"); }) && night->isExpanded() && opened.isEmpty());
+    emit tree->itemDoubleClicked(child(night, "g.fits"), 0);
+    FV_CHECK(until([&] { return !opened.isEmpty(); }) && opened == QStringList{address("night/g.fits")});
+    FV_CHECK(!child(night, "g.fits")->isExpanded());
+    QTreeWidgetItem* run = child(root, "run");
+    run->setExpanded(true);
+    FV_CHECK(until([&] { return child(run, "a3"); }) && run->childCount() == 8 && !child(run, "a8"));
+    opened.clear();
+    emit tree->itemDoubleClicked(run->child(7), 0);   // "More…"
+    FV_CHECK(run->childCount() == 8 && run->child(7)->isDisabled());   // "Listing…" in its place
+    FV_CHECK(until([&] { return child(run, "a8"); }) && run->childCount() == 12);
+    emit tree->itemDoubleClicked(child(run, "log"), 0);
+    emit tree->itemDoubleClicked(child(run, "a8"), 0);
+    FV_CHECK(opened == QStringList{address("run/a8")});
+
+    // Straight to an image: it opens, and the folder it is in is listed.
+    opened.clear();
+    panel.connectTo(server + QStringLiteral("/ui/browse/night/f.fits/SEG1"));
+    FV_CHECK(until([&] { return tree->topLevelItemCount() == 2 && !opened.isEmpty(); }) && opened == QStringList{address("night/f.fits/SEG1")});
+    FV_CHECK(until([&] { return child(tree->topLevelItem(1), "SEG0"); }));
+
+    // The server is known already: the same item, listed again.
+    panel.connectTo(server);
+    FV_CHECK(until([&] { return tree->currentItem() == root && child(root, "night"); }) && tree->topLevelItemCount() == 2);
+
+    // A listing that fails says so, and is tried again with a new key.
+    t.server.key = "changed";
+    root->setExpanded(false);
+    QTreeWidgetItem* again = child(root, "night");
+    again->setExpanded(true);
+    retries.clear();
+    FV_CHECK(until([&] { return retries.size() == 1; }) && again->childCount() == 1 && again->child(0)->isDisabled());
+    t.client->keys().set(Address::parse(address("")).origin, "changed", false);
+    retries.front()();
+    FV_CHECK(until([&] { return child(again, "f.fits"); }) && again->childCount() == 2);
+    // Without the question answered, expanding it once more does it.
+    t.server.key = "s3cret";
+    QTreeWidgetItem* other = child(root, "run");
+    other->setExpanded(true);
+    FV_CHECK(until([&] { return retries.size() == 2; }) && other->childCount() == 1);
+    t.client->keys().set(Address::parse(address("")).origin, "s3cret", false);
+    other->setExpanded(false);
+    other->setExpanded(true);
+    FV_CHECK(until([&] { return child(other, "a0"); }));
+
+    // What cannot be connected to is said, and leaves nothing behind.
+    const auto box = [&] { return panel.findChild<QMessageBox*>(); };
+    panel.connectTo(server + QStringLiteral("/nope"));
+    FV_CHECK(until([&] { return box(); }) && box()->text().contains(QStringLiteral("No such entry")));
+    FV_CHECK(tree->topLevelItemCount() == 2);
+    t.client->stop();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    QCoreApplication app(argc, argv);
+    QApplication app(argc, argv);
+    QTemporaryDir settings;   // not the user's own
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
+    QCoreApplication::setOrganizationName(QStringLiteral("FVoyagerTest"));
+    QCoreApplication::setApplicationName(QStringLiteral("tiled"));
     fv::test::run("addresses", testAddresses);
+    fv::test::run("web addresses", testWebAddresses);
     fv::test::run("JSON", testJson);
     fv::test::run("arrays", testArrays);
     fv::test::run("folders", testFolders);
     fv::test::run("reading in parts", testParts);
     fv::test::run("API keys", testKeys);
     fv::test::run("problems", testProblems);
+    fv::test::run("listing", testListing);
+    fv::test::run("panel", testPanel);
     return fv::test::report();
 }

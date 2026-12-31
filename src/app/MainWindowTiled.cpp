@@ -4,6 +4,7 @@
 
 #include "AppConfig.h"
 #include "Tiled.h"
+#include "TiledPanel.h"
 
 #include <QCheckBox>
 #include <QDialog>
@@ -24,6 +25,11 @@ void MainWindow::setupTiled() {
     tiled_ = std::make_shared<tiled::Client>(settings.empty() ? settings : settings.parent_path() / "tiled-keys.json");
     io::FormatRegistry::shared().remove("Tiled");   // an earlier window's
     io::FormatRegistry::shared().add(tiled::format(tiled_));
+    tiledPanel_->setClient(tiled_, [this](const QString& address, std::function<void()> retry) {
+        return askForTiledKey({address}, std::move(retry));
+    });
+    connect(tiledPanel_, &TiledPanel::openRequested, this,
+            [this](const QString& address, bool newTarget) { openFiles({address}, /*asMosaic=*/false, /*replace=*/!newTarget); });
 }
 
 bool MainWindow::askForTiledKey(const QStringList& paths, std::function<void()> retry) {
