@@ -4250,7 +4250,8 @@ For 0.1 (each is described in §12 unless another section is named):
   and cut lines remembered with each file (added and written 2026-12-30); ROIs drawn on
   a server's image kept in step with the server (§12; added and written 2026-12-30).
 - *Packages:* a software bill of materials (SBOM) for each one, and the licence
-  texts missing from the portable server (§12; added 2026-12-31, not started).
+  texts missing from the portable server (§12; added and written 2026-12-31;
+  Caltech's requirements are still to be asked for).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (§7; added and written
   2026-12-29). For format plugins, so that a separate Zarr package can be
@@ -5942,25 +5943,26 @@ Steps:
   The SSH tunnel to a real host is in use (first tried 2026-12-17; in
   use for a server's targets and their settings since 2026-12-22).
 - **A software bill of materials (SBOM) for each package (asked for
-  2026-12-31, for Caltech's compliance; for 0.1, not started).** A list, for
-  programs to read, of every component in a package. There is none today.
-  - *One file per package,* published beside it, as their versions differ:
-    Windows, macOS and the portable server are built from Conan lockfiles, the
-    Flatpak from its own manifest on the KDE runtime. The Python client bundles
-    nothing, so its file lists what it depends on.
-  - *Format:* CycloneDX 1.6 (JSON) unless Caltech asks for SPDX. Conan writes it
-    (`conan.tools.sbom`, still a preview) with names, versions, licences and
-    dependencies. To add: file hashes, producers, how the list was made, and
-    what does not come from Conan (ExprTk and sentry-native when they are
-    downloaded by the build). For the Flatpak, from the manifest.
-  - *What to include:* the 2026 minimum elements of CISA and its partners;
-    what is not known is stated as unknown.
-  - *In CI:* made with the packages and attached to the release with them; it
-    fails if a package has a library that its list does not.
-  - *Licence texts:* the portable server is one program with Qt, wcslib and
-    others built in, but its archive has no licence texts, not even
-    FVoyager's, so they have to be added. To check: whether the Flatpak has
-    them, and what the LGPL asks for libraries that are linked statically.
+  2026-12-31, for Caltech's compliance; written the same day).** As written
+  ([BUILDING.md](BUILDING.md#sboms)): one CycloneDX 1.6 file (JSON) per
+  package, made by `packaging/sbom.py` in the *Packages* workflow and attached to
+  the release.
+  - *From the build's own records,* not from a scan of the package: Conan's
+    dependencies, CMake's downloads and the Flatpak manifest. The package's
+    files are then matched to them, and one that matches nothing is an error.
+    Conan's own generator (`conan.tools.sbom`) is still a preview, and would
+    lack file hashes, suppliers and what does not come from Conan.
+  - *Fields* follow the 2026 minimum elements of CISA and its partners. Not
+    known, and stated so: the libraries that others carry in their sources.
+    Missing: a signature.
+  - *Licence texts:* the portable server's archive now has them, with
+    FVoyager's own; the Flatpak lost those of the header-only libraries in its
+    cleanup, and keeps them now. A library that is already inside another one's
+    binary has no text in the Windows and macOS packages: Conan does not
+    fetch its package then.
+  - *Still to do:* what the LGPL asks for libraries that are linked statically
+    (Qt and wcslib in the portable server); and a list for the Python client,
+    which bundles nothing, once it is published.
   - *To ask Caltech:* which policy or contract this is for and the format and
     fields it wants; whether the file has to be signed (and as whom); whether
     known vulnerabilities have to be reported too, which would be continuing

@@ -6,6 +6,7 @@
 #   Qwt via fv::qwt  (Qt is used directly as Qt6::*)
 
 include(FetchContent)
+include(FVFetched)
 find_package(PkgConfig QUIET)
 if(NOT PkgConfig_FOUND AND NOT WIN32)
   message(STATUS "FVoyager: pkg-config not found; falling back to plain header/library search")
@@ -231,6 +232,8 @@ if(NOT FV_EXPRTK_INCLUDE_DIR)
   FetchContent_MakeAvailable(exprtk)
   set(FV_EXPRTK_INCLUDE_DIR "${exprtk_SOURCE_DIR}" CACHE PATH "Directory of exprtk.hpp" FORCE)
 endif()
+fv_fetched(exprtk VERSION ${FV_EXPRTK_GIT_TAG} URL https://github.com/ArashPartow/exprtk.git
+  LICENSE "${FV_EXPRTK_INCLUDE_DIR}/license.txt" IF_IN_BUILD)
 add_library(fv_dep_exprtk INTERFACE)
 target_include_directories(fv_dep_exprtk SYSTEM INTERFACE "${FV_EXPRTK_INCLUDE_DIR}")
 add_library(fv::exprtk ALIAS fv_dep_exprtk)
@@ -256,6 +259,8 @@ if(NOT FV_CLI11_INCLUDE_DIR)
   FetchContent_MakeAvailable(cli11)
   set(FV_CLI11_INCLUDE_DIR "${cli11_SOURCE_DIR}/include" CACHE PATH "Directory holding CLI/CLI.hpp" FORCE)
 endif()
+fv_fetched(cli11 VERSION ${FV_CLI11_GIT_TAG} URL https://github.com/CLIUtils/CLI11.git
+  LICENSE "${FV_CLI11_INCLUDE_DIR}/../LICENSE" IF_IN_BUILD)
 add_library(fv_dep_cli11 INTERFACE)
 if(TARGET CLI11::CLI11)
   target_link_libraries(fv_dep_cli11 INTERFACE CLI11::CLI11)
@@ -319,6 +324,8 @@ else()
       GIT_SHALLOW TRUE
       SOURCE_SUBDIR do-not-configure)   # headers only, skip its CMakeLists
     FetchContent_MakeAvailable(cppzmq)
+    fv_fetched(cppzmq VERSION v4.10.0 URL https://github.com/zeromq/cppzmq.git
+      LICENSE "${cppzmq_SOURCE_DIR}/LICENSE")
     set(FV_CPPZMQ_INCLUDE_DIR "${cppzmq_SOURCE_DIR}")
   endif()
   target_include_directories(fv_dep_cppzmq SYSTEM INTERFACE "${FV_CPPZMQ_INCLUDE_DIR}")
@@ -401,6 +408,8 @@ else()
     PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/patches/diplib_eha_cxx_only.cmake
     SYSTEM)
   FetchContent_MakeAvailable(DIPlib)
+  fv_fetched(diplib VERSION ${FV_DIPLIB_GIT_TAG} URL https://github.com/DIPlib/diplib.git
+    LICENSE "${diplib_SOURCE_DIR}/LICENSE.txt")
   # DIPlib installs its library to a fixed lib/ (bin/ on Windows), not
   # GNUInstallDirs' LIBDIR (lib64/ on some distributions), where FVoyager's
   # libraries are and where their RPATHs look. Install it there as well.

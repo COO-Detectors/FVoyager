@@ -29,6 +29,13 @@ PACKAGES = [
         "Linux: only the server, for a computer that has the data",
     ),
 ]
+# What each one is made of (packaging/sbom.py).
+SBOMS = [
+    ("sbom-windows", rf"FVoyager-{VERSION}-windows-x86_64\.cdx\.json"),
+    ("sbom-macos", rf"FVoyager-{VERSION}-macos-arm64\.cdx\.json"),
+    ("sbom-flatpak", rf"FVoyager-{VERSION}-linux-x86_64\.cdx\.json"),
+    ("sbom-server", rf"fvoyager-server-{VERSION}-linux-x86_64\.cdx\.json"),
+]
 
 NOTES = """\
 | File | For |
@@ -38,6 +45,8 @@ NOTES = """\
 The packages are not signed, so Windows and macOS warn about them: see
 [Installing](https://coo-detectors.github.io/FVoyager/manual/getting-started.html#installing).
 `SHA256SUMS` has the checksums (`sha256sum -c --ignore-missing SHA256SUMS`).
+Each `.cdx.json` file is a software bill of materials (CycloneDX): the libraries
+in the package of the same name, for programs that check them.
 """
 
 
@@ -60,10 +69,10 @@ def main() -> None:
 
     found: list[tuple[Path, str]] = []
     versions: dict[str, list[str]] = {}
-    for folder, pattern, what in PACKAGES:
+    for folder, pattern, what in PACKAGES + [(folder, pattern, "") for folder, pattern in SBOMS]:
         files = [f for f in sorted(artifacts.joinpath(folder).rglob("*")) if re.fullmatch(pattern, f.name)]
         if len(files) != 1:
-            raise SystemExit(f"{what}: expected one file like {pattern} in {folder}, found {len(files)}")
+            raise SystemExit(f"{what or 'SBOM'}: expected one file like {pattern} in {folder}, found {len(files)}")
         found.append((files[0], what))
         match = re.fullmatch(pattern, files[0].name)
         if match and "version" in match.groupdict():
@@ -76,6 +85,8 @@ def main() -> None:
 
     out.mkdir(parents=True)
     table, sums = [], []
+    digests: set[str] = set()   # of the packages, and all that the SBOMs name
+    described: set[str] = set()
     for file, what in found:
         # flatpak-builder's bundle is named without its version.
         name = f"FVoyager-{version}-linux-x86_64.flatpak" if file.suffix == ".flatpak" else file.name
@@ -87,7 +98,13 @@ def main() -> None:
         if beside.exists() and beside.read_text().split()[0].lower() != digest:
             raise SystemExit(f"{file.name} does not match {beside.name}")
         sums.append(f"{digest}  {name}\n")
-        table.append(f"| `{name}` | {what} |")
+        if what:
+            table.append(f"| `{name}` | {what} |")
+            digests.add(digest)
+        else:
+            described.update(re.findall(r'"content": "([0-9a-f]{64})"', file.read_text(encoding="utf-8")))
+    if digests - described:
+        raise SystemExit("an SBOM is of another build: not every package's checksum is in one")
     (out / "SHA256SUMS").write_text("".join(sums), newline="\n")
     out.with_name("NOTES.md").write_text(NOTES.format(table="\n".join(table)), encoding="utf-8")
     print(version)

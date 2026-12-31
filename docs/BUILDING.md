@@ -444,6 +444,36 @@ packages are self-contained (below); the Linux `.tar.gz` uses the
 distribution's libraries. An AppImage and a conda package are planned
 (`docs/DESIGN.md` §10, "Packaging").
 
+(sboms)=
+### SBOMs
+
+Each package has a software bill of materials, a list for programs to read of
+the libraries it is made of: `<package>.cdx.json`, CycloneDX 1.6. The *Packages*
+workflow writes it with `packaging/sbom.py`, from what the build itself records:
+
+| Package | Listed from |
+|---|---|
+| Windows, macOS, portable server | `dependencies.json`, which `conanfile.py` writes on `conan install`, and `fetched-libraries.json`, which CMake writes for what it downloads (`cmake/FVFetched.cmake`) |
+| Flatpak | its manifest, as `flatpak-builder` leaves it in the package |
+
+For each library it gives the version, supplier, licence, source and its
+checksum, what it depends on, and the files it has in the package with their
+SHA-256. What is not known is stated as unknown; that goes for the libraries that
+others carry in their own sources, as Qt does. Tools that
+only take part in the build are not listed.
+
+The job fails if
+
+- a program or library in the package belongs to nothing on the list;
+- something in Conan's lockfile is not on the list, as what is built into
+  another library leaves no file to notice it by;
+- a licence text is missing from the package. One case is only noted in the SBOM:
+  a library that Conan had already built into another one's binary, so that
+  its own package was not there to take the text from.
+
+For a new dependency, add its supplier to `packaging/sbom-components.json` (the
+test `packaging.sbom` asks for it), and call `fv_fetched()` if CMake downloads it.
+
 The *Packages* workflow builds the Windows, macOS, Flatpak and portable
 server packages and keeps them as artifacts. It runs for release tags,
 `vX.Y.Z` and pre-releases such as `vX.Y.Z-alpha.1`, and when started by
@@ -463,7 +493,8 @@ hand (Actions ▸ Packages ▸ Run workflow), e.g. to try a change to
    ```
 
 2. The *Packages* workflow builds and checks every package, which takes about an hour.
-   If all pass, it makes a draft release with the packages and `SHA256SUMS`
+   If all pass, it makes a draft release with the packages, their
+   [SBOMs](#sboms) and `SHA256SUMS`
    (`packaging/release-assets.py`), and the pull requests merged since the
    last release. Tags with a suffix are marked as pre-releases.
 3. Read the draft under *Releases* on GitHub, edit its text and publish it.
@@ -575,7 +606,8 @@ python packaging/conan/deps.py export && conan install . --build=missing -pr:a p
 cmake --preset conan-release && cmake --build --preset conan-release && ctest --preset conan-release
 ```
 
-The binary is `build/Release/bin/fvoyager-server`. How it works:
+The binary is `build/Release/bin/fvoyager-server`; the workflow packs it with
+FVoyager's licence and those of the libraries in it. How it works:
 
 - The image is manylinux_2_28 (AlmaLinux 8, glibc 2.28), so the binary
   needs no newer glibc than that. Its gcc-toolset compiler links the parts

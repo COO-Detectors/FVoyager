@@ -46,11 +46,17 @@ cleanup:
   - /lib/pkgconfig
   - /share/cmake
   - /share/doc
+  - /share/eigen3
   - /share/man
+  - /share/pkgconfig
   - /features      # Qwt's qmake features
   - /doc           # Qwt's documentation
   - '*.a'
   - '*.la'
+
+# flatpak-builder puts every module's licence in /share/licenses, and they are
+# parts of the package even if they are only headers: no cleanup: ['*'] for
+# those. packaging/sbom.py checks that none is missing.
 
 # Every CMake module has builddir: true. flatpak-builder otherwise builds in
 # the source tree, which Eigen and HDF5 refuse ("In-source builds not
@@ -64,7 +70,6 @@ modules:
     config-opts:
       - -DBUILD_TESTING=OFF
       - -DEIGEN_BUILD_DOC=OFF
-    cleanup: ['*']
     sources:
       - type: git
         url: https://gitlab.com/libeigen/eigen.git
@@ -76,7 +81,6 @@ modules:
     builddir: true
     config-opts:
       - -DBUILD_TESTING=OFF
-    cleanup: ['*']
     sources:
       - type: git
         url: https://github.com/marzer/tomlplusplus.git
@@ -88,7 +92,6 @@ modules:
     buildsystem: simple
     build-commands:
       - install -Dm644 exprtk.hpp /app/include/exprtk.hpp
-    cleanup: ['*']
     sources:
       - type: git
         url: https://github.com/ArashPartow/exprtk.git
@@ -100,7 +103,6 @@ modules:
     buildsystem: simple
     build-commands:
       - mkdir -p /app/include && cp -r include/CLI /app/include/
-    cleanup: ['*']
     sources:
       - type: git
         url: https://github.com/CLIUtils/CLI11.git
@@ -134,6 +136,8 @@ modules:
       - -DTESTS=OFF
       - -DUTILS=OFF
       - -DUSE_PTHREADS=ON   # files are read on worker threads
+    post-install:   # flatpak-builder looks for a licence in the top folder only
+      - install -Dm644 /run/build/cfitsio/licenses/License.txt /app/share/licenses/${FLATPAK_ID}/cfitsio/License.txt
     sources:
       - type: git
         url: https://github.com/HEASARC/cfitsio.git
@@ -167,6 +171,7 @@ modules:
       - -DBUILD_STATIC=OFF
       - -DWITH_DOCS=OFF
       - -DWITH_LIBSODIUM=OFF
+      - -DWITH_PERF_TOOL=OFF   # seven benchmark programs
     sources:
       - type: git
         url: https://github.com/zeromq/libzmq.git
@@ -178,7 +183,6 @@ modules:
     builddir: true
     config-opts:
       - -DCPPZMQ_BUILD_TESTS=OFF
-    cleanup: ['*']
     sources:
       - type: git
         url: https://github.com/zeromq/cppzmq.git
@@ -266,6 +270,8 @@ modules:
       - -DFV_SENTRY_DSN_VIEWER=
       - -DFV_SENTRY_DSN_SERVER=
       - -DFETCHCONTENT_SOURCE_DIR_SENTRY=/run/build/fvoyager/sentry-native
+    post-install:
+      - install -Dm644 /run/build/fvoyager/sentry-native/LICENSE /app/share/licenses/${FLATPAK_ID}/sentry-native/LICENSE
     sources:
       # The version and checksum of cmake/FVSentry.cmake.
       - type: archive

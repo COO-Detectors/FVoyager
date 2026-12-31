@@ -11,11 +11,13 @@
 install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/README.md"
   DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 
-# Licences of the libraries the Windows and macOS packages carry, gathered by
-# conanfile.py.
+# Licences of the libraries the packages carry: those from Conan, gathered by
+# conanfile.py, and those CMake downloaded (cmake/FVFetched.cmake).
 if(FV_THIRD_PARTY_LICENSES)
   install(DIRECTORY "${FV_THIRD_PARTY_LICENSES}/" DESTINATION "${CMAKE_INSTALL_DOCDIR}/third-party-licenses")
 endif()
+fv_write_fetched()
+install(DIRECTORY "${FV_FETCHED_LICENSES}/" DESTINATION "${CMAKE_INSTALL_DOCDIR}/third-party-licenses")
 
 # macOS: completes and signs the bundle, so after everything that goes in it.
 if(FV_APP_BUNDLE)

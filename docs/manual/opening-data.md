@@ -346,7 +346,8 @@ sample shows first and the exact picture follows. A slow read does not hold
 up others who use the same server. Smaller images are read whole.
 
 Where FVoyager is not installed, such as a cluster node, copy the **portable
-server** there and run it from wherever it is. It is one file, for Linux x86_64
+server** there, unpack it and run it from wherever it is. The program is one
+file, with the licences of what it is built from beside it, for Linux x86_64
 from Ubuntu 22.04, Debian 12 and RHEL 8 on. `fvoyager-server --self-test`
 checks that it works on that computer.
 

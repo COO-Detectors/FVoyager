@@ -77,6 +77,20 @@ jobs:
           echo "$loaded of $expected plugins loaded"
           [ "$expected" -gt 0 ] && [ "$loaded" = "$expected" ] || { echo "::error::not every plugin loaded"; exit 1; }
 
+      # What the package is made of (docs/BUILDING.md, "SBOMs"); fails if it
+      # holds a library that is not on the list, or lacks a licence.
+      - name: SBOM
+        run: |
+          version=$(dbus-run-session -- flatpak run --command=fvoyager-server io.github.coo_detectors.FVoyager --version | head -1 | cut -d' ' -f2)
+          python3 packaging/sbom.py flatpak --files flatpak_app/files --platform linux-x86_64 --version "$version" \
+            --out "sbom/FVoyager-$version-linux-x86_64.cdx.json" FVoyager.flatpak
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-flatpak
+          path: sbom
+          if-no-files-found: error
+
       # flatpak-builder splits the symbols off the programs by itself. The
       # viewer's project gets the server's too: it is in this package.
       - name: Upload symbols
@@ -172,11 +186,28 @@ jobs:
       - name: Package
         run: |
           version=$(build/Release/bin/fvoyager-server --version | head -1 | cut -d' ' -f2)
-          mkdir -p dist
-          cp build/Release/bin/fvoyager-server dist/
-          strip dist/fvoyager-server
-          tar -C dist -czf "fvoyager-server-$version-linux-x86_64.tar.gz" fvoyager-server
-          ls -l fvoyager-server-*.tar.gz
+          name="fvoyager-server-$version-linux-x86_64"
+          mkdir -p "dist/$name/third-party-licenses"
+          cp build/Release/bin/fvoyager-server LICENSE "dist/$name/"
+          strip "dist/$name/fvoyager-server"
+          cp -r build/Release/generators/third-party-licenses build/Release/fetched-licenses/. "dist/$name/third-party-licenses/"
+          tar -C dist -czf "$name.tar.gz" "$name"
+          tar -tzf "$name.tar.gz"
+          cp "dist/$name/fvoyager-server" dist/
+
+      # What it is made of (docs/BUILDING.md, "SBOMs"); fails if a licence is missing.
+      - name: SBOM
+        run: |
+          package=$(ls fvoyager-server-*-linux-x86_64.tar.gz)
+          python packaging/sbom.py conan --build build/Release --lockfile packaging/conan/linux-portable-server.lock --files "dist/${package%.tar.gz}" \
+            --name fvoyager-server --platform linux-x86_64 --with "gcc-runtime=$(gcc -dumpfullversion)" \
+            --out "sbom/${package%.tar.gz}.cdx.json" "$package"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-server
+          path: sbom
+          if-no-files-found: error
 
       # From the binary before it was stripped.
       - name: Upload symbols
@@ -300,6 +331,22 @@ jobs:
           Expand-Archive (Get-Item dist\*.zip) "$env:RUNNER_TEMP\zip"
           packaging\check-windows-package.ps1 (Get-ChildItem "$env:RUNNER_TEMP\zip" -Directory).FullName
 
+      # What the ZIP and the installer are made of (docs/BUILDING.md, "SBOMs");
+      # fails if they hold a library that is not on the list, or lack a licence.
+      - name: SBOM
+        shell: bash
+        run: |
+          files=$(ls -d "$RUNNER_TEMP"/zip/*/)
+          zip=$(ls dist/*.zip)
+          python packaging/sbom.py conan --build build --lockfile packaging/conan/windows-msvc.lock --files "$files" --platform windows-x86_64 \
+            --out "sbom/$(basename "$zip" .zip).cdx.json" "$zip" "${zip%.zip}.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-windows
+          path: sbom
+          if-no-files-found: error
+
       # /D= must come last and takes no quotes, even with a space in the path.
       - name: Check the installer
         timeout-minutes: 15
@@ -385,6 +432,22 @@ jobs:
         with:
           name: FVoyager-macos-arm64
           path: dist
+          if-no-files-found: error
+
+      # What it is made of (docs/BUILDING.md, "SBOMs"); fails if it holds a
+      # library that is not on the list, or lacks a licence.
+      - name: SBOM
+        run: |
+          dmg=$(ls dist/*.dmg)
+          hdiutil attach "$dmg" -mountpoint "$RUNNER_TEMP/image" -nobrowse -readonly -quiet
+          python packaging/sbom.py conan --build build/Release --lockfile packaging/conan/macos-armv8.lock --files "$RUNNER_TEMP/image/FVoyager.app" \
+            --platform macos-arm64 --out "sbom/$(basename "$dmg" .dmg).cdx.json" "$dmg"
+          hdiutil detach "$RUNNER_TEMP/image" -quiet
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-macos
+          path: sbom
           if-no-files-found: error
 
       # With the build tree and Conan's packages moved away, a path into

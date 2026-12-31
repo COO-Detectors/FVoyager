@@ -472,3 +472,13 @@ add_test(NAME core.file_pixels COMMAND test_file_pixels)
 # ctest then names it as skipped.
 get_property(_fv_tests DIRECTORY PROPERTY TESTS)
 set_tests_properties(${_fv_tests} PROPERTIES SKIP_RETURN_CODE 77)
+
+# The packages' SBOMs and the release's files (packaging/*.py). Python 3.11
+# for hashlib.file_digest.
+find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME packaging.sbom
+           COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_sbom.py" "${CMAKE_BINARY_DIR}/fetched-libraries.json")
+else()
+  message(STATUS "FVoyager: no Python 3.11 or later; the test packaging.sbom is left out")
+endif()
