@@ -2,6 +2,8 @@
 
 ## Installing
 
+The packages are on the [releases page](https://github.com/COO-Detectors/FVoyager/releases).
+
 - **Windows:** run the installer (`FVoyager-…-windows-x86_64.exe`), or unpack
   the `.zip` anywhere and start `bin\fvoyager.exe`. The files are not signed,
   so SmartScreen may stop them: choose *More info*, then *Run anyway*.
@@ -19,7 +21,7 @@
   `/Applications/FVoyager.app/Contents/MacOS/fvoyager` and
   `fvoyager-server` beside it. For Python to start the viewer, set
   `FVOYAGER` to the first path.
-- **Linux:** `flatpak install --user FVoyager.flatpak`, or build it: see
+- **Linux:** `flatpak install --user FVoyager-…-linux-x86_64.flatpak`, or build it: see
   [Building FVoyager](../BUILDING.md).
 
 ## Starting

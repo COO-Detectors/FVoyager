@@ -4039,8 +4039,8 @@ Everything packaging-specific lives in `packaging/`.
   lets CMake 4 configure the older CMake lists. Permissions: Wayland with
   X11 fallback, DRI, IPC, network, host files (neighbouring files are read
   without a portal grant), the SSH agent. CI: the *Packages* workflow
-  (`.github/workflows/packages.yml`; release tags `vX.Y.Z` only, no
-  pre-releases, and by hand) builds it in Flathub's KDE 6.10 container and keeps
+  (`.github/workflows/packages.yml`; release tags, pre-releases included,
+  and by hand) builds it in Flathub's KDE 6.10 container and keeps
   the bundle. The header-only ExprTk 0.0.3 and CLI11 2.7.2 are modules too. Open: whether the runtime has an `ssh` client for server
   connections (otherwise one must be built in, or `flatpak-spawn --host`
   used); wcslib; screenshots in the AppStream file for Flathub; a raise to
@@ -4081,8 +4081,13 @@ Everything packaging-specific lives in `packaging/`.
 - **Next:** AppImage (Conan on manylinux, the libraries
   bundled with `qt_generate_deploy_app_script` or `file(GET_RUNTIME_DEPENDENCIES)`,
   since CPack's AppImage generator, CMake ≥ 4.2, gathers none itself); conda
-  (a recipe on conda-forge's packages); a release workflow that attaches
-  them all to a GitHub release on a `v*` tag. (Packages no longer carry
+  (a recipe on conda-forge's packages).
+- **Releases (as written, 2026-12-31, not yet run for a tag):** the *Packages*
+  workflow ends with a job that gathers what the others made
+  (`packaging/release-assets.py`: every package there, all of the tag's
+  version, one `SHA256SUMS`) and puts it on a *draft* GitHub release, which
+  somebody publishes by hand. A run without a tag gathers them too, so the job
+  is tried without a release. (Packages no longer carry
   libpython: nothing links it since 2026-12-24, §9.)
 - **Portable `fvoyager-server` (as written, 2026-12-24, not yet run):**
   one static binary for Linux hosts such as cluster nodes, copied there
