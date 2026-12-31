@@ -4236,7 +4236,8 @@ For 0.1 (each is described in §12 unless another section is named):
   and file formats as plugins (written, 2026-12-30); writing FITS and HDF5
   (images written, 2026-12-30); reading Zarr (a plugin that is not built by
   default), from
-  disk and over HTTP, and Tiled on top of it (below); SAMP (images and sky
+  disk and over HTTP; Tiled (below; `tiled://` addresses written, 2026-12-31, the
+  dialog to connect and browse not yet); SAMP (images and sky
   positions, no tables: written, 2026-12-30).
 - *Viewer:* exporting data from every panel through one dialog (written, 2026-12-30); editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
@@ -4270,15 +4271,11 @@ Developed separately, once the plugin SDK is a CMake package, and so not tied
 to a release of the viewer: a plugin that masks cosmic rays and extracts them
 and Fe-55 hits as event lists (§12).
 
-**Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
-Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
-or an address, should do for the pixels of both. Tiled then adds what Zarr
-does not have: browsing and searching its tree, its metadata, tables, and
-signing in. To try first: whether its Zarr endpoints are fast enough, take
-the same sign-in, and cover the arrays people have; if not, Tiled's own
-block reads go behind the same `RemotePixels`. A Zarr array has no overviews
-unless it is stored as a multiscale (OME-Zarr) one, so zoomed-out views of
-a large one need thought.
+**Zarr and Tiled:** first planned as one piece of work, with one reader of Zarr
+chunks for both. Tried 2026-12-31: Tiled's Zarr endpoints are fast enough, but
+leave out all metadata and send only whole chunks, so Tiled is read through its
+own interface (§12). A Zarr array has no overviews unless it is stored as a
+multiscale (OME-Zarr) one, so zoomed-out views of a large one need thought.
 
 For the next big release: first the console with PyDIP (milestone 8, §9), and plugins written
 in Python, which need it; then the processing graph and its node editor
@@ -5585,6 +5582,29 @@ Steps:
     also serves arrays at `/zarr/v2` and `/zarr/v3`, and new data over a
     WebSocket (`/api/v1/stream`), which could show frames as they are
     taken. Metadata goes to the Header panel and to profile matching.
+    *As written (2026-12-31), addresses only:* `tiled://host/path` is opened
+    by a format of the viewer's (`src/app/Tiled.h`, `TiledSource.cpp`),
+    registered with `FormatRegistry`, so HDU list, mosaics, profiles,
+    memory of views and reading in parts are those of files. `tiled::Client`
+    runs Qt Network on a thread of its own, so any thread may wait for a
+    reply. No pyramid: `FilePixels` makes it from `slice=` requests, strided
+    ones when zoomed out, and tiles come from blocks of about a chunk, 32 MB
+    of which are held. `DataSource::partsAbove()` (64 MB here) has large
+    arrays read in parts whatever the memory; `opensTogether()` keeps a
+    folder of unrelated images from being made one mosaic. A FITS header is
+    recognised in the metadata or one of its members; BSCALE and BZERO are
+    not applied again. The server's prefix is found by asking `/api/v1/`
+    below the first three steps of the path. An API key goes to its own
+    server only (no redirection to another, not in the address, not to a
+    server not yet known to be Tiled); remembered ones are in
+    `tiled-keys.json`, readable by the user alone. `fvoyager-server` refuses
+    addresses, as it would fetch them for others.
+    Tested: `app.tiled` (a server played by the test), and by hand with
+    Tiled 0.2.25 serving FITS files by HDU (pixels, places and headers as
+    from disk), and a 12000 × 12000 array behind an API key.
+    Next: File ▸ *Connect to Tiled Server…*, which takes a web address and
+    browses. Not for 0.1: tables, 1-D arrays as curves, live frames,
+    facility logins (OIDC).
   - **Similar services, suggested 2026-12-26** (none designed; most useful
     here first):
     - *SAMP,* the Virtual Observatory's messaging between desktop programs
@@ -5610,7 +5630,8 @@ Steps:
       Tested: `app.samp` (a hub played by the test), `core.world`, and by
       hand with ds9 8.8 both ways. Not yet: tables, web addresses, a hub of
       our own, other sky systems.
-    - *Plain HTTPS and S3 files,* read by byte range: public archives keep
+    - *Plain HTTPS and S3 files* (after 0.1, 2026-12-31; through a library,
+      chosen for Zarr's needs too), read by byte range: public archives keep
       FITS there (MAST has HST and JWST in the bucket `stpubdata`), and
       astropy reads cut-outs from them this way. It is the byte-range layer
       above, so it comes with reading files in parts, and it would serve

@@ -143,7 +143,7 @@ Reading over HTTP or SSH through z5's storage interface is *not tried yet*.
 | 2. Format plugins: loading in viewer and server, SDK, an example, manual (done) | Medium | Labs can add formats |
 | 3. Reading by several threads, and overviews | Medium | Needed by 4 and 5 |
 | 4. Zarr, from disk, over HTTP and over SSH | Large | The first real format plugin |
-| 5. Sign-in kept by the application, and Tiled | Large | The first service |
+| 5. Tiled: `tiled://` addresses and API keys (done); connecting and browsing in the window | Large | The first service |
 
 Writing FITS and HDF5 can go ahead separately. A format would later register a writer
 beside its reader; `DataSource` stays read-only.
@@ -162,3 +162,14 @@ beside its reader; `DataSource` stays read-only.
   0.1 come without it. The portable server cannot read Zarr, which is little loss, as
   Zarr can be read over SSH without any server.
 - **It uses z5** (2026-12-30), from our own Conan recipe, rather than a reader of our own.
+
+2026-12-31, on Tiled:
+
+- **Built into the viewer,** as a format of its own (`src/app/Tiled*`), not a plugin.
+  It needs no library that is not there already, and the window asks for its keys.
+- **Tiled's own interface, not its Zarr one.** The Zarr addresses leave out the metadata
+  and send whole chunks only; slices of any shape come as quickly.
+- **`tiled://` says what it is.** Nothing guesses from an `https://` address. The dialog
+  to come takes one, as whoever uses it knows that it is Tiled's.
+- **Plain files over HTTP and from S3** come after 0.1, through a library, to be chosen
+  for Zarr's needs as well.

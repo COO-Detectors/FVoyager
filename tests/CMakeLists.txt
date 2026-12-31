@@ -338,6 +338,15 @@ if(FV_BUILD_VIEWER)
   target_link_libraries(test_samp PRIVATE fv::core Qt6::Network fv::warnings)
   add_test(NAME app.samp COMMAND test_samp)
 
+  # Arrays from a Tiled server the test plays itself.
+  add_executable(test_tiled test_tiled.cpp testing.h
+                 ${PROJECT_SOURCE_DIR}/src/app/Tiled.h ${PROJECT_SOURCE_DIR}/src/app/Tiled.cpp
+                 ${PROJECT_SOURCE_DIR}/src/app/TiledJson.h ${PROJECT_SOURCE_DIR}/src/app/TiledJson.cpp
+                 ${PROJECT_SOURCE_DIR}/src/app/TiledSource.cpp)
+  target_include_directories(test_tiled PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+  target_link_libraries(test_tiled PRIVATE fv::core Qt6::Network fv::warnings)
+  add_test(NAME app.tiled COMMAND test_tiled)
+
   # Exporting the panels' tables, built from the app's source, offscreen.
   add_executable(test_export_dialog test_export_dialog.cpp testing.h
                  ${PROJECT_SOURCE_DIR}/src/app/ExportDataDialog.h ${PROJECT_SOURCE_DIR}/src/app/ExportDataDialog.cpp)

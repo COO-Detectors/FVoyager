@@ -11,6 +11,7 @@
 #include "ExportImageDialog.h"
 #include "SaveProfileDialog.h"
 #include "Samp.h"
+#include "Tiled.h"
 #include "ServerPanel.h"
 #include "WorldDialog.h"
 #include "ViewArea.h"
@@ -449,6 +450,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         reloadProfiles(/*relayout=*/false);
     }
     QTimer::singleShot(0, this, [this] { viewMemory_->prune(); });
+    setupTiled();
     setupSamp();
     applySettings();
     setupDocks();
@@ -582,6 +584,8 @@ void MainWindow::resetPanelLayout() {
 MainWindow::~MainWindow() {
     delete std::exchange(samp_, nullptr);   // while the window its messages act on is whole
     for (auto& [id, cancelled] : runningCancels_) *cancelled = true;   // the load pool waits for them
+    io::FormatRegistry::shared().remove("Tiled");
+    tiled_->stop();   // so a load waiting for a server ends too
     rememberAll();   // while the view is still there to record
     saveWindowLayout();   // plugin docks still exist, so they keep their places
     // Before the widgets plugins added go away.

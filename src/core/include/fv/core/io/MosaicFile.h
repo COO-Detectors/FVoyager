@@ -82,6 +82,7 @@ public:
     bool canReadRegion(int hdu) const override;
     void readRegion(int hdu, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w, std::size_t h,
                     std::size_t step, float* out) override;
+    std::size_t partsAbove(int hdu) const override;
     std::vector<std::string> otherFiles() const override;
 
     const MosaicDefinition& definition() const { return definition_; }

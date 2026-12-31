@@ -7,6 +7,7 @@ add_executable(fvoyager
   MainWindowViews.cpp
   MainWindowFiles.cpp
   MainWindowSamp.cpp
+  MainWindowTiled.cpp
   RemoteController.h
   RemoteController.cpp
   ServerConnection.h
@@ -29,6 +30,11 @@ add_executable(fvoyager
   SettingsDialog.cpp
   Shortcuts.h
   Shortcuts.cpp
+  Tiled.h
+  Tiled.cpp
+  TiledJson.h
+  TiledJson.cpp
+  TiledSource.cpp
   WorldDialog.h
   WorldDialog.cpp
   ImageMathPanel.h

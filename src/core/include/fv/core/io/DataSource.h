@@ -12,6 +12,7 @@
 #include <optional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace fv::io {
@@ -82,6 +83,15 @@ public:
     virtual void readRegion(int hdu, std::size_t plane, std::size_t x0, std::size_t y0, std::size_t w, std::size_t h,
                             std::size_t step, float* out);
 
+    /// An image entry larger than this many bytes is read in parts, however much
+    /// memory there is: less than a file's for what comes over a network. No
+    /// limit of its own by default (ReadLimits, FilePixels.h).
+    virtual std::size_t partsAbove(int hdu) const;
+
+    /// Whether its images belong together, so that opening it shows them all
+    /// as one mosaic. True by default; false for a folder of unrelated ones.
+    virtual bool opensTogether() const;
+
     /// Other files this one's images are read from (a saved mosaic's):
     /// FileCache opens it again when one of them changes. None by default.
     virtual std::vector<std::string> otherFiles() const;
@@ -112,6 +122,9 @@ protected:
 /// by the name, whose size is checked against the file's; .fvmosaic files
 /// are saved mosaics (MosaicFile.h). Throws the reader's error type.
 FV_CORE_EXPORT std::unique_ptr<DataSource> openDataSource(const std::string& path);
+
+/// Whether `path` is an address ("tiled://host/a/b") rather than a file name.
+FV_CORE_EXPORT bool isAddress(std::string_view path);
 
 /// A file name with one entry picked in brackets, as ds9 and ginga take it:
 /// "flat.fits[0]" (by index), "flat.fits[AMPE]" (by EXTNAME, quotes

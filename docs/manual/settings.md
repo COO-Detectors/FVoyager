@@ -105,7 +105,7 @@ name = "lab"
 | `files.dropped` | `"open"` | Dropped files: `"open"` or `"targets"` |
 | `files.open` | `16` | Keep open (files) |
 | `files.memory_mb` | `1024` | Memory for open files |
-| `files.read_in_parts` | `20` | Read in parts above (% of memory; 0: never) |
+| `files.read_in_parts` | `20` | Read in parts above (% of memory; 0: never). From a Tiled server, also above 64 MB |
 | `files.whole_read_limit` | `50` | Read whole at most (% of memory) |
 | `files.remember_views` | `true` | Remember how files were shown |
 | `pyramid.enabled` | `true` | Use the resolution pyramid |

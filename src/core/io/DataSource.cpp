@@ -8,6 +8,7 @@
 #include "fv/core/io/DataFormat.h"
 
 #include <filesystem>
+#include <limits>
 #include <stdexcept>
 
 namespace fv::io {
@@ -48,6 +49,10 @@ bool DataSource::canReadRegion(int /*hdu*/) const {
     return false;
 }
 
+std::size_t DataSource::partsAbove(int /*hdu*/) const { return std::numeric_limits<std::size_t>::max(); }
+
+bool DataSource::opensTogether() const { return true; }
+
 std::vector<std::string> DataSource::otherFiles() const { return {}; }
 
 void DataSource::readRegion(int hdu, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t, std::size_t,
@@ -58,6 +63,14 @@ void DataSource::readRegion(int hdu, std::size_t, std::size_t, std::size_t, std:
 
 std::unique_ptr<DataSource> openDataSource(const std::string& path) {
     return FormatRegistry::shared().find(Probe::of(path))->open(path);
+}
+
+bool isAddress(std::string_view path) {
+    const std::size_t end = path.find("://");
+    if (end == std::string_view::npos || end < 2) return false;   // "C:" is a drive
+    return std::all_of(path.begin(), path.begin() + static_cast<std::ptrdiff_t>(end), [](unsigned char c) {
+        return std::isalnum(c) != 0 || c == '+' || c == '-' || c == '.';
+    });
 }
 
 EntrySpec splitEntrySuffix(const std::string& text) {
