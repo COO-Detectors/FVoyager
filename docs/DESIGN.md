@@ -4234,9 +4234,7 @@ For 0.1 (each is described in §12 unless another section is named):
   (written, 2026-12-30), and saved mosaic definitions (written, 2026-12-30).
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
   and file formats as plugins (written, 2026-12-30); writing FITS and HDF5
-  (images written, 2026-12-30); reading Zarr (a plugin that is not built by
-  default), from
-  disk and over HTTP, and Tiled on top of it (below); SAMP (images and sky
+  (images written, 2026-12-30); Tiled (below); SAMP (images and sky
   positions, no tables: written, 2026-12-30).
 - *Viewer:* exporting data from every panel through one dialog (written, 2026-12-30); editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
@@ -4271,7 +4269,8 @@ who may see what and a review by someone else first).
 
 Developed separately, once the plugin SDK is a CMake package, and so not tied
 to a release of the viewer: a plugin that masks cosmic rays and extracts them
-and Fe-55 hits as event lists (§12).
+and Fe-55 hits as event lists (§12); and reading Zarr, from disk and over
+HTTP, as a format plugin in a package of its own (2026-12-31).
 
 **Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
 Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder

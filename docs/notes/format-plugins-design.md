@@ -160,8 +160,9 @@ beside its reader; `DataSource` stays read-only.
 - **A plugin may not replace a built-in reader** (2026-12-30), so that installing one
   never changes how FITS files are read. This differs from other plugins, where a user's
   copy wins over the bundled one.
-- **Zarr is a plugin, and not built by default** (2026-12-30): a CMake option, off, and
-  one of `conanfile.py`, so z5 burdens nobody who does not ask for it. The packages of
-  0.1 come without it. The portable server cannot read Zarr, which is little loss, as
-  Zarr can be read over SSH without any server.
+- **Zarr is a plugin in a package of its own** (2026-12-31), built with the SDK and not
+  tied to a release of the viewer, so z5 burdens nobody who does not ask for it. This
+  replaces the plan of 2026-12-30 for a bundled plugin behind a CMake option. The
+  portable server cannot read Zarr, which is little loss, as Zarr can be read over SSH
+  without any server.
 - **It uses z5** (2026-12-30), from our own Conan recipe, rather than a reader of our own.
