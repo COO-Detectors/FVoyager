@@ -1,14 +1,13 @@
 name: Packages
 
 # Builds the packages (packaging/). Slow, so only for releases: on a
-# release tag vX.Y.Z (patch releases included), and by hand (Actions ▸
-# Packages ▸ Run workflow), e.g. to try a change to the packaging. Tag
-# filters match the whole name, so pre-release and development tags
-# (v1.0.0-alpha, v1.0.0rc1) do not run it; nor do branch pushes or pull
-# requests.
+# release tag, vX.Y.Z or a pre-release's such as vX.Y.Z-alpha.1, and by hand
+# (Actions ▸ Packages ▸ Run workflow), e.g. to try a change to the
+# packaging. For a tag, the packages go to a draft release, which somebody
+# then publishes (docs/BUILDING.md, "Releases").
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
   workflow_dispatch:
 
 # Crash reports (docs/BUILDING.md, "Crash reports"): where they go, and the
@@ -396,3 +395,49 @@ jobs:
           mv build build-away
           mv "$CONAN_HOME" "$CONAN_HOME-away"
           packaging/check-macos-package.sh dist/FVoyager-*.dmg
+
+  # Every package has passed its checks: gathers them, and for a tag puts
+  # them on a draft release. Nobody else sees that until it is published.
+  release:
+    name: Release
+    needs: [flatpak, portable-server, portable-server-run, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the tag before this one
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Gather the packages
+        run: |
+          python3 packaging/release-assets.py artifacts release $TAG
+          ls -l release
+          cat release/SHA256SUMS NOTES.md
+
+      # Run again for the same tag, it replaces the draft's files. What has
+      # been published stays as it is: people may have it already.
+      - name: Draft the release
+        if: github.ref_type == 'tag'
+        run: |
+          state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || echo none)
+          case "$state" in
+            none)
+              prerelease=$([[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || echo --prerelease)
+              # The pull requests since the last release, if this is not the first.
+              # By name, or GitHub could count from the conan-deps release.
+              previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$TAG^" 2> /dev/null || true)
+              gh release create "$TAG" --draft --verify-tag $prerelease --title "FVoyager ${TAG#v}" \
+                --notes-file NOTES.md ${previous:+--generate-notes --notes-start-tag "$previous"} release/* ;;
+            true) gh release upload "$TAG" release/* --clobber ;;
+            *) echo "::error::$TAG is published already"; exit 1 ;;
+          esac
+          gh release view "$TAG" --json url --jq '"Draft: " + .url' >> "$GITHUB_STEP_SUMMARY"
