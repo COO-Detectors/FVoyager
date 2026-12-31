@@ -469,9 +469,8 @@ The job fails if
   another library leaves no file to notice it by;
 - a licence text is missing from the package. `conanfile.py` takes those of
   libraries that are built into another one, such as Qt's OpenSSL, from
-  Conan's cache, where the prebuilt dependencies have them. After a build
-  without those, `conan install` warns about each one that is not there, and
-  `conan download <package> -r conancenter` fetches it.
+  Conan's cache, or else from any build of the same version on ConanCenter.
+  `conan install` warns if it finds neither, for example without a network.
 
 For a new dependency, add its supplier to `packaging/sbom-components.json` (the
 test `packaging.sbom` asks for it), and call `fv_fetched()` if CMake downloads it.

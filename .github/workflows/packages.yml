@@ -187,10 +187,11 @@ jobs:
         run: |
           version=$(build/Release/bin/fvoyager-server --version | head -1 | cut -d' ' -f2)
           name="fvoyager-server-$version-linux-x86_64"
-          mkdir -p "dist/$name/third-party-licenses"
+          mkdir -p "dist/$name"
           cp build/Release/bin/fvoyager-server LICENSE "dist/$name/"
           strip "dist/$name/fvoyager-server"
-          cp -r build/Release/generators/third-party-licenses build/Release/fetched-licenses/. "dist/$name/third-party-licenses/"
+          cp -r build/Release/generators/third-party-licenses "dist/$name/"
+          cp -r build/Release/fetched-licenses/. "dist/$name/third-party-licenses/"
           tar -C dist -czf "$name.tar.gz" "$name"
           tar -tzf "$name.tar.gz"
           cp "dist/$name/fvoyager-server" dist/

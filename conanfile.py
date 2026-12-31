@@ -41,7 +41,8 @@ fvcore is static and the server is one file (DIPlib and wcslib follow
 
 import json
 import os
-from io import StringIO
+import subprocess
+import tempfile
 
 import yaml
 
@@ -179,17 +180,37 @@ class FVoyagerRecipe(ConanFile):
         nodes = [n for n in self.subgraph.nodes if n.context == "host" and n.recipe != "Consumer" and not n.test]
         return sorted({n.ref.name: n.conanfile for n in nodes}.values(), key=lambda d: d.ref.name)
 
-    def _skipped_package(self, dep):
-        """The package folder of a library that is only needed inside another
-        one, which Conan therefore skips. The prebuilt dependencies hold these
-        packages too (deps.py); elsewhere they may be missing (None), and then
-        packaging/sbom.py says that the licence is."""
-        out = StringIO()
-        package = f"{dep.ref.repr_notime()}:{dep.pref.package_id}"
-        if self.run(f'conan cache path "{package}"', stdout=out, stderr=StringIO(), ignore_errors=True) != 0:
-            self.output.warning(f"no licence text for {dep.ref.name}: {package} is not in Conan's cache")
-            return None
-        return out.getvalue().strip()
+    def _skipped_licenses(self, dep, folder):
+        """Copies the licence texts of a library that is only needed inside
+        another one, whose package Conan therefore doesn't fetch: from the
+        cache, or else from ConanCenter. Any build of the same recipe revision
+        will do, as the texts are the same."""
+        ref = dep.ref.repr_notime()
+
+        def conan(command, home=None):
+            env = dict(os.environ, CONAN_HOME=home) if home else None
+            done = subprocess.run(["conan", *command], env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+            return done.stdout.strip() if done.returncode == 0 else ""
+
+        def copy_from(package):
+            return package and copy(self, "*", os.path.join(package, "licenses"), folder)
+
+        if copy_from(conan(["cache", "path", f"{ref}:{dep.pref.package_id}"])):
+            return
+        # In a Conan home of its own: another build in the usual cache could
+        # change the package IDs of what uses this library (deps.py, cmd_build).
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
+            found = conan(["list", f"{ref}:*", "-p", f"os={self.settings.os}", "-r", "conancenter",
+                           "--format=json"], home)
+            revisions = [r for recipe in json.loads(found or "{}").get("conancenter", {}).values()
+                         if isinstance(recipe, dict) for r in recipe.get("revisions", {}).values()]
+            for package_id in sorted(i for r in revisions for i in r.get("packages", {}))[:3]:
+                package = f"{ref}:{package_id}"
+                conan(["download", package, "-r", "conancenter"], home)
+                if copy_from(conan(["cache", "path", package], home)):
+                    return
+        self.output.warning(f"no licence text for {ref}: neither Conan's cache nor ConanCenter has a build of it")
 
     def _collect_licenses(self):
         """Gathers the dependencies' licence files in one folder, with a list
@@ -201,9 +222,10 @@ class FVoyagerRecipe(ConanFile):
         for dep in self._bundled():
             licence = dep.license if isinstance(dep.license, str) else ", ".join(dep.license or [])
             lines.append(f"{dep.ref.name} {dep.ref.version}: {licence or 'see its home page'} ({dep.homepage})")
-            package = dep.package_folder or self._skipped_package(dep)
-            if package:
-                copy(self, "*", os.path.join(package, "licenses"), os.path.join(folder, dep.ref.name))
+            if dep.package_folder:
+                copy(self, "*", os.path.join(dep.package_folder, "licenses"), os.path.join(folder, dep.ref.name))
+            else:
+                self._skipped_licenses(dep, os.path.join(folder, dep.ref.name))
         save(self, os.path.join(folder, "LIBRARIES.txt"), "\n".join(lines) + "\n")
         return folder
 
