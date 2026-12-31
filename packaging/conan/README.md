@@ -61,11 +61,11 @@ A dependency of the Mac build is best changed when GitHub has a Mac free
 Mac with Xcode 16.4 can build the set too, with a Conan home of its own:
 
 ```bash
-CONAN_HOME=~/fvoyager-conan python3 packaging/conan/deps.py build macos-armv8 --out dist --repo weatherhead99/FVoyager
+CONAN_HOME=~/fvoyager-conan python3 packaging/conan/deps.py build macos-armv8 --out dist --repo COO-Detectors/FVoyager
 ```
 
 ```bash
-gh release upload conan-deps dist/macos-armv8-* --repo weatherhead99/FVoyager
+gh release upload conan-deps dist/macos-armv8-* --repo COO-Detectors/FVoyager
 ```
 
 The tag has no digits on purpose: the version comes from the last tag that
@@ -96,7 +96,7 @@ python3 packaging/conan/deps.py key linux-portable-server
 ```
 
 ```bash
-python3 packaging/conan/deps.py fetch windows-msvc --repo weatherhead99/FVoyager
+python3 packaging/conan/deps.py fetch windows-msvc --repo COO-Detectors/FVoyager
 ```
 
 `build` prunes the whole Conan cache it runs in, so give it a Conan home of

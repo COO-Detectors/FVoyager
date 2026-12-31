@@ -20,7 +20,7 @@ permissions:
 jobs:
   retry:
     name: Run macOS jobs again that got no Mac
-    if: github.repository == 'weatherhead99/FVoyager'   # not in forks
+    if: github.repository == 'COO-Detectors/FVoyager'   # not in forks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

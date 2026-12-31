@@ -4011,7 +4011,8 @@ portable Windows `.zip`. CPack makes whatever it can (NSIS and ZIP on
 Windows, DragNDrop on macOS, AppImage, archives); Flatpak and conda build
 from source with their own recipes, through the same install rules.
 Decisions (2026-12-24): licence BSD-3-Clause (`LICENSE`); application ID
-`io.github.weatherhead99.FVoyager` (`FV_APP_ID`); NSIS for the Windows
+`io.github.coo_detectors.FVoyager` (`FV_APP_ID`; `io.github.weatherhead99.FVoyager`
+until the repository moved to COO-Detectors); NSIS for the Windows
 installer; AppImages built with Conan on an old-glibc (manylinux) base.
 Everything packaging-specific lives in `packaging/`.
 - **Stage 0 (as written, 2026-12-24):** `LICENSE`; the desktop entry
@@ -4025,7 +4026,7 @@ Everything packaging-specific lives in `packaging/`.
 - **Flatpak (as written, 2026-12-24, not yet built; the first CI runs stopped
   at Eigen, which refuses in-source builds, so every CMake module now has
   `builddir: true`):**
-  `packaging/flatpak/io.github.weatherhead99.FVoyager.yml` on
+  `packaging/flatpak/io.github.coo_detectors.FVoyager.yml` on
   `org.kde.Platform` 6.10 (Qt). Built
   as modules, each a git source pinned to its release tag and commit:
   Eigen 3.4.0, toml++ 3.4.0, cfitsio 4.6.3, HDF5 1.14.5

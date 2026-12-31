@@ -10,12 +10,14 @@ message(STATUS "FVoyager version ${FV_VERSION}")
 project(FVoyager
   VERSION ${FV_VERSION_NUMERIC}
   DESCRIPTION "Scientific image viewer for FITS, HDF5 and live data"
-  HOMEPAGE_URL "https://github.com/weatherhead99/FVoyager"
+  HOMEPAGE_URL "https://github.com/COO-Detectors/FVoyager"
   LANGUAGES C CXX)   # C is required by FindHDF5
 
 # The reverse-DNS application ID: the desktop entry, icon and AppStream file
-# names, the Wayland app ID, the Flatpak ID and the macOS bundle ID.
-set(FV_APP_ID "io.github.weatherhead99.FVoyager")
+# names, the Wayland app ID and the Flatpak ID, where a hyphen has to be an
+# underscore. The macOS bundle ID allows hyphens, but no underscores.
+set(FV_APP_ID "io.github.coo_detectors.FVoyager")
+string(REPLACE "_" "-" FV_BUNDLE_ID "${FV_APP_ID}")
 
 # --- Global settings ---------------------------------------------------------
 
