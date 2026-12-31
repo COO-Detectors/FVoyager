@@ -4247,7 +4247,10 @@ For 0.1 (each is described in §12 unless another section is named):
   in other languages (i18n).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (§7; added and written
-  2026-12-29).
+  2026-12-29). For format plugins, so that a separate Zarr package can be
+  built on them (both added 2026-12-31): opening a folder that a format
+  recognises, in the viewer, from Python and on `fvoyager-server`; and
+  reading one file by several threads, for formats that say they can.
 
 After 0.1, in which release is not decided: the gain and photon
 transfer plugin (2026-12-28: for now better done by external batch tools,

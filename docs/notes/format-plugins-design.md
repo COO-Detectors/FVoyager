@@ -125,7 +125,10 @@ Reading over HTTP or SSH through z5's storage interface is *not tried yet*.
 
 - **One reader at a time.** `FileCache` lets one thread read a file at a time. That
   suits CFITSIO, but over a network it would load tiles one after another. A format
-  needs a way to say that it can be read by several threads.
+  needs a way to say that it can be read by several threads. *For 0.1
+  (2026-12-31)*, as it changes the interface that plugins implement; overviews can wait.
+- **Folders are refused.** `Probe` tells a format that a path is a folder, but the
+  viewer, the Python API and the server only open regular files. *For 0.1 (2026-12-31).*
 - **Zoomed-out views.** They read every n-th pixel, which a chunked store answers by
   sending whole chunks. A format with overviews (OME-Zarr) needs a call to offer
   them.
