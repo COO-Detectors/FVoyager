@@ -46,13 +46,13 @@ jobs:
       - name: Where crash reports go
         run: |
           sed -i -e "s|-DFV_SENTRY_DSN_VIEWER=\$|&$SENTRY_DSN_VIEWER|" -e "s|-DFV_SENTRY_DSN_SERVER=\$|&$SENTRY_DSN_SERVER|" \
-            packaging/flatpak/io.github.weatherhead99.FVoyager.yml
+            packaging/flatpak/io.github.coo_detectors.FVoyager.yml
           # Not a change that makes the version "dirty" (cmake/FVGitVersion.cmake).
-          git update-index --assume-unchanged packaging/flatpak/io.github.weatherhead99.FVoyager.yml
+          git update-index --assume-unchanged packaging/flatpak/io.github.coo_detectors.FVoyager.yml
 
       - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
         with:
-          manifest-path: packaging/flatpak/io.github.weatherhead99.FVoyager.yml
+          manifest-path: packaging/flatpak/io.github.coo_detectors.FVoyager.yml
           bundle: FVoyager.flatpak
           # The dependency modules are cached between runs; bump the suffix
           # to rebuild them from scratch.
@@ -64,7 +64,7 @@ jobs:
         timeout-minutes: 15
         shell: bash
         run: |
-          app=io.github.weatherhead99.FVoyager
+          app=io.github.coo_detectors.FVoyager
           flatpak install --user --noninteractive ./FVoyager.flatpak
           run() { dbus-run-session -- flatpak run --env=QT_QPA_PLATFORM=offscreen "$@"; }
           for program in fvoyager fvoyager-server; do
