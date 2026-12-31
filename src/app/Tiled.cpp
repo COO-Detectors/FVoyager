@@ -12,6 +12,7 @@
 #include <QNetworkRequest>
 #include <QSaveFile>
 #include <QThread>
+#include <QUrlQuery>
 
 #include <algorithm>
 #include <utility>
@@ -101,6 +102,27 @@ Address Address::parse(const QString& text) {
             out.path.remove(i, 2);
             break;
         }
+    return out;
+}
+
+Address Address::fromWeb(const QString& given, QByteArray* key) {
+    QString text = given.trimmed();
+    if (is(text)) return parse(text);
+    const auto starts = [&text](const char* scheme) { return text.startsWith(QLatin1String(scheme), Qt::CaseInsensitive); };
+    if (!text.contains(QStringLiteral("://"))) {
+        const QString host = QUrl(QStringLiteral("http://") + text.section(QLatin1Char('/'), 0, 0)).host();
+        text.prepend(thisComputer(host) ? QStringLiteral("http://") : QStringLiteral("https://"));
+    }
+    if (!starts("http://") && !starts("https://"))
+        throw InvalidInput("a Tiled server's address starts with http:// or https://");
+    text = text.section(QLatin1Char('#'), 0, 0);
+    if (key) *key = QUrlQuery(text.section(QLatin1Char('?'), 1)).queryItemValue(QStringLiteral("api_key"), QUrl::FullyDecoded).toUtf8();
+    return parse(QStringLiteral("tiled+") + text.section(QLatin1Char('?'), 0, 0));
+}
+
+QString Address::web() const {
+    QString out = origin.toString(QUrl::FullyEncoded);
+    for (const QString& step : path) out += QLatin1Char('/') + encoded(step);
     return out;
 }
 
@@ -289,6 +311,7 @@ std::future<QByteArray> Client::get(const Address& server, qsizetype prefix, con
     QStringList steps = server.path.first(prefix);
     steps << QStringLiteral("api") << QStringLiteral("v1");
     steps << request.route.split(QLatin1Char('/'));
+    if (request.path.isEmpty()) steps << QString();   // the server's root: "search/"
     steps << request.path;
     return fetch(apiUrl(server.origin, steps, request.query), request.accept, keys_.of(server.origin));
 }

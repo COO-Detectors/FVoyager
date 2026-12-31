@@ -35,6 +35,8 @@ add_executable(fvoyager
   TiledJson.h
   TiledJson.cpp
   TiledSource.cpp
+  TiledPanel.h
+  TiledPanel.cpp
   WorldDialog.h
   WorldDialog.cpp
   ImageMathPanel.h

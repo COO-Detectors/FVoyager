@@ -13,6 +13,7 @@
 #include "Samp.h"
 #include "Tiled.h"
 #include "ServerPanel.h"
+#include "TiledPanel.h"
 #include "WorldDialog.h"
 #include "ViewArea.h"
 
@@ -336,6 +337,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     serverPanel_ = new ServerPanel(this);
     serverPanel_->setProfiles([this] { return profiles_ ? profiles_->texts() : std::vector<std::string>{}; });
     serverDock_ = addPanel(serverPanel_, tr("Servers"), QStringLiteral("serverDock"), Qt::LeftDockWidgetArea);
+    tiledPanel_ = new TiledPanel(this);
+    tiledDock_ = addPanel(tiledPanel_, tr("Tiled"), QStringLiteral("tiledDock"), Qt::LeftDockWidgetArea);
     connect(serverPanel_, &ServerPanel::targetActivated, this, &MainWindow::openServerTarget);
     connect(serverPanel_, &ServerPanel::serverTargetChanged, this, &MainWindow::serverTargetChanged);
     connect(serverPanel_, &ServerPanel::serverRegionsChanged, this, &MainWindow::serverRegionsChanged);
@@ -500,12 +503,13 @@ void MainWindow::setupDocks() {
     // The overview under them, to be seen together with any (split off before
     // there are tabs: it would become one).
     splitDockWidget(hduDock_, overviewDock_, Qt::Vertical);
-    for (QDockWidget* d : {layerDock_, regionDock_, targetDock_, serverDock_}) tabifyDockWidget(hduDock_, d);
+    for (QDockWidget* d : {layerDock_, regionDock_, targetDock_, serverDock_, tiledDock_}) tabifyDockWidget(hduDock_, d);
     tabifyDockWidget(headerDock_, roiDock_);
     tabifyDockWidget(roiDock_, imageMathDock_);
     dockAreas_ = new DockAreas(this);
     for (QDockWidget* d :
-         {headerDock_, hduDock_, overviewDock_, regionDock_, layerDock_, targetDock_, serverDock_, roiDock_, imageMathDock_})
+         {headerDock_, hduDock_, overviewDock_, regionDock_, layerDock_, targetDock_, serverDock_, tiledDock_,
+          roiDock_, imageMathDock_})
         dockAreas_->watch(d);
 }
 
@@ -915,12 +919,18 @@ void MainWindow::createMenus() {
                                  "keeping what is open"));
     file->addSeparator();
     QAction* connectServer = file->addAction(tr("Connect to &Server…"), this, [this] {
-        serverDock_->show();
+        dockAreas_->bringForward(serverDock_);
         serverPanel_->connectToServer();
     });
     connectServer->setObjectName(QStringLiteral("file.connectServer"));
     connectServer->setToolTip(tr("Browse images held by fvoyager-server or a viewer on this or another computer "
                                  "(over SSH); tiles are fetched as you view them"));
+    QAction* connectTiled = file->addAction(tr("Connect to T&iled Server…"), this, [this] {
+        dockAreas_->bringForward(tiledDock_);
+        tiledPanel_->connectToServer();
+    });
+    connectTiled->setObjectName(QStringLiteral("file.connectTiled"));
+    connectTiled->setToolTip(tr("Browse the folders of a Tiled data server and open images from it"));
     addSampMenu(file);
     file->addSeparator();
     QMenu* exportMenu = file->addMenu(tr("E&xport"));
@@ -1048,6 +1058,9 @@ void MainWindow::createMenus() {
     QAction* showServers = serverDock_->toggleViewAction();
     showServers->setText(tr("&Servers"));
     addPanelEntry(showServers, ui::PanelGroup::Data);
+    QAction* showTiled = tiledDock_->toggleViewAction();
+    showTiled->setText(tr("Ti&led"));
+    addPanelEntry(showTiled, ui::PanelGroup::Data);
     QAction* showTargets = targetDock_->toggleViewAction();
     showTargets->setText(tr("&Targets"));
     showTargets->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));

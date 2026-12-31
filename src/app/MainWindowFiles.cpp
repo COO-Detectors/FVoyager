@@ -137,7 +137,9 @@ bool MainWindow::openFiles(const QStringList& given, bool asMosaic, bool replace
         std::optional<int> hdu;   // unset: the files as one mosaic
         if (oneEntry) {
             const auto file = io::FileCache::shared().open(QFile::encodeName(paths.front()).toStdString());
-            hdu = remote::TargetStore::entryToOpen(*file, picked.hdu, picked.name, /*together=*/false);
+            // A Tiled server's folder is asked for as a whole: a file's images together.
+            const bool together = io::isAddress(file->path()) && file->opensTogether();
+            hdu = remote::TargetStore::entryToOpen(*file, picked.hdu, picked.name, together);
         }
         out.loaded.push_back(loadTarget(context, paths, hdu, {}, out.notes, /*plan=*/true));
         deliverThenRead(out, sink, self);

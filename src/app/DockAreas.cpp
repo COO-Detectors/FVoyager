@@ -167,6 +167,15 @@ void DockAreas::release(QDockWidget* dock) {
     }
 }
 
+void DockAreas::bringForward(QDockWidget* dock) {
+    const Qt::DockWidgetArea area = window_->dockWidgetArea(dock);
+    const bool folded = !dock->isFloating() && collapsed(area);
+    if (dock->isHidden()) dock->show();
+    dock->raise();
+    foldWhenFilled_.erase(area);
+    if (folded) setCollapsed(area, false);
+}
+
 void DockAreas::watch(QDockWidget* dock) {
     dock->installEventFilter(this);   // clicks on a folded dock's title bar
     // The View menu entry (and its shortcut) closes a panel only when it is
@@ -183,10 +192,7 @@ void DockAreas::watch(QDockWidget* dock) {
             return;
         }
         if (!on) toggle->setChecked(true);   // open, but behind a tab or folded: stays open
-        if (dock->isHidden()) dock->show();
-        dock->raise();   // the dock asked for comes to the front of its tabs
-        foldWhenFilled_.erase(area);   // asked for: shown unfolded
-        if (folded) setCollapsed(area, false);
+        bringForward(dock);
     });
     connect(dock, &QDockWidget::visibilityChanged, this, [this, dock](bool visible) {
         // A dock shown in a folded area by the program (not from the View

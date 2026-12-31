@@ -38,6 +38,10 @@ public:
     /// dock of the window, including ones plugins add later.
     void watch(QDockWidget* dock);
 
+    /// Shows a watched dock in front of its tabs and unfolded, as the user
+    /// asking for it wants.
+    void bringForward(QDockWidget* dock);
+
 signals:
     void collapsedChanged(Qt::DockWidgetArea area, bool collapsed);
 
