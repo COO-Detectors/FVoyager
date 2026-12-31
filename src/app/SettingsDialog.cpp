@@ -45,6 +45,7 @@ AppSettings AppSettings::load() {
     AppSettings s;
     s.livePanning = c.getBool("canvas.live_panning");
     s.remoteApi = c.getBool("remote.enabled");
+    s.samp = c.getBool("samp.enabled");
     s.pyramid = c.getBool("pyramid.enabled");
     s.pyramidMemoryMB = static_cast<int>(intOf("pyramid.memory_mb"));
     s.colouredTilesMB = static_cast<int>(intOf("pyramid.colored_tiles_mb"));
@@ -68,6 +69,7 @@ QString AppSettings::save() const {
     std::map<std::string, Value> v;
     v["canvas.live_panning"] = Value(livePanning);
     v["remote.enabled"] = Value(remoteApi);
+    v["samp.enabled"] = Value(samp);
     v["pyramid.enabled"] = Value(pyramid);
     v["pyramid.memory_mb"] = Value(std::int64_t(pyramidMemoryMB));
     v["pyramid.colored_tiles_mb"] = Value(std::int64_t(colouredTilesMB));
@@ -243,6 +245,17 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     remoteLayout->addWidget(remoteApi_);
     remoteLayout->addWidget(remoteHelp);
 
+    samp_ = new QCheckBox(tr("Exchange images with other programs"), this);
+    samp_->setChecked(settings_.samp);
+    auto* sampHelp = helpLabel(tr("Sends and receives images and sky positions through a SAMP hub, as ds9, TOPCAT and "
+                                  "Aladin do. While this is on, any program connected to the hub can open files "
+                                  "here. See File ▸ Other Programs."),
+                               /*indented=*/true);
+    auto* sampGroup = new QGroupBox(tr("Other Programs"), this);
+    auto* sampLayout = new QVBoxLayout(sampGroup);
+    sampLayout->addWidget(samp_);
+    sampLayout->addWidget(sampHelp);
+
     // Image pyramid memory (docs/DESIGN.md §4).
     auto megabytes = [this](int value) {
         auto* box = new QSpinBox(this);
@@ -339,6 +352,7 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     markOverridden("pyramid.memory_mb", {pyramidMemory_});
     markOverridden("pyramid.colored_tiles_mb", {colouredTiles_});
     markOverridden("remote.enabled", {remoteApi_});
+    markOverridden("samp.enabled", {samp_});
 
     auto* fileNote = new QLabel(this);
     fileNote->setWordWrap(true);
@@ -370,7 +384,7 @@ SettingsDialog::SettingsDialog(const AppSettings& settings, std::size_t remember
     };
     addTab(tr("Display"), {canvasGroup, pyramidGroup});
     addTab(tr("Files"), {filesGroup, memoryGroup});
-    addTab(tr("General"), {remoteGroup, reportsGroup});
+    addTab(tr("General"), {remoteGroup, sampGroup, reportsGroup});
 
     layout->addWidget(tabs, 1);
     layout->addWidget(fileNote);
@@ -384,6 +398,7 @@ AppSettings SettingsDialog::settings() const {
     AppSettings s = settings_;
     s.livePanning = livePanning_->isChecked();
     s.remoteApi = remoteApi_->isChecked();
+    s.samp = samp_->isChecked();
     s.rememberFiles = rememberFiles_->isChecked();
     s.coloredHistogram = coloredHistogram_->isChecked();
     s.foldPanels = foldPanels_->isChecked();

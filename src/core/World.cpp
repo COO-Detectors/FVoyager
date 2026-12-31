@@ -98,6 +98,29 @@ std::optional<std::pair<double, double>> FrameWorld::toFrame(std::span<const dou
     return frameToLayer_.inverse().apply((*pixel)[0], (*pixel)[1]);
 }
 
+bool FrameWorld::equatorial() const {
+    return celestial() && (wcs_->celestialSystem() == "icrs" || wcs_->celestialSystem() == "fk5");
+}
+
+std::optional<std::pair<double, double>> FrameWorld::skyAt(double frameX, double frameY, std::size_t plane) const {
+    if (!equatorial()) return std::nullopt;
+    const auto world = toWorld(frameX, frameY, plane);
+    if (!world) return std::nullopt;
+    double ra = std::fmod((*world)[static_cast<std::size_t>(wcs_->longitudeAxis())], 360.0);
+    if (ra < 0) ra += 360.0;
+    return std::pair{ra, (*world)[static_cast<std::size_t>(wcs_->latitudeAxis())]};
+}
+
+std::optional<std::pair<double, double>> FrameWorld::skyToFrame(double ra, double dec, double nearX, double nearY,
+                                                                std::size_t plane) const {
+    if (!equatorial()) return std::nullopt;
+    std::vector<double> world = toWorld(nearX, nearY, plane)
+                                    .value_or(std::vector<double>(static_cast<std::size_t>(wcs_->axisCount()), 0.0));
+    world[static_cast<std::size_t>(wcs_->longitudeAxis())] = ra;
+    world[static_cast<std::size_t>(wcs_->latitudeAxis())] = dec;
+    return toFrame(world);
+}
+
 std::optional<Affine2D> FrameWorld::linearMap() const {
     if (empty()) return std::nullopt;
     if (!wcs_) return linear_.affine();

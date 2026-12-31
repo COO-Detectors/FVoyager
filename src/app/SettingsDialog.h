@@ -22,6 +22,7 @@ namespace fv::app {
 struct AppSettings {
     bool livePanning = true;   ///< redraw while left-dragging (CanvasView::setLivePanning)
     bool remoteApi = true;     ///< accept connections from Python (remote API, local only)
+    bool samp = false;         ///< exchange images with other programs (SampClient): they can open files here
     bool pyramid = true;          ///< zoomed-out views and histograms from the pyramid (ImageView::setPyramidEnabled)
     int pyramidMemoryMB = 512;    ///< computed pyramid tiles, all images (fv::Pyramid::setCacheBudget)
     int colouredTilesMB = 256;    ///< coloured tiles, all layers (ImageLayerItem::setTileCacheBudget)
@@ -70,6 +71,7 @@ private:
     QDoubleSpinBox* readInParts_ = nullptr;
     QDoubleSpinBox* wholeRead_ = nullptr;
     QCheckBox* remoteApi_ = nullptr;
+    QCheckBox* samp_ = nullptr;
     QCheckBox* rememberFiles_ = nullptr;
     QCheckBox* sendReports_ = nullptr;   // null in builds that cannot send any
     QCheckBox* pyramid_ = nullptr;

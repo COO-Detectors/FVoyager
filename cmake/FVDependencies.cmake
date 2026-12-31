@@ -131,7 +131,7 @@ endfunction()
 # Without the viewer (FV_BUILD_VIEWER=OFF: fvcore and fvoyager-server only),
 # Qt Core is all that is needed, and Qwt is not looked for.
 if(FV_BUILD_VIEWER)
-  find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Network)   # Network: the viewer's SAMP only
 
   find_package(Qwt 6.2 REQUIRED)   # config (Conan) or cmake/FindQwt.cmake (distro)
   fv_dependency_target(qwt CANDIDATES Qwt::Qwt qwt::qwt)

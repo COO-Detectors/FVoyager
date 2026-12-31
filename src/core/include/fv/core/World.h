@@ -92,6 +92,16 @@ public:
     /// axes().size() for a header WCS. nullopt if none.
     std::optional<std::pair<double, double>> toFrame(std::span<const double> world) const;
 
+    /// Sky positions in RA and Dec of ICRS or FK5 J2000 (the same to within
+    /// 0.1 arcseconds), where the world is celestial in one of them.
+    bool equatorial() const;
+    /// (RA, Dec) of a frame point in degrees, RA in [0, 360).
+    std::optional<std::pair<double, double>> skyAt(double frameX, double frameY, std::size_t plane = 0) const;
+    /// The frame point of an RA and Dec in degrees. Further world axes (a
+    /// cube's) are taken as they are at the frame point (nearX, nearY).
+    std::optional<std::pair<double, double>> skyToFrame(double ra, double dec, double nearX, double nearY,
+                                                        std::size_t plane = 0) const;
+
     /// Frame point -> the first two world axes, when that is affine.
     std::optional<Affine2D> linearMap() const;
     /// linearMap() exists and has no rotation or shear: each world axis runs

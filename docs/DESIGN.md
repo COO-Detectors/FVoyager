@@ -4233,7 +4233,8 @@ For 0.1 (each is described in §12 unless another section is named):
   and file formats as plugins (written, 2026-12-30); writing FITS and HDF5
   (images written, 2026-12-30); reading Zarr (a plugin that is not built by
   default), from
-  disk and over HTTP, and Tiled on top of it (below); SAMP.
+  disk and over HTTP, and Tiled on top of it (below); SAMP (images and sky
+  positions, no tables: written, 2026-12-30).
 - *Viewer:* exporting data from every panel through one dialog (written, 2026-12-30); editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
   image moments (written, 2026-12-29); pixel values
@@ -5586,6 +5587,23 @@ Steps:
       `table.load.votable` open what another program sends;
       `coord.pointAt.sky` and `table.highlight.row` link a catalogue to the
       image both ways. XML-RPC over HTTP through a hub on the same machine.
+      *As written (2026-12-30), for images only:* `fv::app::SampClient`
+      (`src/app/Samp.h`) is a client of the Standard Profile, version 1.3:
+      it finds the hub by `~/.samp` or `$SAMP_HUB`, looks again every 5 s
+      while there is none and pings it every 30 s. It starts no hub. The
+      hub calls back on a port of 127.0.0.1; calls without the private key
+      are refused, as any web page could make them. Off until turned on
+      (`samp.enabled`). The viewer handles `image.load.fits` (local files
+      only; the reply comes once the file is shown, or says why not) and
+      `coord.pointAt.sky`, and sends both (`MainWindowSamp.cpp`). What is
+      sent is the file on disk if it shows the same, else a copy in the
+      cache folder (a Flatpak's own /tmp is not seen by others). ds9 8.8
+      does not decode `%20` in file URLs, so such files go as a link with a
+      plain name. `FrameWorld::skyAt()` and `skyToFrame()` take only ICRS
+      and FK5 J2000. Qt Network is used by the viewer alone, not by fvcore.
+      Tested: `app.samp` (a hub played by the test), `core.world`, and by
+      hand with ds9 8.8 both ways. Not yet: tables, web addresses, a hub of
+      our own, other sky systems.
     - *Plain HTTPS and S3 files,* read by byte range: public archives keep
       FITS there (MAST has HST and JWST in the bucket `stpubdata`), and
       astropy reads cut-outs from them this way. It is the byte-range layer

@@ -6,6 +6,7 @@ add_executable(fvoyager
   MainWindow.cpp
   MainWindowViews.cpp
   MainWindowFiles.cpp
+  MainWindowSamp.cpp
   RemoteController.h
   RemoteController.cpp
   ServerConnection.h
@@ -16,6 +17,8 @@ add_executable(fvoyager
   ExportDataDialog.cpp
   ExportImageDialog.h
   ExportImageDialog.cpp
+  Samp.h
+  Samp.cpp
   SaveProfileDialog.h
   SaveProfileDialog.cpp
   AppConfig.h
@@ -49,7 +52,7 @@ if(WIN32)
   target_sources(fvoyager PRIVATE WinConsole.h WinConsole.cpp "${CMAKE_CURRENT_BINARY_DIR}/fvoyager.rc")
 endif()
 
-target_link_libraries(fvoyager PRIVATE fv::ui fv::reporting fv::cli11 fv::warnings)
+target_link_libraries(fvoyager PRIVATE fv::ui fv::reporting fv::cli11 Qt6::Network fv::warnings)
 
 # The window icon, built into the executable so it shows on every platform.
 qt_add_resources(fvoyager "app_icons"
