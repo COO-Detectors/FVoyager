@@ -557,6 +557,7 @@ message FileEntry {
   bool directory = 2;
   uint64 size = 3;              // bytes (files)
   int64 modified = 4;           // seconds since the epoch
+  bool opens = 5;               // a directory that opens as one file (open_file)
 }
 
 message FileList {

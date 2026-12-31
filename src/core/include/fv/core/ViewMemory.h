@@ -44,7 +44,7 @@ struct FileStamp {
     std::int64_t size = -1;
     std::int64_t modified = 0;   ///< ms since the epoch
     friend bool operator==(const FileStamp&, const FileStamp&) = default;
-    /// Of the file now; size -1 if it cannot be read.
+    /// Of the file (or folder: size 0) now; size -1 if it cannot be read.
     FV_CORE_EXPORT static FileStamp of(const std::filesystem::path& file);
 };
 

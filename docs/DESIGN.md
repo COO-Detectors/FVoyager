@@ -4249,7 +4249,7 @@ For 0.1 (each is described in §12 unless another section is named):
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (§7; added and written
   2026-12-29). For format plugins, so that a separate Zarr package can be
-  built on them (both added 2026-12-31): opening a folder that a format
+  built on them (both added and written 2026-12-31): opening a folder that a format
   recognises, in the viewer, from Python and on `fvoyager-server`; and
   reading one file by several threads, for formats that say they can.
 
@@ -4428,6 +4428,8 @@ Steps:
    one file take turns through a `Lease` (a recursive per-file lock, as
    cfitsio and HDF5 handles are not thread-safe; the same thread may
    lease a file twice); files in use are never closed under a reader.
+   A source that several threads may read (`concurrentReads()`, for format
+   plugins) is not locked: its Leases only keep it open.
    Limits: File ▸ Settings ▸ Files, *Keep open* and *Memory for open
    files* (`files.open`, `files.memory_mb` in `fvoyager.toml`), and
    `fvoyager-server --open-files N --open-files-memory MB`.

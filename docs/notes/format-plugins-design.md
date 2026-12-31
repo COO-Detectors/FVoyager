@@ -124,16 +124,20 @@ Reading over HTTP or SSH through z5's storage interface is *not tried yet*.
 ## What it costs
 
 - **One reader at a time.** `FileCache` lets one thread read a file at a time. That
-  suits CFITSIO, but over a network it would load tiles one after another. A format
-  needs a way to say that it can be read by several threads. *For 0.1
-  (2026-12-31)*, as it changes the interface that plugins implement; overviews can wait.
-- **Folders are refused.** `Probe` tells a format that a path is a folder, but the
-  viewer, the Python API and the server only open regular files. *For 0.1 (2026-12-31).*
+  suits CFITSIO, but over a network it would load tiles one after another. So a source
+  can say that several threads may read it, `DataSource::concurrentReads()` *(written,
+  2026-12-31)*. None of FVoyager's own does yet: Tiled could, with a lock on the blocks
+  it holds, and so could a saved mosaic, with one on the image it keeps.
+- **Folders** *(written, 2026-12-31)* open in the viewer, from Python and on the server
+  if a format with a file type for folders takes them; no other format is shown them. A
+  server walks through the folder each time it is asked for, to refuse links that
+  lead out of what it serves, which may be slow for one of very many files.
 - **Zoomed-out views.** They read every n-th pixel, which a chunked store answers by
   sending whole chunks. A format with overviews (OME-Zarr) needs a call to offer
   them.
-- **Changed on disk** is told by size and time. Folders and addresses have neither, so
-  a format has to say so itself.
+- **Changed on disk** is told by size and time. An address has neither, and a folder's
+  time shows only changes at its top level, so opening one again always reads it afresh;
+  a format can name files to watch in `otherFiles()`.
 - **Not stable yet.** `DataSource` becomes an interface others implement. In 0.x it may
   still change, and plugins are rebuilt when it does, as others are.
 
@@ -144,7 +148,7 @@ Reading over HTTP or SSH through z5's storage interface is *not tried yet*.
 | 0. The rename (done) | Small | Names that fit; no visible change |
 | 1. The registry, with today's formats behind it (done) | Small | No visible change to speak of |
 | 2. Format plugins: loading in viewer and server, SDK, an example, manual (done) | Medium | Labs can add formats |
-| 3. Reading by several threads, and overviews | Medium | Needed by 4 and 5 |
+| 3. Folders, and reading by several threads (done); overviews | Medium | Needed by 4 and 5 |
 | 4. Zarr, from disk, over HTTP and over SSH | Large | The first real format plugin |
 | 5. Tiled: `tiled://` addresses and API keys (done); connecting and browsing in the window | Large | The first service |
 

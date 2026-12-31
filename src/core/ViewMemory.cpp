@@ -327,8 +327,8 @@ std::vector<Region> roisFromJson(const QJsonArray& json) {
 
 FileStamp FileStamp::of(const fs::path& file) {
     const QFileInfo info(toQString(file));
-    if (!info.exists() || !info.isFile()) return {};
-    return {info.size(), info.lastModified().toMSecsSinceEpoch()};
+    if (!info.isFile() && !info.isDir()) return {};
+    return {info.isDir() ? 0 : info.size(), info.lastModified().toMSecsSinceEpoch()};
 }
 
 ViewMemory::ViewMemory(fs::path directory) : ViewMemory(std::move(directory), Limits{}) {}

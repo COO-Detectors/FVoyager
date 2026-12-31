@@ -92,8 +92,16 @@ public:
     /// as one mosaic. True by default; false for a folder of unrelated ones.
     virtual bool opensTogether() const;
 
-    /// Other files this one's images are read from (a saved mosaic's):
-    /// FileCache opens it again when one of them changes. None by default.
+    /// Whether several threads may call readHeader(), readImage(),
+    /// readRegion() and openTable() at once. False by default: FileCache then
+    /// lets one thread at a time use it. True lets the tiles of one large
+    /// image be read at the same time, which pays off where each takes a
+    /// while (unpacking, a network). Asked once it is open, and must not change.
+    virtual bool concurrentReads() const;
+
+    /// Other files this one's images are read from (a saved mosaic's, or some
+    /// in a folder): FileCache opens it again when one of them changes, and
+    /// looks at each of them whenever it is used. None by default.
     virtual std::vector<std::string> otherFiles() const;
 
     /// The entry to show by default: the first image with at least two
@@ -120,7 +128,8 @@ protected:
 /// tile-compressed FITS). Older MAT-files are refused with a message saying
 /// how to re-save them. Archon GUI .raw frames have no magic bytes: they go
 /// by the name, whose size is checked against the file's; .fvmosaic files
-/// are saved mosaics (MosaicFile.h). Throws the reader's error type.
+/// are saved mosaics (MosaicFile.h). A folder opens if a format takes it.
+/// Throws the reader's error type.
 FV_CORE_EXPORT std::unique_ptr<DataSource> openDataSource(const std::string& path);
 
 /// Whether `path` is an address ("tiled://host/a/b") rather than a file name.
@@ -141,7 +150,7 @@ struct EntrySpec {
 FV_CORE_EXPORT EntrySpec splitEntrySuffix(const std::string& text);
 
 /// As splitEntrySuffix, but only when `text` is not itself an existing
-/// file, so a file whose name ends in brackets still opens.
+/// file or folder, so one whose name ends in brackets still opens.
 FV_CORE_EXPORT EntrySpec parseEntrySpec(const std::string& text);
 
 } // namespace fv::io

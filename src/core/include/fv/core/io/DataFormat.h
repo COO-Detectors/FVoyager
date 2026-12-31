@@ -37,6 +37,9 @@ struct FV_CORE_EXPORT FileType {
     /// "fv::io::FileType", if there is a translation.
     std::string title;
     std::vector<std::string> extensions;   ///< lower case, e.g. ".fits", ".fits.gz"
+    /// It is a folder that opens as one file (a Zarr array). The extensions
+    /// are then endings of its name, if it has any of its own.
+    bool folder = false;
 };
 
 /// A format that can be opened. Used from several threads at once.
@@ -83,9 +86,19 @@ public:
     /// the name, among equals the one that comes first. FITS if none does,
     /// as CFITSIO opens more than can be told from the first bytes
     /// (compressed and remote files) and says what is wrong with the rest.
+    /// A folder is only shown to formats with a FileType for folders; throws
+    /// Failure if none of them takes it.
     std::shared_ptr<const DataFormat> find(const Probe& probe) const;
 
+    /// Whether there is a format that takes folders.
+    bool opensFolders() const;
+    /// Whether `path` is a file, or a folder that a format takes: something
+    /// to open, though that may still fail. False for an address.
+    bool canOpen(const std::string& path) const;
+
 private:
+    std::shared_ptr<const DataFormat> taker(const Probe& probe) const;   // null: none
+
     mutable std::mutex mutex_;
     std::vector<std::shared_ptr<const DataFormat>> formats_;   // guarded by `mutex_`
     std::size_t builtIn_ = 0;

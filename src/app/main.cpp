@@ -116,7 +116,8 @@ bool handToRunningViewer(const std::vector<std::string>& files, const std::strin
         const std::filesystem::path path = std::filesystem::absolute(spec.path, ec);
         if (ec || !std::filesystem::exists(path, ec)) {
             problems.push_back("no such file: " + spec.path);
-        } else if (!std::filesystem::is_regular_file(path, ec)) {
+        } else if (!std::filesystem::is_regular_file(path, ec) && !std::filesystem::is_directory(path, ec)) {
+            // Whether a folder opens is the viewer's to say: it has the plugins.
             problems.push_back("not a file: " + spec.path);
         } else {
             given.push_back(f);

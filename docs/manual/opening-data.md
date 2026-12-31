@@ -17,7 +17,7 @@ lists them.
 | Archon GUI `.raw` | Named `name_WxH_N.raw`, as the size is only in the name. Opened as uint16, or uint32 for HDR frames, the same way up as the GUI's FITS files, so the [Archon panel](plugins/archon.md) splits them the same way |
 | `.fvmosaic` | A [saved mosaic](#saved-mosaics) of images in other files |
 | `tiled://…` | An array or folder on a [Tiled server](#tiled-servers) |
-| Others | With a [plugin](plugins/index.md) that reads them |
+| Others | With a [plugin](plugins/index.md) that reads them. Some of those read a [whole folder](#folders-that-are-one-file) as one file |
 
 ### From the command line
 
@@ -46,6 +46,20 @@ fvoyager --mosaic *.fits           # all of them as one mosaic
 `fvoyager --help` lists the options, and the
 [settings](settings.md#configuration-file-variables-and-options) that
 `--set KEY=VALUE` and `FVOYAGER_*` variables change.
+
+### Folders that are one file
+
+Some formats, such as Zarr, keep one array in a folder of many small files. With a
+[plugin](../developer/format-plugins.md) that reads such a format:
+
+- File ▸ *Open Folder…* appears in the menu.
+- You can also drop the folder on the window, name it on the command line, or give it
+  to Python's `open_file()`.
+- In the **Servers** panel, such a folder is listed like a file: double-click it to
+  open it, or expand it for the images inside.
+
+If something inside the folder changes, open it again to see it. A server refuses a
+folder with links to files outside the folders it serves.
 
 ### Opening a file again
 

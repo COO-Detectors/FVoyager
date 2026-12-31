@@ -234,6 +234,7 @@ struct FileEntry {
     bool directory = false;
     std::uint64_t size = 0;
     std::int64_t modified = 0;   ///< seconds since the epoch
+    bool opens = false;          ///< a directory that opens as one file (openFile)
 };
 
 struct FileListing {

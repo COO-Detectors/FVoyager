@@ -6,6 +6,7 @@
 
 #include "fv/core/BuildInfo.h"
 #include "fv/core/Error.h"
+#include "fv/core/io/DataFormat.h"
 #include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/Mosaic.h"
@@ -156,8 +157,12 @@ protected:
         if (p == QLatin1String("~") || p.startsWith(QLatin1String("~/"))) p = QDir::homePath() + p.mid(1);
         const QFileInfo info(p);
         if (!info.exists()) throw remote::RemoteError(remote::RemoteError::Code::NotFound, "no such file: " + path);
-        if (!info.isFile()) throw remote::RemoteError(remote::RemoteError::Code::BadRequest, "not a file: " + path);
-        return QFile::encodeName(info.absoluteFilePath()).toStdString();
+        const std::string absolute = QFile::encodeName(QDir::cleanPath(info.absoluteFilePath())).toStdString();
+        if (info.isDir() && !io::FormatRegistry::shared().canOpen(absolute))
+            throw remote::RemoteError(remote::RemoteError::Code::BadRequest, "a folder that no format here takes: " + path);
+        if (!info.isFile() && !info.isDir())
+            throw remote::RemoteError(remote::RemoteError::Code::BadRequest, "not a file: " + path);
+        return absolute;
     }
 
     std::string loadFile(const remote::OpenFileCommand& command) override {

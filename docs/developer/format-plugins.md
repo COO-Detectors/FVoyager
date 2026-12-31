@@ -38,6 +38,13 @@ library only when a file comes that it may be for:
 The file types are what the Open dialog offers, and the extensions are left out of
 the names shown for files. `name` must differ from every other format's.
 
+A format can also read a whole folder as one file, as a Zarr array is. Say so with a
+file type of its own, with extensions if the folders' names have an ending:
+
+```json
+{ "title": "My folders", "extensions": [".myrun"], "folder": true }
+```
+
 ## Which files it gets
 
 `match()` is given the file's path and its first 4 kB, and answers:
@@ -51,6 +58,10 @@ A format that knows the content goes before one that goes by the name. The
 built-in formats go first: a plugin cannot take a FITS, HDF5 or NumPy file, a
 saved mosaic, or an Archon frame whose size fits its name. FITS is also the last
 resort, for files that no format takes.
+
+Folders are only shown to formats with a file type for folders. `probe.isFolder` is
+then true and `probe.start` empty, so look for a file that is always there. Be quick
+about it: a server asks about every folder it lists.
 
 ## Reading the file
 
@@ -67,8 +78,19 @@ resort, for files that no format takes.
   read whole.
 - `openTable(i)` opens a table, for an entry with `tableRows`.
 
-One thread at a time uses an open file. Different files are read at the same time,
-and `match()` and `open()` may be called from several threads at once.
+One thread at a time uses an open file, unless `concurrentReads()` returns true.
+Then `readHeader()`, `readImage()`, `readRegion()` and `openTable()` may be called
+from several threads at once, and the parts of a large image are read side by
+side. That pays off where each part takes a while to fetch or unpack, but
+whatever your class keeps between calls then needs a lock. Different files are
+always read at the same time, and `match()` and `open()` may be called from several
+threads at once.
+
+A file that changed on disk is opened again by itself, going by its size and time.
+For a folder, FVoyager only sees what is added to or removed from its top level.
+Return the files that matter from `otherFiles()`, such as the one with the
+header, but not thousands: each is looked at whenever the folder is read. Opening the
+folder again always reads it afresh.
 
 Throw `fv::Failure` for a file that cannot be read, with a message that says
 why: the user gets to see it. Any other exception from `open()` or from the

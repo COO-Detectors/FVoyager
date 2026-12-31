@@ -729,6 +729,7 @@ private:
     /// mosaic has (so it is worth opening).
     bool hasRegionsToList() const;
     QAction* mosaicAction_ = nullptr;
+    QAction* openFolderAction_ = nullptr;   ///< shown if a format takes folders
     QAction* addFilesAction_ = nullptr;
     QAction* saveMosaicAction_ = nullptr;
     QAction* exposureAction_ = nullptr;

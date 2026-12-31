@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QtGlobal>
 
+#include <filesystem>
 #include <vector>
 
 namespace {
@@ -38,6 +39,8 @@ private:
 } // namespace
 
 fv::io::Match LabFormat::match(const fv::io::Probe& probe) const {
+    if (probe.isFolder)
+        return std::filesystem::exists(std::filesystem::path(probe.path) / "lab.txt") ? fv::io::Match::ByContent : fv::io::Match::No;
     if (probe.start.starts_with("BAD!")) throw std::runtime_error("cannot look at this");
     if (probe.start.starts_with("LAB1")) return fv::io::Match::ByContent;
     return counted && probe.endsWith(".lab") ? fv::io::Match::ByName : fv::io::Match::No;

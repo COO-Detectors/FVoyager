@@ -744,6 +744,7 @@ void MainWindow::loadPlugins() {
     std::vector<std::filesystem::path> folders;
     for (const QString& dir : ui::PluginManager::defaultSearchPaths()) folders.push_back(fv::toPath(dir));
     io::FormatPlugins::shared().add(folders);
+    openFolderAction_->setVisible(io::FormatRegistry::shared().opensFolders());
     // Python: viewer.call_plugin(...), viewer.histogram(...).
     remote_->setPluginHandler([this](const std::string& plugin, const std::string& method, const std::string& params) {
         return pluginHost_->callRemote(plugin, method, params);
@@ -788,7 +789,8 @@ void MainWindow::showPlugins() {
     for (const io::FormatPluginInfo& f : io::FormatPlugins::shared().list()) {
         QStringList endings;
         for (const io::FileType& type : f.fileTypes)
-            for (const std::string& ending : type.extensions) endings << QLatin1Char('*') + QString::fromStdString(ending);
+            if (type.folder && type.extensions.empty()) endings << tr("folders");
+            else for (const std::string& ending : type.extensions) endings << QLatin1Char('*') + QString::fromStdString(ending);
         const auto shown = [](const std::string& s) { return QString::fromStdString(s); };
         all.push_back({fv::toQString(f.path), shown(f.id), shown(f.name), shown(f.version),
                        tr("File format (%1). %2").arg(endings.join(QStringLiteral(", ")), shown(f.description)), f.loaded,
@@ -902,6 +904,13 @@ void MainWindow::createMenus() {
     openMosaic->setObjectName(QStringLiteral("file.openMosaic"));
     openMosaic->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
     openMosaic->setToolTip(tr("Open one or more files with all their image HDUs placed as one mosaic"));
+    openFolderAction_ = file->addAction(tr("Open Fol&der…"), this, [this] {
+        const QString folder = QFileDialog::getExistingDirectory(this, tr("Open a folder that is one file"), lastDirectory_);
+        if (!folder.isEmpty()) openFile(folder);
+    });
+    openFolderAction_->setObjectName(QStringLiteral("file.openFolder"));
+    openFolderAction_->setToolTip(tr("Open a folder that a format plugin reads as one file"));
+    openFolderAction_->setVisible(false);   // until a plugin does, loadPlugins()
     addFilesAction_ = file->addAction(tr("&Add Files as Layers…"), this, &MainWindow::addFilesAsLayers);
     addFilesAction_->setObjectName(QStringLiteral("file.addLayers"));
     addFilesAction_->setToolTip(tr("Add other files' image HDUs to the mosaic of the file shown"));
@@ -1267,6 +1276,7 @@ QStringList MainWindow::chooseImageFiles(const QString& caption, const QString& 
 QString MainWindow::imageFileFilters() const {
     QStringList all, kinds;
     for (const io::FileType& type : io::FormatRegistry::shared().fileTypes()) {
+        if (type.folder) continue;   // the dialog chooses files
         QStringList patterns;
         for (const std::string& ending : type.extensions) patterns << QLatin1Char('*') + QString::fromStdString(ending);
         all << patterns;
