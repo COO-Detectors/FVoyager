@@ -178,7 +178,7 @@ into the Conan cache first (`deps.py export` exports each of our recipes,
 at the version its `conandata.yml` lists). The profile pins the compiler (Visual Studio 2022 17.14), C++20
 and Release, and the lockfile every dependency's version; with a different
 Visual Studio, add e.g. `-s:a compiler.version=193`. See
-[packaging/conan/README.md](https://github.com/weatherhead99/FVoyager/blob/main/packaging/conan/README.md) for both, for
+[packaging/conan/README.md](https://github.com/COO-Detectors/FVoyager/blob/main/packaging/conan/README.md) for both, for
 how to update a lockfile, and for the prebuilt dependencies CI uses, which
 you can fetch instead of building them (`packaging/conan/deps.py fetch`).
 
@@ -419,9 +419,10 @@ Everything for packaging is in `packaging/`: the CPack setup
 (`FVPackaging.cmake`), the AppStream metadata template, the Windows and
 macOS icons (`icons/`, made from `data/icons` by `make_platform_icons.py`),
 and the recipes for the formats CPack does not make. The application ID is
-`io.github.weatherhead99.FVoyager` (`FV_APP_ID`): the desktop entry, icon,
+`io.github.coo_detectors.FVoyager` (`FV_APP_ID`): the desktop entry, icon,
 AppStream file and MIME types (`share/mime/packages/`, from
-`data/fvoyager-mime.xml`) are installed under that name. The MIME file adds
+`data/fvoyager-mime.xml`) are installed under that name. On macOS the bundle ID
+is `io.github.coo-detectors.FVoyager`, as underscores are not allowed there. The MIME file adds
 the types the shared database lacks: NumPy `.npy` (`application/x-npy`, by
 name and by its magic bytes), MATLAB MAT-files (`application/x-matlab-data`)
 and compressed FITS by name (`*.fits.gz`, `*.fits.fz`, as
@@ -579,7 +580,7 @@ you mount it).
 
 ### Flatpak
 
-`packaging/flatpak/io.github.weatherhead99.FVoyager.yml` builds FVoyager
+`packaging/flatpak/io.github.coo_detectors.FVoyager.yml` builds FVoyager
 from this checkout on the KDE runtime, which brings Qt; the other libraries
 are built as modules from pinned release tags. With `flatpak-builder`
 installed, from the repository root:
@@ -589,11 +590,11 @@ flatpak install --user flathub org.kde.Sdk//6.10 org.kde.Platform//6.10
 ```
 
 ```bash
-flatpak-builder --user --install --force-clean build/flatpak packaging/flatpak/io.github.weatherhead99.FVoyager.yml
+flatpak-builder --user --install --force-clean build/flatpak packaging/flatpak/io.github.coo_detectors.FVoyager.yml
 ```
 
 ```bash
-flatpak run io.github.weatherhead99.FVoyager
+flatpak run io.github.coo_detectors.FVoyager
 ```
 
 The first build takes a while (HDF5, Protobuf, Ceres and DIPlib among

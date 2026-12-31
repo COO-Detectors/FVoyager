@@ -1,8 +1,11 @@
 #include "RemoteController.h"
 
+#include "Tiled.h"
+
 #include "fv/core/FileLoad.h"
 
 #include "fv/core/BuildInfo.h"
+#include "fv/core/Error.h"
 #include "fv/core/io/DataSource.h"
 #include "fv/core/io/FileCache.h"
 #include "fv/core/io/Mosaic.h"
@@ -140,6 +143,16 @@ protected:
     std::string resolveFile(const std::string& path) const override {
         if (!fileOpener) return TargetStore::resolveFile(path);
         QString p = QString::fromStdString(path);
+        if (tiled::Address::is(p)) {
+            try {
+                return tiled::Address::parse(p).text().toStdString();
+            } catch (const InvalidInput& e) {
+                throw remote::RemoteError(remote::RemoteError::Code::BadRequest, e.what());
+            }
+        }
+        if (io::isAddress(path))
+            throw remote::RemoteError(remote::RemoteError::Code::BadRequest,
+                                      path + ": only files and tiled:// addresses can be opened");
         if (p == QLatin1String("~") || p.startsWith(QLatin1String("~/"))) p = QDir::homePath() + p.mid(1);
         const QFileInfo info(p);
         if (!info.exists()) throw remote::RemoteError(remote::RemoteError::Code::NotFound, "no such file: " + path);

@@ -11,7 +11,7 @@
   <key>CFBundleIconFile</key>
   <string>fvoyager</string>
   <key>CFBundleIdentifier</key>
-  <string>@FV_APP_ID@</string>
+  <string>@FV_BUNDLE_ID@</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>

@@ -162,7 +162,7 @@ std::string tooLargeMessage(const std::string& what, std::size_t bytes) {
 bool readsInParts(const DataSource& file, int hdu) {
     if (hdu < 0 || hdu >= static_cast<int>(file.hdus().size())) return false;
     const DataSourceEntry& e = file.hdus()[static_cast<std::size_t>(hdu)];
-    return e.hasImageData() && e.axes.size() >= 2 && imageBytes(e) > ReadLimits::current().partsAbove() &&
+    return e.hasImageData() && e.axes.size() >= 2 && imageBytes(e) > std::min(ReadLimits::current().partsAbove(), file.partsAbove(hdu)) &&
            file.canReadRegion(hdu);
 }
 

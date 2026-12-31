@@ -2237,7 +2237,12 @@ class Viewer:
         (an EXTNAME such as "AMPE", an HDF5 path such as "/exposure/ccd5"); None: all image HDUs as one
         frame if there are several (by DETSEC, else a grid), else the
         default image. An entry without an image (a table, an HDF5 group)
-        gives a target with no layers. Pixels stay on the server: use the target's tiles(),
+        gives a target with no layers.
+        A viewer also opens what is on a Tiled server, by its address:
+        "tiled://host/path/to/array" (over HTTPS, or HTTP for one on the
+        viewer's own computer), or "tiled+http://host:port/..." for another
+        one without HTTPS. If it needs an API key, this raises
+        FVoyagerError and the viewer's window asks for it. Pixels stay on the server: use the target's tiles(),
         histogram(), raster() etc., or data() to fetch them all.
 
         `profile`: the instrument profile to open it with, which places,

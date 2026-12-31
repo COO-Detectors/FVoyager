@@ -4011,7 +4011,8 @@ portable Windows `.zip`. CPack makes whatever it can (NSIS and ZIP on
 Windows, DragNDrop on macOS, AppImage, archives); Flatpak and conda build
 from source with their own recipes, through the same install rules.
 Decisions (2026-12-24): licence BSD-3-Clause (`LICENSE`); application ID
-`io.github.weatherhead99.FVoyager` (`FV_APP_ID`); NSIS for the Windows
+`io.github.coo_detectors.FVoyager` (`FV_APP_ID`; `io.github.weatherhead99.FVoyager`
+until the repository moved to COO-Detectors); NSIS for the Windows
 installer; AppImages built with Conan on an old-glibc (manylinux) base.
 Everything packaging-specific lives in `packaging/`.
 - **Stage 0 (as written, 2026-12-24):** `LICENSE`; the desktop entry
@@ -4025,7 +4026,7 @@ Everything packaging-specific lives in `packaging/`.
 - **Flatpak (as written, 2026-12-24, not yet built; the first CI runs stopped
   at Eigen, which refuses in-source builds, so every CMake module now has
   `builddir: true`):**
-  `packaging/flatpak/io.github.weatherhead99.FVoyager.yml` on
+  `packaging/flatpak/io.github.coo_detectors.FVoyager.yml` on
   `org.kde.Platform` 6.10 (Qt). Built
   as modules, each a git source pinned to its release tag and commit:
   Eigen 3.4.0, toml++ 3.4.0, cfitsio 4.6.3, HDF5 1.14.5
@@ -4234,15 +4235,17 @@ For 0.1 (each is described in §12 unless another section is named):
   (written, 2026-12-30), and saved mosaic definitions (written, 2026-12-30).
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
   and file formats as plugins (written, 2026-12-30); writing FITS and HDF5
-  (images written, 2026-12-30); Tiled (below); SAMP (images and sky
+  (images written, 2026-12-30); Tiled (below; written, 2026-12-31: `tiled://`
+  addresses, connecting and browsing); SAMP (images and sky
   positions, no tables: written, 2026-12-30).
 - *Viewer:* exporting data from every panel through one dialog (written, 2026-12-30); editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
   image moments (written, 2026-12-29); pixel values
   written on the image when zoomed in far (added and written 2026-12-29); ROIs
   and cut lines remembered with each file (added and written 2026-12-30); ROIs drawn on
-  a server's image kept in step with the server (§12; added and written 2026-12-30); the interface
-  in other languages (i18n).
+  a server's image kept in step with the server (§12; added and written 2026-12-30).
+- *Packages:* a software bill of materials (SBOM) for each one, and the licence
+  texts missing from the portable server (§12; added 2026-12-31, not started).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (§7; added and written
   2026-12-29). For format plugins, so that a separate Zarr package can be
@@ -4263,9 +4266,10 @@ source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
 and S3, xrootd and the Keck Observatory Archive; an MCP server, so that
 AI assistants can use the viewer (§12); thumbnails of FITS files in file
 managers (§12); a link to hosted notebooks through the browser (§12;
-2026-12-30); and CURVE for direct remote connections (§8; 2026-12-30: SSH
+2026-12-30); CURVE for direct remote connections (§8; 2026-12-30: SSH
 covers most uses, and it opens a port to the network, so it needs a design of
-who may see what and a review by someone else first).
+who may see what and a review by someone else first); and the interface in
+other languages (i18n; §12; 2026-12-31).
 
 Developed separately, once the plugin SDK is a CMake package, and so not tied
 to a release of the viewer: a plugin that masks cosmic rays and extracts them
@@ -4273,15 +4277,11 @@ and Fe-55 hits as event lists (§12); one that finds noise patterns in overscans
 by SVD (§12; 2026-12-31); and reading Zarr, from disk and over HTTP, as a
 format plugin in a package of its own (2026-12-31).
 
-**Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
-Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
-or an address, should do for the pixels of both. Tiled then adds what Zarr
-does not have: browsing and searching its tree, its metadata, tables, and
-signing in. To try first: whether its Zarr endpoints are fast enough, take
-the same sign-in, and cover the arrays people have; if not, Tiled's own
-block reads go behind the same `RemotePixels`. A Zarr array has no overviews
-unless it is stored as a multiscale (OME-Zarr) one, so zoomed-out views of
-a large one need thought.
+**Zarr and Tiled:** first planned as one piece of work, with one reader of Zarr
+chunks for both. Tried 2026-12-31: Tiled's Zarr endpoints are fast enough, but
+leave out all metadata and send only whole chunks, so Tiled is read through its
+own interface (§12). A Zarr array has no overviews unless it is stored as a
+multiscale (OME-Zarr) one, so zoomed-out views of a large one need thought.
 
 For the next big release: first the console with PyDIP (milestone 8, §9), and plugins written
 in Python, which need it; then the processing graph and its node editor
@@ -4852,8 +4852,8 @@ Steps:
   - *behaviour:* the last releases' Python client and server against the
     new build and the new ones against theirs, running the client tests of
     the older side.
-- **The interface in other languages (i18n)** (asked for 2026-12-27; for
-  0.1, not designed yet). Where things stand: the text of the viewer, its
+- **The interface in other languages (i18n)** (asked for 2026-12-27; after
+  0.1, decided 2026-12-31; not designed yet). Where things stand: the text of the viewer, its
   widgets and the plugins is already marked for translation with Qt's
   `tr()` (about 1,600 places), but nothing loads a translation and the build
   makes no translation files, so it is always in English. What it needs:
@@ -5618,6 +5618,37 @@ Steps:
     also serves arrays at `/zarr/v2` and `/zarr/v3`, and new data over a
     WebSocket (`/api/v1/stream`), which could show frames as they are
     taken. Metadata goes to the Header panel and to profile matching.
+    *As written (2026-12-31), addresses only:* `tiled://host/path` is opened
+    by a format of the viewer's (`src/app/Tiled.h`, `TiledSource.cpp`),
+    registered with `FormatRegistry`, so HDU list, mosaics, profiles,
+    memory of views and reading in parts are those of files. `tiled::Client`
+    runs Qt Network on a thread of its own, so any thread may wait for a
+    reply. No pyramid: `FilePixels` makes it from `slice=` requests, strided
+    ones when zoomed out, and tiles come from blocks of about a chunk, 32 MB
+    of which are held. `DataSource::partsAbove()` (64 MB here) has large
+    arrays read in parts whatever the memory; `opensTogether()` keeps a
+    folder of unrelated images from being made one mosaic. A FITS header is
+    recognised in the metadata or one of its members; BSCALE and BZERO are
+    not applied again. The server's prefix is found by asking `/api/v1/`
+    below the first three steps of the path. An API key goes to its own
+    server only (no redirection to another, not in the address, not to a
+    server not yet known to be Tiled); remembered ones are in
+    `tiled-keys.json`, readable by the user alone. `fvoyager-server` refuses
+    addresses, as it would fetch them for others.
+    Tested: `app.tiled` (a server played by the test), and by hand with
+    Tiled 0.2.25 serving FITS files by HDU (pixels, places and headers as
+    from disk), and a 12000 × 12000 array behind an API key.
+    *Connecting and browsing, as written (2026-12-31):* File ▸ *Connect to
+    Tiled Server…* takes a web address as Tiled's without guessing
+    (`Address::fromWeb`; the key in the one `tiled serve` prints is used but
+    not kept), and the Tiled dock (`TiledPanel`) lists folders as they are
+    expanded, a page of 100 at a time and without their metadata.
+    Double-clicking a folder whose arrays all have FITS headers opens it, its
+    images together, as its address does everywhere; others are expanded.
+    Requests run on the panel's own threads. Tested in `app.tiled`, and by
+    hand on the same server. Searching is left to Tiled's web page.
+    Not for 0.1: tables, 1-D arrays as curves, live frames,
+    facility logins (OIDC).
   - **Similar services, suggested 2026-12-26** (none designed; most useful
     here first):
     - *SAMP,* the Virtual Observatory's messaging between desktop programs
@@ -5643,7 +5674,8 @@ Steps:
       Tested: `app.samp` (a hub played by the test), `core.world`, and by
       hand with ds9 8.8 both ways. Not yet: tables, web addresses, a hub of
       our own, other sky systems.
-    - *Plain HTTPS and S3 files,* read by byte range: public archives keep
+    - *Plain HTTPS and S3 files* (after 0.1, 2026-12-31; through a library,
+      chosen for Zarr's needs too), read by byte range: public archives keep
       FITS there (MAST has HST and JWST in the bucket `stpubdata`), and
       astropy reads cut-outs from them this way. It is the byte-range layer
       above, so it comes with reading files in parts, and it would serve
@@ -5902,6 +5934,30 @@ Steps:
   connections (after 0.1); polygon ROIs; ship the Python client on PyPI.
   The SSH tunnel to a real host is in use (first tried 2026-12-17; in
   use for a server's targets and their settings since 2026-12-22).
+- **A software bill of materials (SBOM) for each package (asked for
+  2026-12-31, for Caltech's compliance; for 0.1, not started).** A list, for
+  programs to read, of every component in a package. There is none today.
+  - *One file per package,* published beside it, as their versions differ:
+    Windows, macOS and the portable server are built from Conan lockfiles, the
+    Flatpak from its own manifest on the KDE runtime. The Python client bundles
+    nothing, so its file lists what it depends on.
+  - *Format:* CycloneDX 1.6 (JSON) unless Caltech asks for SPDX. Conan writes it
+    (`conan.tools.sbom`, still a preview) with names, versions, licences and
+    dependencies. To add: file hashes, producers, how the list was made, and
+    what does not come from Conan (ExprTk and sentry-native when they are
+    downloaded by the build). For the Flatpak, from the manifest.
+  - *What to include:* the 2026 minimum elements of CISA and its partners;
+    what is not known is stated as unknown.
+  - *In CI:* made with the packages and attached to the release with them; it
+    fails if a package has a library that its list does not.
+  - *Licence texts:* the portable server is one program with Qt, wcslib and
+    others built in, but its archive has no licence texts, not even
+    FVoyager's, so they have to be added. To check: whether the Flatpak has
+    them, and what the LGPL asks for libraries that are linked statically.
+  - *To ask Caltech:* which policy or contract this is for and the format and
+    fields it wants; whether the file has to be signed (and as whom); whether
+    known vulnerabilities have to be reported too, which would be continuing
+    work of its own; and whether an alpha needs it.
 - Bundled Python on Linux: distro builds may prefer the system Python; decide
   the default per platform.
 - Bundled CPython source on Windows (Conan `cpython` recipe vs the official

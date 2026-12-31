@@ -103,7 +103,7 @@ MosaicLayer layerFrom(const QJsonValue& json, const std::string& where, const fs
     const std::string file = in.text("file");
     if (file.empty()) in.fail("needs a \"file\"");
     const fs::path path = toPath(q(file));
-    out.path = (path.is_absolute() ? path : folder / path).lexically_normal().string();
+    out.path = isAddress(file) ? file : (path.is_absolute() ? path : folder / path).lexically_normal().string();
     if (MosaicDefinition::isDefinition(out.path)) in.fail("a mosaic cannot hold another one (" + file + ")");
     out.entry = in.text("entry");
     out.hdu = in.has("hdu") ? static_cast<int>(in.count("hdu", 0)) : -1;
@@ -157,6 +157,7 @@ MosaicLayer layerFrom(const QJsonValue& json, const std::string& where, const fs
 /// Relative to the definition's folder if in it or below, so that they can
 /// be moved together.
 QString pathToWrite(const std::string& path, const fs::path& folder) {
+    if (isAddress(path)) return q(path);
     const fs::path relative = fs::path(path).lexically_normal().lexically_relative(folder);
     const bool below = !relative.empty() && *relative.begin() != "..";
     return QString(toQString(below ? relative : fs::path(path))).replace(u'\\', u'/');
@@ -324,7 +325,9 @@ MosaicDefinition MosaicDefinition::of(const Frame& frame, const WorldSettings& w
             const FileCache::Lease file = FileCache::shared().open(layer.source.path);
             l = dynamic_cast<const MosaicFile&>(*file).definition().layers.at(static_cast<std::size_t>(layer.source.hdu));
         } else {
-            l.path = fs::absolute(fs::path(layer.source.path)).lexically_normal().string();
+            l.path = isAddress(layer.source.path)
+                         ? layer.source.path
+                         : fs::absolute(fs::path(layer.source.path)).lexically_normal().string();
             l.hdu = layer.source.hdu;
             // By name too if that is enough to find it, whatever its number becomes.
             const FileCache::Lease file = FileCache::shared().open(layer.source.path);
@@ -361,7 +364,7 @@ std::unique_ptr<MosaicFile> MosaicFile::open(const std::string& path) {
     std::string missing;
     for (const std::string& p : paths) {
         std::error_code ec;
-        if (!fs::is_regular_file(fs::path(p), ec)) missing += (missing.empty() ? "" : ", ") + p;
+        if (!isAddress(p) && !fs::is_regular_file(fs::path(p), ec)) missing += (missing.empty() ? "" : ", ") + p;
     }
     if (!missing.empty()) throw Failure(shownName(path) + ": files of this mosaic are missing: " + missing);
 
@@ -450,6 +453,11 @@ void MosaicFile::readRegion(int hdu, std::size_t plane, std::size_t x0, std::siz
     if (!canReadRegion(hdu)) return DataSource::readRegion(hdu, plane, x0, y0, w, h, step, out);
     const MosaicLayer& l = layerAt(hdu);
     FileCache::shared().open(l.path)->readRegion(l.hdu, plane, x0, y0, w, h, step, out);
+}
+
+std::size_t MosaicFile::partsAbove(int hdu) const {
+    const MosaicLayer& l = layerAt(hdu);
+    return FileCache::shared().open(l.path)->partsAbove(l.hdu);
 }
 
 std::vector<std::string> MosaicFile::otherFiles() const {

@@ -147,6 +147,7 @@ t = v.open_file("/data/flat1.fits", name="raw")   # as File â–¸ Open as Targetsâ
 t = v.open_file("/data/flat1.fits", hdu="AMPE")   # one entry: index, EXTNAME or HDF5 path
 t = v.open_file("/data/dtu.fits", profile=False)  # as stored, without a profile
 t = v.open_file("/data/dtu_1.fits", whole_exposure=True)   # with its exposure's other files
+t = v.open_file("tiled://lab.example/run42/ccd")  # from a Tiled server
 t = v.open_file("/data/run.fvmosaic")             # a saved mosaic; v.save_mosaic(path) makes one of what is shown
 print(t.info())                              # which profile was used, and more
 hdus = v.list_hdus("/data/run.h5")           # its entries, in tree order

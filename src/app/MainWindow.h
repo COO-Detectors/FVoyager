@@ -88,9 +88,13 @@ class RemoteController;
 class ViewArea;
 class ViewPane;
 class ServerConnection;
+namespace tiled {
+class Client;
+}
 class SampClient;
 class SampReply;
 class ServerPanel;
+class TiledPanel;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -223,6 +227,10 @@ private:
     void applyRemoteEnabled();
 
     // Other programs (MainWindowSamp.cpp).
+    void setupTiled();
+    /// Asks for an API key, and then does `retry` if there is one: true if
+    /// opening one of `paths` failed because its Tiled server wants one.
+    bool askForTiledKey(const QStringList& paths, std::function<void()> retry);
     void setupSamp();
     void addSampMenu(QMenu* file);
     /// Connects or leaves, as the settings say.
@@ -760,6 +768,8 @@ private:
     QLabel* remoteStatus_ = nullptr;
     RemoteController* remote_ = nullptr;
     ServerPanel* serverPanel_ = nullptr;
+    TiledPanel* tiledPanel_ = nullptr;
+    std::shared_ptr<tiled::Client> tiled_;   ///< opens tiled:// addresses
     SampClient* samp_ = nullptr;
     QAction* sampAction_ = nullptr;
     QAction* sampStatus_ = nullptr;
@@ -770,6 +780,7 @@ private:
     std::optional<QPointF> cursorAt_;       // over this view, in frame coordinates
     QPointer<ui::ImageView> cursorView_;
     QDockWidget* serverDock_ = nullptr;
+    QDockWidget* tiledDock_ = nullptr;
     DockAreas* dockAreas_ = nullptr;
     QByteArray defaultLayout_;   ///< saveState() once the window is up
     /// The saved layout was restored (the event loop ran), so quitting

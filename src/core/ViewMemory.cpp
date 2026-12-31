@@ -5,6 +5,7 @@
 #include "fv/core/QtPath.h"
 #include "fv/core/Trim.h"
 #include "fv/core/World.h"
+#include "fv/core/io/DataSource.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -339,6 +340,7 @@ fs::path ViewMemory::defaultDirectory() {
 }
 
 fs::path ViewMemory::canonical(const fs::path& file) {
+    if (io::isAddress(file.string())) return file;
     std::error_code ec;
     const fs::path absolute = fs::absolute(file, ec);
     if (ec) return file.lexically_normal();
