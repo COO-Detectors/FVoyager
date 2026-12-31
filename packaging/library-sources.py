@@ -14,6 +14,7 @@ does not name a library.
 import json
 import re
 import sys
+import time
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote
@@ -58,17 +59,27 @@ def wanted(artifacts: Path) -> list[dict]:
 
 
 def works(url: str) -> bool:
-    # Some servers refuse HEAD, so this asks for the file and reads none of it.
-    try:
-        request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (release check)"})
-        with urllib.request.urlopen(request, timeout=60) as r:
-            return bool(r.read(1))
-    except OSError:
-        return False
+    # Some servers refuse HEAD, so this asks for the file and hardly reads it.
+    # A web page is not a source: SourceForge shows browsers one.
+    for wait in (0, 5, 20):
+        time.sleep(wait)
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "release-check/1.0"})
+            with urllib.request.urlopen(request, timeout=30) as r:
+                if r.read(1) and r.headers.get_content_type() != "text/html":
+                    return True
+                problem = f"a {r.headers.get_content_type()}"
+        except OSError as e:
+            problem = str(e)
+        print(f"{url}: {problem}", file=sys.stderr, flush=True)
+    return False
 
 
 def source(name: str, reference: dict) -> str:
     url = reference["url"]
+    # The file itself, not the page about it.
+    url = re.sub(r"^https://sourceforge\.net/projects/([^/]+)/files/(.+?)(?:/download)?$",
+                 r"https://downloads.sourceforge.net/project/\1/\2", url)
     commit = re.fullmatch(r"commit (\w+)", reference.get("comment", ""))
     if reference.get("hashes"):
         # Qt moves its releases to the second of these after a while.
@@ -86,7 +97,7 @@ def source(name: str, reference: dict) -> str:
     for u in urls:
         if works(u):
             return f"- Source: <{u}>, {check}\n"
-    raise SystemExit(f"{name}: its source is not at {urls[-1]}")
+    raise LookupError(f"{name}: its source is not at {urls[-1]}")
 
 
 def recipe(purl: str, revision: str) -> str:
@@ -104,7 +115,7 @@ def main(artifacts: Path, revision: str = "main") -> None:
     if not components:
         raise SystemExit(f"no SBOM in {artifacts} lists a library whose source is needed")
     notices = (REPO / "packaging/NOTICES.md").read_text(encoding="utf-8").lower()
-    entries = []
+    entries, problems = [], []
     for c in components:
         name = c["name"]
         if not any(re.search(rf"\b{re.escape(n)}\b", notices) for n in (name, name.removeprefix("lib"))):
@@ -113,9 +124,14 @@ def main(artifacts: Path, revision: str = "main") -> None:
         if not sources:
             raise SystemExit(f"{name}: the SBOM has no address of its source")
         flatpak = "" if c["purl"].startswith("pkg:conan/") else " (Flatpak)"
-        entries.append(f"## {name} {c['version']}{flatpak}\n\n" + "".join(source(name, s) for s in sources)
-                       + recipe(c["purl"], revision))
+        try:
+            entries.append(f"## {name} {c['version']}{flatpak}\n\n" + "".join(source(name, s) for s in sources)
+                           + recipe(c["purl"], revision))
+        except LookupError as e:
+            problems.append(str(e))
         print(f"{name} {c['version']}{flatpak}", flush=True)
+    if problems:
+        raise SystemExit("\n".join(problems))
     out = artifacts / "library-sources/library-sources.md"
     out.parent.mkdir()
     out.write_text(TEXT.format(entries="\n".join(entries), homepage=HOMEPAGE), encoding="utf-8")

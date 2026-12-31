@@ -396,10 +396,16 @@ class Sources(Case):
             {"type": "source-distribution", "url": url, "hashes": sbom.hashes("ab" * 32)}])
         self.assertIn("/archive/qt/6/qt.tar.xz>", self.gather(qt))
 
+    def test_sourceforge_gives_the_file_not_its_page(self):
+        for end in ("", "/download"):
+            text = sources.source("qwt", {"url": f"https://sourceforge.net/projects/qwt/files/qwt/6/qwt-6.zip{end}",
+                                          "hashes": sbom.hashes("ab" * 32)})
+            self.assertIn("<https://downloads.sourceforge.net/project/qwt/qwt/6/qwt-6.zip>", text)
+
     def test_fails_if_a_source_is_gone_or_unknown(self):
-        self.gone = ["wcslib"]
-        with self.assertRaisesRegex(SystemExit, "wcslib: its source is not at"):
-            self.gather(self.component("wcslib", ["LGPL-3.0-or-later"]))
+        self.gone = ["wcslib", "qwt"]
+        with self.assertRaisesRegex(SystemExit, "qwt: its source is not at .*\nwcslib: its source is not at"):
+            self.gather(self.component("wcslib", ["LGPL-3.0-or-later"]), self.component("qwt", ["LGPL-2.1-only"]))
         with self.assertRaisesRegex(SystemExit, "no address"):
             self.gather(self.component("wcslib", ["LGPL-3.0-or-later"], externalReferences=[]))
 
