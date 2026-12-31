@@ -188,7 +188,7 @@ jobs:
           version=$(build/Release/bin/fvoyager-server --version | head -1 | cut -d' ' -f2)
           name="fvoyager-server-$version-linux-x86_64"
           mkdir -p "dist/$name"
-          cp build/Release/bin/fvoyager-server LICENSE "dist/$name/"
+          cp build/Release/bin/fvoyager-server LICENSE packaging/NOTICES.md "dist/$name/"
           strip "dist/$name/fvoyager-server"
           cp -r build/Release/generators/third-party-licenses "dist/$name/"
           cp -r build/Release/fetched-licenses/. "dist/$name/third-party-licenses/"
@@ -480,6 +480,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+
+      # Where the source is of the libraries whose licences ask for it
+      # (packaging/NOTICES.md); fails if an address no longer works.
+      - name: Library sources
+        run: |
+          python3 packaging/library-sources.py artifacts "${TAG:-$GITHUB_SHA}"
+          cat artifacts/library-sources/library-sources.md
 
       - name: Gather the packages
         run: |

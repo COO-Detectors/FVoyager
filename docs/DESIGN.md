@@ -5960,9 +5960,16 @@ Steps:
     cleanup, and keeps them now. Conan skips the package of a library that is
     already inside another one's binary (OpenSSL in Qt), so on Windows and macOS
     these texts come from its cache.
-  - *Still to do:* what the LGPL asks for libraries that are linked statically
-    (Qt and wcslib in the portable server); and a list for the Python client,
-    which bundles nothing, once it is published.
+  - *The LGPL and similar licences* (checked and written 2026-12-31): each
+    package has `packaging/NOTICES.md`, also under Help ▸ Licences, and each release a list of
+    where the exact sources of those libraries and their recipes are (links, not
+    copies: Qt's archive alone is 1.3 GB). Qt and wcslib are static in the
+    portable server; that is allowed because it can be built again with changed
+    ones ([BUILDING.md](BUILDING.md#building-with-a-changed-library)). Caltech
+    has yet to confirm this, and who holds FVoyager's copyright. Qt without
+    GLib, gettext and libiconv would leave three such libraries fewer.
+  - *Still to do:* a list for the Python client, which bundles nothing, once
+    it is published.
   - *To ask Caltech:* which policy or contract this is for and the format and
     fields it wants; whether the file has to be signed (and as whom); whether
     known vulnerabilities have to be reported too, which would be continuing

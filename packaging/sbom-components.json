@@ -26,7 +26,7 @@
     "double-conversion": {"supplier": "Google LLC"},
     "eigen": {"supplier": "The Eigen project", "license": "MPL-2.0"},
     "exprtk": {"supplier": "Arash Partow", "license": "MIT"},
-    "freetype": {"supplier": "The FreeType Project"},
+    "freetype": {"supplier": "The FreeType Project", "license": "FTL OR GPL-2.0-or-later"},
     "glib": {"supplier": "The GNOME Project"},
     "harfbuzz": {"supplier": "The HarfBuzz project"},
     "hdf5": {"supplier": "The HDF Group", "files": ["libhdf5.*", "libhdf5_cpp.*"]},

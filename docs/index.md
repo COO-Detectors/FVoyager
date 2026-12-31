@@ -26,6 +26,7 @@ manual/plugins/index
 manual/profiles
 manual/settings
 manual/crash-reports
+manual/licences
 ```
 
 ```{toctree}

@@ -74,6 +74,10 @@ qt_add_resources(fvoyager "app_icons"
     "${PROJECT_SOURCE_DIR}/data/icons/fvoyager-128.png"
     "${PROJECT_SOURCE_DIR}/data/icons/fvoyager-256.png")
 
+# Help ▸ Licences shows the notices the packages carry.
+qt_add_resources(fvoyager "app_notices" PREFIX "/" BASE "${PROJECT_SOURCE_DIR}/packaging"
+  FILES "${PROJECT_SOURCE_DIR}/packaging/NOTICES.md")
+
 install(TARGETS fvoyager RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # Shipped instrument profiles, beside the executable's data (FVPlugins.cmake).

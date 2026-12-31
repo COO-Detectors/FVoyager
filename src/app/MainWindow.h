@@ -174,6 +174,7 @@ private:
     /// A file's primary header, kept for the session by path, size and time.
     std::optional<fv::Metadata> cachedPrimaryHeader(const std::filesystem::path& path);
     void showAbout();
+    void showLicences();
     /// Tabs the docks together by area (left, bottom) and folds areas on
     /// tab clicks (DockAreas); the layout reset returns to this.
     void setupDocks();

@@ -16,6 +16,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -31,6 +32,7 @@ def load(name: str):
 
 sbom = load("sbom")
 assets = load("release-assets")
+sources = load("library-sources")
 ELF = b"\x7fELF rest"
 
 
@@ -82,6 +84,7 @@ class Conan(Case):
         write(self.files / "bin/VCRUNTIME140.dll",
               b"MZ" + struct.pack("<IIII", 0xFEEF04BD, 0x10000, (14 << 16) | 44, 35211 << 16))
         write(self.files / "share/doc/FVoyager/LICENSE", "BSD")
+        write(self.files / "share/doc/FVoyager/NOTICES.md", "Qt")
         for name in ("qt", "zlib", "openssl", "exprtk"):
             write(self.files / f"share/doc/FVoyager/third-party-licenses/{name}/LICENSE", name)
         self.zip = write(self.dir / "FVoyager-0.1.0a1-windows-x86_64.zip", "the package")
@@ -163,9 +166,11 @@ class Conan(Case):
 
     def test_fails_without_its_own_licence_or_program(self):
         (self.files / "share/doc/FVoyager/LICENSE").unlink()
+        (self.files / "share/doc/FVoyager/NOTICES.md").unlink()
         code, text, _ = self.make()
         self.assertEqual(code, 1)
         self.assertIn("FVoyager's own LICENSE", text)
+        self.assertIn("NOTICES.md is missing", text)
 
     def test_fails_without_something_locked(self):
         self.locked = ["qt/6.12.1", "zlib/1.5", "md4c/0.5"]
@@ -192,6 +197,7 @@ class Conan(Case):
         server = self.dir / "fvoyager-server-0.1.0-linux-x86_64"
         write(server / "fvoyager-server", ELF)
         write(server / "LICENSE", "BSD")
+        write(server / "NOTICES.md", "Qt")
         self.dependencies = [dependency("qt", "6.12.1"), dependency("zlib", "1.4")]
         for name in ("qt", "zlib", "exprtk"):
             write(server / f"third-party-licenses/{name}/LICENSE", name)
@@ -223,6 +229,7 @@ class Flatpak(Case):
         write(files / "bin/a-script", "#!/bin/sh")
         write(files / "lib/libhdf5.so.310", ELF)
         write(files / "lib/debug/bin/other.debug", ELF)
+        write(files / "share/licenses/x/fvoyager/NOTICES.md", "Qt")
         for name in ("exprtk", "hdf5", "fvoyager", "sentry-native"):
             write(files / f"share/licenses/x/{name}/LICENSE", name)
         out = self.dir / "x.cdx.json"
@@ -304,6 +311,7 @@ class Release(Case):
         for (folder, files), (list_folder, name) in zip(names.items(), lists.items(), strict=True):
             digests = [hashlib.sha256(write(self.dir / "a" / folder / f, f).read_bytes()).hexdigest() for f in files]
             write(self.dir / "a" / list_folder / f"{name}.cdx.json", json.dumps([{"content": d} for d in digests]))
+        write(self.dir / "a/library-sources/library-sources.md", "sources")
         if spoil:
             spoil(self.dir / "a")
         sys.argv = ["release-assets.py", str(self.dir / "a"), str(self.dir / "out"), "v0.1.0"]
@@ -314,7 +322,8 @@ class Release(Case):
     def test_every_package_with_its_sbom(self):
         out = self.gather()
         self.assertEqual(len(list(out.glob("*.cdx.json"))), 4)
-        self.assertEqual(len((out / "SHA256SUMS").read_text().splitlines()), 9)
+        self.assertEqual(len((out / "SHA256SUMS").read_text().splitlines()), 10)
+        self.assertIn("`FVoyager-0.1.0-library-sources.md` says", (self.dir / "NOTES.md").read_text())
         self.assertNotIn("cdx.json` |", (self.dir / "NOTES.md").read_text())
 
     def test_fails_without_an_sbom(self):
@@ -324,6 +333,85 @@ class Release(Case):
     def test_fails_with_the_sbom_of_another_build(self):
         with self.assertRaisesRegex(SystemExit, "another build"):
             self.gather(lambda a: write(a / "FVoyager-macos-arm64/FVoyager-0.1.0-macos-arm64.dmg", "rebuilt"))
+
+    def test_fails_without_the_library_sources(self):
+        with self.assertRaisesRegex(SystemExit, "sources is missing"):
+            self.gather(lambda a: (a / "library-sources/library-sources.md").unlink())
+
+
+class Sources(Case):
+    """packaging/library-sources.py, with a made-up network."""
+
+    def setUp(self):
+        super().setUp()
+        self.gone: list[str] = []
+        patch = unittest.mock.patch.object(sources, "works", lambda url: not any(g in url for g in self.gone))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def component(self, name: str, licenses: list[str], **facts) -> dict:
+        return {"type": "library", "name": name, "version": "1.0", "licenses": sbom.license_entries(licenses),
+                "purl": f"pkg:conan/{name}@1.0?rrev=abc",
+                "externalReferences": [{"type": "source-distribution", "url": f"https://{name}.org/{name}.tar.xz",
+                                        "hashes": sbom.hashes("AB" * 32)}]} | facts
+
+    def gather(self, *components) -> str:
+        write(self.dir / "a/sbom/x.cdx.json", json.dumps({"components": components}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            sources.main(self.dir / "a", "v0.1.0")
+        return (self.dir / "a/library-sources/library-sources.md").read_text(encoding="utf-8")
+
+    def test_only_what_the_licences_ask_for(self):
+        text = self.gather(
+            self.component("wcslib", ["LGPL-3.0-or-later"]),
+            self.component("eigen", ["MPL-2.0"]),
+            self.component("qwt", ["LGPL-2.1-only WITH Qwt-exception-1.0"]),
+            self.component("freetype", ["FTL OR GPL-2.0-or-later"]),
+            self.component("zlib", ["Zlib"]),
+            self.component("gcc", ["GPL-3.0-or-later WITH GCC-exception-3.1"]))
+        self.assertEqual(re.findall(r"^## (.*)$", text, re.M), ["eigen 1.0", "qwt 1.0", "wcslib 1.0"])
+        self.assertIn(f"<https://eigen.org/eigen.tar.xz>, SHA-256 `{'ab' * 32}`", text)
+
+    def test_the_recipes(self):
+        text = self.gather(self.component("wcslib", ["LGPL-3.0-or-later"]), self.component("qt", ["LGPL-3.0-only"]))
+        self.assertIn("/COO-Detectors/FVoyager/tree/v0.1.0/conan_dep_recipes/wcslib>", text)
+        self.assertIn("`conan download qt/1.0#abc --only-recipe", text)
+
+    def test_a_commit(self):
+        for host, page in (("github.com", "/z/libzmq/archive/62fa.tar.gz"),
+                           ("gitlab.com", "/api/v4/projects/z%2Flibzmq/repository/archive.tar.gz?sha=62fa")):
+            with self.subTest(host):
+                (self.dir / "a/library-sources/library-sources.md").unlink(missing_ok=True)
+                if (self.dir / "a/library-sources").exists():
+                    (self.dir / "a/library-sources").rmdir()
+                text = self.gather(self.component("libzmq", ["MPL-2.0"], purl="pkg:github/zeromq/libzmq@v1", externalReferences=[
+                    {"type": "source-distribution", "url": f"https://{host}/z/libzmq.git", "comment": "commit 62fa"}]))
+                self.assertIn("## libzmq 1.0 (Flatpak)", text)
+                self.assertIn(f"<https://{host}{page}>, commit `62fa`", text)
+                self.assertNotIn("- Recipe:", text)
+
+    def test_qt_is_taken_from_where_it_stays(self):
+        url = "https://download.qt.io/official_releases/qt/6/qt.tar.xz"
+        qt = self.component("qt", ["LGPL-3.0-only"], externalReferences=[
+            {"type": "source-distribution", "url": url, "hashes": sbom.hashes("ab" * 32)}])
+        self.assertIn("/archive/qt/6/qt.tar.xz>", self.gather(qt))
+
+    def test_fails_if_a_source_is_gone_or_unknown(self):
+        self.gone = ["wcslib"]
+        with self.assertRaisesRegex(SystemExit, "wcslib: its source is not at"):
+            self.gather(self.component("wcslib", ["LGPL-3.0-or-later"]))
+        with self.assertRaisesRegex(SystemExit, "no address"):
+            self.gather(self.component("wcslib", ["LGPL-3.0-or-later"], externalReferences=[]))
+
+    def test_fails_for_a_library_the_notices_do_not_name(self):
+        with self.assertRaisesRegex(SystemExit, "NOTICES.md does not name libnew"):
+            self.gather(self.component("libnew", ["LGPL-2.1-or-later"]))
+
+    def test_the_notices_name_every_such_library(self):
+        text = (REPO / "packaging/NOTICES.md").read_text(encoding="utf-8").lower()
+        for name in ("qt", "wcslib", "qwt", "glib", "gettext", "libiconv", "zeromq", "eigen"):
+            self.assertIn(f"**{name}**", text)
+        self.assertIn("based in part on the work of the qwt project", " ".join(text.split()))
 
 
 if __name__ == "__main__":

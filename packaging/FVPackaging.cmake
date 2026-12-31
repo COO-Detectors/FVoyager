@@ -8,7 +8,7 @@
 # Flatpak and conda packages are not made by CPack: they build from source
 # with their own recipes beside this file, and use the same install rules.
 
-install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/README.md"
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/README.md" "${PROJECT_SOURCE_DIR}/packaging/NOTICES.md"
   DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 
 # Licences of the libraries the packages carry: those from Conan, gathered by
