@@ -36,6 +36,7 @@ import uuid
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from pathlib import Path
+from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 TABLE = json.loads((HERE / "sbom-components.json").read_text(encoding="utf-8"))
@@ -191,6 +192,9 @@ def source_purl(name: str, version: str, url: str) -> str:
 
 def from_flatpak(files: Path) -> tuple[list[Library], dict]:
     manifest = json.loads((files / "manifest.json").read_text(encoding="utf-8"))
+    # flatpak-builder keeps only the commit of a source; the tag is in ours.
+    ours = next((HERE / "flatpak").glob("*.yml")).read_text(encoding="utf-8")
+    tags = {commit: tag for tag, commit in re.findall(r"tag: '?([^'\s]+)'?\s+commit: (\w+)", ours)}
     sources: list[tuple[str, dict]] = []
     for module in manifest["modules"]:
         if module["name"] != "fvoyager":
@@ -200,11 +204,12 @@ def from_flatpak(files: Path) -> tuple[list[Library], dict]:
             sources += [("sentry-native", s) for s in module["sources"] if "sentry" in s.get("url", "")]
     libraries = []
     for name, s in sources:
-        version = re.search(r"\d+(?:\.\d+)+", s.get("tag") or s["url"].rsplit("/", 1)[-1]) or re.search(
-            r"\d+(?:\.\d+)+", s["url"])
+        tag = s.get("tag") or tags.get(s.get("commit"), "")
+        numbers = r"\d+(?:\.\d+)+"
+        version = re.search(numbers, tag or s["url"].rsplit("/", 1)[-1]) or re.search(numbers, s["url"])
         source = {"url": s["url"], "sha256": s.get("sha256"), "commit": s.get("commit")}
         libraries.append(Library(name, version[0] if version else "",
-                                 purl=source_purl(name, s.get("tag") or (version[0] if version else ""), s["url"]),
+                                 purl=source_purl(name, tag or (version[0] if version else ""), s["url"]),
                                  sources=[source], patterns=TABLE["components"].get(name, {}).get("files")))
     return libraries, manifest
 
@@ -299,7 +304,7 @@ def document(args: argparse.Namespace, own: list[Path], libraries: list[Library]
         "type": "application", "bom-ref": root_ref, "name": args.name, "version": args.version,
         "supplier": author, "authors": [author], "description": "Viewer for scientific detector images",
         "licenses": [{"license": {"id": "BSD-3-Clause"}}],
-        "purl": f"pkg:github/coo-detectors/fvoyager@{args.version}",
+        "purl": f"pkg:github/coo-detectors/fvoyager@{quote(args.version)}",
         "externalReferences": [{"type": "vcs", "url": HOMEPAGE}] + [
             {"type": "distribution", "url": p.name, "comment": f"for {args.platform}", "hashes": hashes(sha256(p))}
             for p in args.packages],
@@ -345,7 +350,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     if args.kind == "conan" and not args.build:
         parser.error("conan needs --build")
     if not args.version:
-        m = re.search(r"-(\d+\.\d+\.\d+[^-/]*)-", args.packages[0].name)
+        m = re.search(r"-(\d[^-/]*)-", args.packages[0].name)
         if not m:
             parser.error(f"no version in {args.packages[0].name}: use --version")
         args.version = m[1]
@@ -366,6 +371,7 @@ def main(argv: list[str]) -> int:
     left_out = [lib for lib in libraries if lib.shared and lib.binaries and not lib.files]
     libraries = [lib for lib in libraries if lib not in left_out]
     problems += check_texts(args.files, libraries)
+    problems += [f"the version of {lib.name} is not known" for lib in libraries if not lib.version]
     # A header: no file would show that it is missing from the list.
     if not any(lib.name == "exprtk" for lib in libraries):
         problems.append("ExprTk is not on the list; every build has it")

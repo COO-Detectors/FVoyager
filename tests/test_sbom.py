@@ -170,6 +170,12 @@ class Conan(Case):
         self.assertEqual(code, 1)
         self.assertIn("ExprTk", text)
 
+    def test_version_of_an_untagged_build(self):
+        self.zip = write(self.dir / "FVoyager-0.0.post303+gc8a9ac3-windows-x86_64.zip", "x")
+        _, _, bom = self.make()
+        self.assertEqual(bom["metadata"]["component"]["version"], "0.0.post303+gc8a9ac3")
+        self.assertTrue(bom["metadata"]["component"]["purl"].endswith("@0.0.post303%2Bgc8a9ac3"))
+
     def test_static_program(self):
         """The portable server: one file, with everything built in."""
         server = self.dir / "fvoyager-server-0.1.0-linux-x86_64"
@@ -187,7 +193,9 @@ class Conan(Case):
 
 
 class Flatpak(Case):
-    def make(self, dsn: str) -> tuple[int, str, dict]:
+    HDF5 = "0fe0459fc24d71be13d5f266513c2832b525671b"   # as in our manifest; flatpak-builder drops the tag
+
+    def make(self, dsn: str, hdf5: str = HDF5) -> tuple[int, str, dict]:
         files = self.dir / "files"
         sentry = {"type": "archive", "sha256": "cd" * 32,
                   "url": "https://github.com/getsentry/sentry-native/releases/download/0.17.8/sentry-native.zip"}
@@ -196,7 +204,7 @@ class Flatpak(Case):
             "modules": [
                 {"name": "exprtk", "sources": [{"type": "git", "tag": "0.0.3", "commit": "a4",
                                                 "url": "https://github.com/ArashPartow/exprtk.git"}]},
-                {"name": "hdf5", "sources": [{"type": "git", "tag": "hdf5_1.14.5", "commit": "0f",
+                {"name": "hdf5", "sources": [{"type": "git", "commit": hdf5,
                                               "url": "https://github.com/HDFGroup/hdf5.git"}]},
                 {"name": "fvoyager", "config-opts": [f"-DFV_SENTRY_DSN_VIEWER={dsn}"],
                  "sources": [sentry, {"type": "dir", "path": "/src"}]}]}))
@@ -218,6 +226,11 @@ class Flatpak(Case):
         self.assertEqual(set(parts), {"exprtk@0.0.3", "hdf5@1.14.5", "org.kde.Platform@6.10"})
         self.assertEqual([f["name"] for f in parts["hdf5@1.14.5"]["components"]], ["lib/libhdf5.so.310"])
         self.assertEqual(parts["org.kde.Platform@6.10"]["type"], "platform")
+
+    def test_fails_without_a_version(self):
+        code, text, _ = self.make("", hdf5="0" * 40)
+        self.assertEqual(code, 1)
+        self.assertIn("the version of hdf5 is not known", text)
 
     def test_crash_reports_only_if_built_in(self):
         _, _, bom = self.make("https://key@sentry.io/1")
