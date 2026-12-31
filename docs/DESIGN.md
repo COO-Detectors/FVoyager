@@ -4269,8 +4269,9 @@ who may see what and a review by someone else first).
 
 Developed separately, once the plugin SDK is a CMake package, and so not tied
 to a release of the viewer: a plugin that masks cosmic rays and extracts them
-and Fe-55 hits as event lists (§12); and reading Zarr, from disk and over
-HTTP, as a format plugin in a package of its own (2026-12-31).
+and Fe-55 hits as event lists (§12); one that finds noise patterns in overscans
+by SVD (§12; 2026-12-31); and reading Zarr, from disk and over HTTP, as a
+format plugin in a package of its own (2026-12-31).
 
 **Zarr and Tiled as one piece of work:** Tiled also serves its arrays as
 Zarr (`/zarr/v2`, `/zarr/v3`), so one reader of Zarr chunks, given a folder
@@ -4926,6 +4927,36 @@ Steps:
     = K·σ(bias₁ − bias₂)/√2. With one flat only, mean / variance (fixed
     pattern noise inflates the variance). Results per layer of a mosaic,
     from targets or files, and from Python.
+  - **A plugin that finds noise patterns by SVD (asked for 2026-12-31; not
+    designed).** Takes the same region from several outputs (HDUs) of one
+    exposure, or from several exposures, and finds what they have in common
+    above their random noise: pickup, banding, settling after a line starts,
+    crosstalk of the clocks. Developed separately with the plugin SDK. A
+    sketch:
+    - *Regions:* the overscan or prescan, from the profile or header, or an
+      ROI. There is little signal there, so what is seen is the electronics.
+      Every region needs the same size.
+    - *The matrix:* one row per region, its pixels in the order they were
+      read out (`ScanOrder`), so that pixels read at the same moment line up
+      whichever corner an output is read from. Each region less its median,
+      and optionally less its row or column medians; hits clipped first, as
+      one cosmic ray can make a pattern of its own. Divided by each region's
+      noise, or the noisiest output decides the result.
+    - *How many are real:* for random noise alone the largest singular value
+      is known from the matrix's size (Marchenko-Pastur), as long as pixels
+      are independent. Patterns above it are marked. Shuffling the pixels
+      within each region gives the same limit with no assumption on the
+      noise's distribution.
+    - *Results:* the singular values as a curve with that limit; each pattern
+      as an image of the region; a table of how strongly each output or
+      exposure has it, sign included. A pattern's power spectrum along the
+      readout gives the frequency of pickup, if the pixel rate is known.
+    - *Limits:* no more patterns than regions, so 16 outputs give at most 16.
+      Between exposures, pickup not locked to the readout has another phase
+      each time, and is spread over two patterns or more (a sine and a cosine).
+    - *Cost:* few regions of many pixels, so the eigenvectors of the small
+      regions × regions matrix are enough (Eigen).
+    - *Perhaps later:* subtracting chosen patterns from the regions.
   - **A plugin for cosmic rays and X-ray hits (asked for 2026-12-29; not
     designed).** Finds hits in a single exposure. It can mask them, or
     extract them: an event list, a table with one row per hit. Both are
