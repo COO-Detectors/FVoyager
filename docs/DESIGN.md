@@ -4240,23 +4240,23 @@ For 0.1 (each is described in §12 unless another section is named):
   (written, 2026-12-30), and saved mosaic definitions (written, 2026-12-30).
 - *Data:* reading in parts on `fvoyager-server` (milestone 7); data sources
   and file formats as plugins (written, 2026-12-30); writing FITS and HDF5
-  (images written, 2026-12-30); reading Zarr (a plugin that is not built by
-  default), from
-  disk and over HTTP; Tiled (below; written, 2026-12-31: `tiled://` addresses,
-  connecting and browsing); SAMP (images and sky
+  (images written, 2026-12-30); Tiled (below; written, 2026-12-31: `tiled://`
+  addresses, connecting and browsing); SAMP (images and sky
   positions, no tables: written, 2026-12-30).
 - *Viewer:* exporting data from every panel through one dialog (written, 2026-12-30); editing
   keyboard shortcuts (written, 2026-12-29); the overview panel (written, 2026-12-29);
   image moments (written, 2026-12-29); pixel values
   written on the image when zoomed in far (added and written 2026-12-29); ROIs
   and cut lines remembered with each file (added and written 2026-12-30); ROIs drawn on
-  a server's image kept in step with the server (§12; added and written 2026-12-30); the interface
-  in other languages (i18n).
+  a server's image kept in step with the server (§12; added and written 2026-12-30).
 - *Packages:* a software bill of materials (SBOM) for each one, and the licence
   texts missing from the portable server (§12; added 2026-12-31, not started).
 - *For others to build on:* the plugin SDK as a CMake package (§7; written,
   2026-12-29), and a way for a plugin to hand over a table (§7; added and written
-  2026-12-29).
+  2026-12-29). For format plugins, so that a separate Zarr package can be
+  built on them (both added 2026-12-31): opening a folder that a format
+  recognises, in the viewer, from Python and on `fvoyager-server`; and
+  reading one file by several threads, for formats that say they can.
 
 After 0.1, in which release is not decided: the gain and photon
 transfer plugin (2026-12-28: for now better done by external batch tools,
@@ -4271,13 +4271,16 @@ source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
 and S3, xrootd and the Keck Observatory Archive; an MCP server, so that
 AI assistants can use the viewer (§12); thumbnails of FITS files in file
 managers (§12); a link to hosted notebooks through the browser (§12;
-2026-12-30); and CURVE for direct remote connections (§8; 2026-12-30: SSH
+2026-12-30); CURVE for direct remote connections (§8; 2026-12-30: SSH
 covers most uses, and it opens a port to the network, so it needs a design of
-who may see what and a review by someone else first).
+who may see what and a review by someone else first); and the interface in
+other languages (i18n; §12; 2026-12-31).
 
 Developed separately, once the plugin SDK is a CMake package, and so not tied
 to a release of the viewer: a plugin that masks cosmic rays and extracts them
-and Fe-55 hits as event lists (§12).
+and Fe-55 hits as event lists (§12); one that finds noise patterns in overscans
+by SVD (§12; 2026-12-31); and reading Zarr, from disk and over HTTP, as a
+format plugin in a package of its own (2026-12-31).
 
 **Zarr and Tiled:** first planned as one piece of work, with one reader of Zarr
 chunks for both. Tried 2026-12-31: Tiled's Zarr endpoints are fast enough, but
@@ -4854,8 +4857,8 @@ Steps:
   - *behaviour:* the last releases' Python client and server against the
     new build and the new ones against theirs, running the client tests of
     the older side.
-- **The interface in other languages (i18n)** (asked for 2026-12-27; for
-  0.1, not designed yet). Where things stand: the text of the viewer, its
+- **The interface in other languages (i18n)** (asked for 2026-12-27; after
+  0.1, decided 2026-12-31; not designed yet). Where things stand: the text of the viewer, its
   widgets and the plugins is already marked for translation with Qt's
   `tr()` (about 1,600 places), but nothing loads a translation and the build
   makes no translation files, so it is always in English. What it needs:
@@ -4929,6 +4932,36 @@ Steps:
     = K·σ(bias₁ − bias₂)/√2. With one flat only, mean / variance (fixed
     pattern noise inflates the variance). Results per layer of a mosaic,
     from targets or files, and from Python.
+  - **A plugin that finds noise patterns by SVD (asked for 2026-12-31; not
+    designed).** Takes the same region from several outputs (HDUs) of one
+    exposure, or from several exposures, and finds what they have in common
+    above their random noise: pickup, banding, settling after a line starts,
+    crosstalk of the clocks. Developed separately with the plugin SDK. A
+    sketch:
+    - *Regions:* the overscan or prescan, from the profile or header, or an
+      ROI. There is little signal there, so what is seen is the electronics.
+      Every region needs the same size.
+    - *The matrix:* one row per region, its pixels in the order they were
+      read out (`ScanOrder`), so that pixels read at the same moment line up
+      whichever corner an output is read from. Each region less its median,
+      and optionally less its row or column medians; hits clipped first, as
+      one cosmic ray can make a pattern of its own. Divided by each region's
+      noise, or the noisiest output decides the result.
+    - *How many are real:* for random noise alone the largest singular value
+      is known from the matrix's size (Marchenko-Pastur), as long as pixels
+      are independent. Patterns above it are marked. Shuffling the pixels
+      within each region gives the same limit with no assumption on the
+      noise's distribution.
+    - *Results:* the singular values as a curve with that limit; each pattern
+      as an image of the region; a table of how strongly each output or
+      exposure has it, sign included. A pattern's power spectrum along the
+      readout gives the frequency of pickup, if the pixel rate is known.
+    - *Limits:* no more patterns than regions, so 16 outputs give at most 16.
+      Between exposures, pickup not locked to the readout has another phase
+      each time, and is spread over two patterns or more (a sine and a cosine).
+    - *Cost:* few regions of many pixels, so the eigenvectors of the small
+      regions × regions matrix are enough (Eigen).
+    - *Perhaps later:* subtracting chosen patterns from the regions.
   - **A plugin for cosmic rays and X-ray hits (asked for 2026-12-29; not
     designed).** Finds hits in a single exposure. It can mask them, or
     extract them: an event list, a table with one row per hit. Both are
