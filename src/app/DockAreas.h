@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QPointer>
+#include <QSize>
 
 #include <map>
 #include <vector>
@@ -52,6 +53,8 @@ private:
     struct Folded {
         QPointer<QDockWidget> dock;
         int size = 0;               ///< width (left, right) or height to unfold to
+        QSize minimum, maximum;     ///< the content's own limits, others while folded
+        bool retained = false;      ///< the content's own RetainSizeWhenHidden
         bool emptyTitle = false;    ///< title bar replaced: the tab strip stands in
         bool verticalTitle = false; ///< vertical title bar added (left, right)
     };
@@ -59,7 +62,10 @@ private:
     /// The docks open (not closed, not floating) in `area`.
     QList<QDockWidget*> docksIn(Qt::DockWidgetArea area) const;
     bool tabbed(QDockWidget* dock) const;
-    Folded fold(QDockWidget* dock, Qt::DockWidgetArea area);
+    /// What a dock on show takes of the window across its area, with its tabs
+    /// (as resizeDocks() counts it); 0 for one out of sight.
+    int sizeShown(const QDockWidget* dock, Qt::DockWidgetArea area) const;
+    Folded fold(QDockWidget* dock, Qt::DockWidgetArea area, int size);
     static void unfold(const Folded& f);
     /// Shrinks or restores the docks' sizes once the layout has caught up.
     void resizeLater(const QList<QDockWidget*>& docks, const QList<int>& sizes, Qt::DockWidgetArea area);
