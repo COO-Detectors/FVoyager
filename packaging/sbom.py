@@ -95,7 +95,6 @@ class Library:
         self.patterns: list[str] = facts.get("patterns") or []
         self.no_text: str = facts.get("no_text") or ""
         self.shared: bool = facts.get("shared") or False   # not built into anything
-        self.optional_text: str = facts.get("optional_text") or ""   # why its licence text may be missing
         self.files: list[Path] = []
         self.has_text = False
         known = TABLE["components"].get(name) or TABLE["toolchain"].get(name) or {}
@@ -140,8 +139,8 @@ class Library:
         notes = [("in-package", "as files" if self.files else "built into other files")]
         notes += [(what, "unknown") for what, value in
                   (("version", self.version), ("supplier", self.supplier), ("license", self.licenses)) if not value]
-        if not self.has_text:
-            notes.append(("licence-text", "not in the package: " + (self.no_text or self.optional_text)))
+        if not self.has_text and self.no_text:
+            notes.append(("licence-text", "not in the package: " + self.no_text))
         e["properties"] = [{"name": f"fvoyager:{k}", "value": v} for k, v in notes]
         if self.files:
             e["components"] = [file_entry(f, root) for f in self.files]
@@ -168,12 +167,9 @@ def from_conan(build: Path) -> list[Library]:
     libraries = []
     for d in json.loads(lists[0].read_text(encoding="utf-8")):
         purl = f"pkg:conan/{d['name']}@{d['version']}" + (f"?rrev={d['revision']}" if d.get("revision") else "")
-        # Without a package folder, Conan did not need it itself: it is
-        # already inside a shared library that did.
-        skipped = "" if d["installed"] else "already part of another library's binary"
         libraries.append(Library(**{k: d.get(k) for k in ("name", "version", "licenses", "homepage", "description",
                                                           "sources", "requires", "binaries", "shared")},
-                                 purl=purl, optional_text=skipped))
+                                 purl=purl))
     fetched = build / "fetched-libraries.json"
     if not fetched.exists():
         raise SystemExit(f"{fetched} is missing: configure the build first")
@@ -274,7 +270,7 @@ def check_texts(root: Path, libraries: list[Library]) -> list[str]:
     problems = [] if own else ["FVoyager's own LICENSE is missing"]
     for lib in libraries:
         lib.has_text = lib.name.lower() in folders
-        if not lib.has_text and not lib.no_text and not lib.optional_text:
+        if not lib.has_text and not lib.no_text:
             problems.append(f"the licence text of {lib.name} is missing")
     return problems
 

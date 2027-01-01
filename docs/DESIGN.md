@@ -5957,9 +5957,9 @@ Steps:
     Missing: a signature.
   - *Licence texts:* the portable server's archive now has them, with
     FVoyager's own; the Flatpak lost those of the header-only libraries in its
-    cleanup, and keeps them now. A library that is already inside another one's
-    binary has no text in the Windows and macOS packages: Conan does not
-    fetch its package then.
+    cleanup, and keeps them now. Conan skips the package of a library that is
+    already inside another one's binary (OpenSSL in Qt), so on Windows and macOS
+    these texts come from its cache.
   - *Still to do:* what the LGPL asks for libraries that are linked statically
     (Qt and wcslib in the portable server); and a list for the Python client,
     which bundles nothing, once it is published.
