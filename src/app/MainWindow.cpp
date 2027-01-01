@@ -101,6 +101,9 @@
 #include <QToolBar>
 #include <QStyle>
 #include <QUrl>
+#include <QDialog>
+#include <QTextBrowser>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <chrono>
@@ -1216,6 +1219,7 @@ void MainWindow::createMenus() {
     QMenu* help = menuBar()->addMenu(tr("&Help"));
     help->addAction(tr("&Plugins…"), this, &MainWindow::showPlugins)->setObjectName(QStringLiteral("help.plugins"));
     help->addAction(tr("&About FVoyager"), this, &MainWindow::showAbout)->setObjectName(QStringLiteral("help.about"));
+    help->addAction(tr("&Licences"), this, &MainWindow::showLicences)->setObjectName(QStringLiteral("help.licences"));
     help->addAction(tr("About &Qt"), qApp, &QApplication::aboutQt);
     updateModeActions();
 }
@@ -3486,7 +3490,27 @@ void MainWindow::showAbout() {
                          QString::fromStdString(version).toHtmlEscaped());
     }
     text += QStringLiteral("</table>");
+    text += tr("<p>Copyright © Dan Weatherill, under the BSD 3-Clause licence.</p>"
+               "<p>Uses Qt (Copyright © The Qt Company Ltd. and other contributors) and WCSLIB "
+               "(Copyright © Mark Calabretta) under the GNU LGPL, version 3. FVoyager is based in part on "
+               "the work of the Qwt project (http://qwt.sf.net). "
+               "Help ▸ Licences has the details, and where to find the licence texts.</p>");
     QMessageBox::about(this, tr("About FVoyager"), text);
+}
+
+void MainWindow::showLicences() {
+    QFile notices(QStringLiteral(":/NOTICES.md"));
+    if (!notices.open(QIODevice::ReadOnly)) return;   // built in, so it is there
+    auto* dialog = new QDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Licences"));
+    auto* browser = new QTextBrowser(dialog);
+    browser->setOpenExternalLinks(true);
+    browser->setMarkdown(QString::fromUtf8(notices.readAll()));
+    auto* layout = new QVBoxLayout(dialog);
+    layout->addWidget(browser);
+    dialog->resize(680, 640);
+    dialog->show();
 }
 
 void MainWindow::reloadProfiles(bool relayout) {

@@ -1,0 +1,2 @@
+```{include} ../../packaging/NOTICES.md
+```

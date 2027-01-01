@@ -470,10 +470,26 @@ The job fails if
 - a licence text is missing from the package. `conanfile.py` takes those of
   libraries that are built into another one, such as Qt's OpenSSL, from
   Conan's cache, or else from any build of the same version on ConanCenter.
-  `conan install` warns if it finds neither, for example without a network.
+  `conan install` warns if it finds neither, for example without a network;
+- `NOTICES.md` is missing.
 
 For a new dependency, add its supplier to `packaging/sbom-components.json` (the
 test `packaging.sbom` asks for it), and call `fv_fetched()` if CMake downloads it.
+
+### Notices and library sources
+
+`packaging/NOTICES.md` is what the LGPL, Qwt's licence and the MPL ask to tell users: which
+libraries FVoyager uses under them, where their licences and sources are, and
+how to use a changed one. It is in every package, in the viewer under Help ▸
+Licences, and in the manual. A new library under such a licence
+has to be named there: the release step fails otherwise.
+
+`packaging/library-sources.py` makes the list of where the sources of those
+libraries are, which goes with each release: the exact archives or commits
+that the SBOMs name, and the Conan recipes, whose patches belong to the source. It
+fails if an address does not work. FVoyager has to see that the sources stay available for as long
+as its packages do, so if one disappears later, put another address, or a copy, in
+the release.
 
 The *Packages* workflow builds the Windows, macOS, Flatpak and portable
 server packages and keeps them as artifacts. It runs for release tags,
@@ -495,7 +511,7 @@ hand (Actions ▸ Packages ▸ Run workflow), e.g. to try a change to
 
 2. The *Packages* workflow builds and checks every package, which takes about an hour.
    If all pass, it makes a draft release with the packages, their
-   [SBOMs](#sboms) and `SHA256SUMS`
+   [SBOMs](#sboms), the list of the libraries' sources and `SHA256SUMS`
    (`packaging/release-assets.py`), and the pull requests merged since the
    last release. Tags with a suffix are marked as pre-releases.
 3. Read the draft under *Releases* on GitHub, edit its text and publish it.
@@ -527,7 +543,8 @@ that is not part of Windows 10 or later:
 - the rest from Conan's packages: `cmake/FVInstallDlls.cmake` follows each
   file's imports (`dumpbin`), and the install fails if one is not found.
 
-The libraries' licences are in `share\doc\FVoyager\third-party-licenses`.
+The libraries' licences are in `share\doc\FVoyager\third-party-licenses`, and
+`NOTICES.md` beside that folder.
 
 To check a package, unpack or install it and run:
 
@@ -608,7 +625,7 @@ cmake --preset conan-release && cmake --build --preset conan-release && ctest --
 ```
 
 The binary is `build/Release/bin/fvoyager-server`; the workflow packs it with
-FVoyager's licence and those of the libraries in it. How it works:
+FVoyager's licence, `packaging/NOTICES.md` and the licences of the libraries in it. How it works:
 
 - The image is manylinux_2_28 (AlmaLinux 8, glibc 2.28), so the binary
   needs no newer glibc than that. Its gcc-toolset compiler links the parts
@@ -633,6 +650,46 @@ FVoyager's licence and those of the libraries in it. How it works:
 The first build compiles Qt Core and the other libraries and takes a while;
 Conan keeps them in its cache (`~/.conan2`, lost with the container unless
 you mount it).
+
+#### Building with a changed library
+
+Qt and wcslib are under the LGPL, so anyone may change them and build the server
+with their own version. Each is built by a recipe, which can take a patch. Start in
+the image as above, up to and including `deps.py export`.
+
+1. Get the recipe. wcslib's is in `conan_dep_recipes/wcslib`. For Qt, fetch the one
+   that the lockfile names, and copy its two folders into one of your own:
+
+   ```bash
+   conan download "qt/<version>#<revision>" --only-recipe -r conancenter
+   ```
+
+   ```bash
+   mkdir qt-recipe && cp -r "$(conan cache path "qt/<version>#<revision>")"/. "$(conan cache path "qt/<version>#<revision>" --folder=export_source)"/. qt-recipe/
+   ```
+
+2. Point it to your version: change the `url` and `sha256` in `conandata.yml` to
+   those of your own source archive. For a small change to Qt, you can instead add
+   a patch beside the ones its recipe has.
+3. Export it, with the version that `conanfile.py` asks for:
+
+   ```bash
+   conan export <recipe folder> --version <version>
+   ```
+
+4. Install without the lockfile, which names the recipes as they were
+   before, and build as usual:
+
+   ```bash
+   conan install . --build=missing -pr:a packaging/conan/linux-portable-server --lockfile=""
+   ```
+
+   ```bash
+   cmake --preset conan-release && cmake --build --preset conan-release
+   ```
+
+The same works on Windows and macOS with their profiles, though there Qt and
+wcslib are files of their own, which can also just be replaced.
 
 ### Flatpak
 

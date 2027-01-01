@@ -21,8 +21,9 @@ Where the list comes from:
   flatpak  the manifest flatpak-builder puts in the package, manifest.json
 
 It fails if a program or library in the package belongs to nothing on the
-list, if something in Conan's lockfile is not on it, or if the licence text of something on the list is missing. What is not
-known is stated as such in the file (docs/BUILDING.md, "SBOMs").
+list, if something in Conan's lockfile is not on it, or if the licence text of
+something on the list or NOTICES.md is missing. What is not known is stated as
+such in the file (docs/BUILDING.md, "SBOMs").
 """
 
 import argparse
@@ -268,6 +269,8 @@ def check_texts(root: Path, libraries: list[Library]) -> list[str]:
         third_party = any(f in parts for f in LICENSE_FOLDERS) and parts[-2] != "fvoyager"
         own = own or (file.name == "LICENSE" and not third_party)
     problems = [] if own else ["FVoyager's own LICENSE is missing"]
+    if not any(root.rglob("NOTICES.md")):
+        problems.append("NOTICES.md is missing")
     for lib in libraries:
         lib.has_text = lib.name.lower() in folders
         if not lib.has_text and not lib.no_text:

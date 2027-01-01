@@ -271,6 +271,7 @@ modules:
       - -DFV_SENTRY_DSN_SERVER=
       - -DFETCHCONTENT_SOURCE_DIR_SENTRY=/run/build/fvoyager/sentry-native
     post-install:
+      - install -Dm644 /run/build/fvoyager/packaging/NOTICES.md /app/share/licenses/${FLATPAK_ID}/fvoyager/NOTICES.md
       - install -Dm644 /run/build/fvoyager/sentry-native/LICENSE /app/share/licenses/${FLATPAK_ID}/sentry-native/LICENSE
     sources:
       # The version and checksum of cmake/FVSentry.cmake.

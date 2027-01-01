@@ -4,7 +4,8 @@
     release-assets.py <artifacts> <out> [<tag>]
 
 <artifacts> has the run's artifacts, each in its folder, as
-actions/download-artifact leaves them. Copies the packages to <out>, names the
+actions/download-artifact leaves them, and what library-sources.py added.
+Copies the packages to <out>, names the
 version in every file name, and writes SHA256SUMS and the release's text
 (NOTES.md). Fails if a package is missing, there is one too many, or they are
 not all of the same version; with a tag, also if that is not the tag's.
@@ -47,6 +48,11 @@ The packages are not signed, so Windows and macOS warn about them: see
 `SHA256SUMS` has the checksums (`sha256sum -c --ignore-missing SHA256SUMS`).
 Each `.cdx.json` file is a software bill of materials (CycloneDX): the libraries
 in the package of the same name, for programs that check them.
+
+FVoyager uses Qt, WCSLIB and other libraries under the LGPL and similar licences, and is
+based in part on the work of the Qwt project (http://qwt.sf.net). See
+[Licences](https://coo-detectors.github.io/FVoyager/manual/licences.html), and `NOTICES.md` in
+each package. `{sources}` says where their source is.
 """
 
 
@@ -105,8 +111,14 @@ def main() -> None:
             described.update(re.findall(r'"content": "([0-9a-f]{64})"', file.read_text(encoding="utf-8")))
     if digests - described:
         raise SystemExit("an SBOM is of another build: not every package's checksum is in one")
+    sources = artifacts / "library-sources/library-sources.md"
+    if not sources.exists():
+        raise SystemExit("the list of the libraries' sources is missing: run library-sources.py first")
+    name = f"FVoyager-{version}-library-sources.md"
+    shutil.copy(sources, out / name)
+    sums.append(f"{hashlib.sha256(sources.read_bytes()).hexdigest()}  {name}\n")
     (out / "SHA256SUMS").write_text("".join(sums), newline="\n")
-    out.with_name("NOTES.md").write_text(NOTES.format(table="\n".join(table)), encoding="utf-8")
+    out.with_name("NOTES.md").write_text(NOTES.format(table="\n".join(table), sources=name), encoding="utf-8")
     print(version)
 
 
