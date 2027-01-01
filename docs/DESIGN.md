@@ -4266,7 +4266,8 @@ whose results can be plotted and fitted here as tables); instrument plugins
 the plugin parts of instrument profiles (§3, step 4; 2026-12-30: files and
 panels already remember their settings, so little is lost by waiting);
 histograms of a table column, with the same fits (§12; 2026-12-29); Image Math
-on histograms, cut lines and table columns (§12); radial cut lines;
+on histograms, cut lines and table columns (§12), and ROIs in its expressions
+(§12; 2027-01-01); radial cut lines;
 contours; compositing; the timeline (§5); the further overscan methods; and every remote
 source but Zarr, Tiled and SAMP, that is FITS and other files over HTTPS
 and S3, xrootd and the Keck Observatory Archive; an MCP server, so that
@@ -5499,6 +5500,21 @@ Steps:
       change, as a cut line's curve does.
     - *Where:* the Image Math panel, or the Plot panel, which today never
       makes curves of its own but from table columns.
+  - **ROIs in Image Math (asked for 2027-01-01; after 0.1; not designed).**
+    An expression (§7) takes whole images or layers; an ROI's pixels can be
+    used only from Python, or its statistics read on a result. Two uses:
+    a value measured in one, `raw - median(raw.roi('sky'))`, and a
+    computation on its pixels only, `flat1.roi('a') - flat2.roi('a')`.
+    The spelling is a suggestion: `name['…']` already picks a layer, and
+    `name.X` a header value. To settle:
+    - *Whose ROI:* ROIs belong to a target, so `flat2.roi('a')` needs one
+      there too, or the first image's has to apply to the others.
+    - *Mosaics:* an ROI that covers several layers, or none of one.
+    - *Circles and ellipses:* their bounding box, NaN outside the shape.
+    - *The result's place:* whether its pixels keep the coordinates they
+      had, as a trimmed image's do, or start at 0.
+    - *Following:* with *Recompute when inputs change*, whether moving the
+      ROI computes the result again.
   - **Splitting an image into its outputs (asked for 2026-12-26; by a
     grid written 2026-12-28, §7).** A layer is taken to be one output of the
     detector. A file whose one image holds several (the amplifiers of a
