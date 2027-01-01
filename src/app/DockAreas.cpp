@@ -13,6 +13,12 @@ namespace fv::app {
 
 namespace {
 
+void retainWhenHidden(QWidget* widget, bool retain) {
+    QSizePolicy policy = widget->sizePolicy();
+    policy.setRetainSizeWhenHidden(retain);
+    widget->setSizePolicy(policy);
+}
+
 bool across(Qt::DockWidgetArea area) { return area == Qt::LeftDockWidgetArea || area == Qt::RightDockWidgetArea; }
 
 QString plainTitle(QString text) { return text.remove(QLatin1Char('&')); }
@@ -53,11 +59,35 @@ bool DockAreas::tabbed(QDockWidget* dock) const {
     return false;
 }
 
-DockAreas::Folded DockAreas::fold(QDockWidget* dock, Qt::DockWidgetArea area) {
+int DockAreas::sizeShown(const QDockWidget* dock, Qt::DockWidgetArea area) const {
+    // Behind another's tab a dock keeps an old size, and is out of sight.
+    if (!dock->isVisible() || dock->visibleRegion().isEmpty()) return 0;
+    int size = across(area) ? dock->width() : dock->height();
+    for (const QTabBar* bar : window_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (!bar->isVisible() || dockForTab(bar, bar->currentIndex()) != dock) continue;
+        const bool upright = bar->height() > bar->width();
+        if (upright == across(area)) size += upright ? bar->width() : bar->height();
+    }
+    return size;
+}
+
+DockAreas::Folded DockAreas::fold(QDockWidget* dock, Qt::DockWidgetArea area, int size) {
     Folded f;
     f.dock = dock;
-    if (dock->isVisible()) f.size = across(area) ? dock->width() : dock->height();
-    if (QWidget* content = dock->widget()) content->hide();
+    f.size = size;
+    if (QWidget* content = dock->widget()) {
+        // Hidden, but still counted in the layout: without its content a dock
+        // may not grow beyond its title, so docks sharing the strip (tabs, and
+        // one below them) would be squashed together at its start.
+        f.minimum = content->minimumSize();
+        f.retained = content->sizePolicy().retainSizeWhenHidden();
+        f.maximum = content->maximumSize();
+        content->setMinimumSize(1, 1);
+        if (across(area)) content->setMaximumWidth(1);   // the strip cannot be dragged wider
+        else content->setMaximumHeight(1);
+        retainWhenHidden(content, true);
+        content->hide();
+    }
     if (tabbed(dock)) {
         if (!dock->titleBarWidget()) {
             dock->setTitleBarWidget(new EmptyTitleBar(dock));   // no title: the tabs say which is which
@@ -72,7 +102,12 @@ DockAreas::Folded DockAreas::fold(QDockWidget* dock, Qt::DockWidgetArea area) {
 
 void DockAreas::unfold(const Folded& f) {
     if (!f.dock) return;
-    if (QWidget* content = f.dock->widget()) content->show();
+    if (QWidget* content = f.dock->widget()) {
+        retainWhenHidden(content, f.retained);
+        content->setMaximumSize(f.maximum);
+        content->setMinimumSize(f.minimum);
+        content->show();
+    }
     if (f.emptyTitle) {
         QWidget* title = f.dock->titleBarWidget();
         f.dock->setTitleBarWidget(nullptr);
@@ -106,7 +141,9 @@ void DockAreas::setCollapsed(Qt::DockWidgetArea area, bool collapse) {
         if (docks.isEmpty()) return;
         std::vector<Folded> list;
         changing_ = true;
-        for (QDockWidget* d : docks) list.push_back(fold(d, area));
+        QList<int> sizes;   // all of them first: folding one shrinks the others
+        for (const QDockWidget* d : docks) sizes << sizeShown(d, area);
+        for (qsizetype i = 0; i < docks.size(); ++i) list.push_back(fold(docks[i], area, sizes[i]));
         changing_ = false;
         folded_[area] = std::move(list);
         resizeLater(docks, QList<int>(docks.size(), 1), area);   // down to the minimum
@@ -114,18 +151,18 @@ void DockAreas::setCollapsed(Qt::DockWidgetArea area, bool collapse) {
         const auto it = folded_.find(area);
         const std::vector<Folded> list = std::move(it->second);
         folded_.erase(it);
-        QList<QDockWidget*> docks;
-        QList<int> sizes;
+        QDockWidget* widest = nullptr;   // one sets the whole area's size; beside tabs a dock is narrower
+        int size = 0;
         changing_ = true;
         for (const Folded& f : list) {
             unfold(f);
-            if (f.dock && f.size > 0 && f.dock->toggleViewAction()->isChecked()) {
-                docks << f.dock;
-                sizes << f.size;
+            if (f.dock && f.size > size && f.dock->toggleViewAction()->isChecked()) {
+                widest = f.dock;
+                size = f.size;
             }
         }
         changing_ = false;
-        resizeLater(docks, sizes, area);
+        if (widest) resizeLater({widest}, {size}, area);
     }
     emit collapsedChanged(area, collapse);
 }
@@ -210,7 +247,7 @@ void DockAreas::watch(QDockWidget* dock) {
         }
         if (!collapsed(area) || findFolded(area, dock) >= 0) return;
         changing_ = true;
-        folded_[area].push_back(fold(dock, area));
+        folded_[area].push_back(fold(dock, area, sizeShown(dock, area)));
         changing_ = false;
         resizeLater({dock}, {1}, area);
     });

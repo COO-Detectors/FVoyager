@@ -321,6 +321,15 @@ if(FV_BUILD_VIEWER)
   add_test(NAME ui.view_area COMMAND test_view_area)
   set_tests_properties(ui.view_area PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+  # Folding the panels at the window's edges, built from the app's source, offscreen.
+  add_executable(test_dock_areas test_dock_areas.cpp testing.h
+                 ${PROJECT_SOURCE_DIR}/src/app/DockAreas.h ${PROJECT_SOURCE_DIR}/src/app/DockAreas.cpp)
+  set_target_properties(test_dock_areas PROPERTIES AUTOMOC ON)
+  target_include_directories(test_dock_areas PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+  target_link_libraries(test_dock_areas PRIVATE fv::ui fv::core fv::warnings)
+  add_test(NAME ui.dock_areas COMMAND test_dock_areas)
+  set_tests_properties(ui.dock_areas PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   # Changing the keyboard shortcuts, built from the app's source, offscreen.
   add_executable(test_shortcuts test_shortcuts.cpp testing.h
                  ${PROJECT_SOURCE_DIR}/src/app/Shortcuts.h ${PROJECT_SOURCE_DIR}/src/app/Shortcuts.cpp)
